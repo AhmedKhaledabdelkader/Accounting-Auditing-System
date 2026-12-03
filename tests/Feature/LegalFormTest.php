@@ -82,7 +82,7 @@ class LegalFormTest extends TestCase
         $articles = DocumentRequest::create(['office_id' => $company->office_id, 'company_id' => $id, 'year' => 2025, 'section' => 'عامة', 'title' => 'صورة من عقد تأسيس الشركة', 'position' => 1]);
         $other = DocumentRequest::create(['office_id' => $company->office_id, 'company_id' => $id, 'year' => 2025, 'section' => 'عامة', 'title' => 'صورة من السجل التجاري الرئيسي والفرع', 'position' => 2]);
 
-        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', 'CR')], ['Accept' => 'application/json'])->assertOk()->json();
+        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n".'CR')], ['Accept' => 'application/json'])->assertOk()->json();
         $this->assertSame(['sole_proprietorship', true, false, '1010123456'], [$res['legal_form'], $res['legal_form_known'], $res['articles_required'], $res['cr_number']]);
         $this->assertSame(['registration', 'خالد السالم'], [$res['profile']['legal_form_source'], $res['profile']['registration']['owner_name']]);
         $this->assertSame([DocumentRequest::NOT_APPLICABLE, DocumentRequest::PENDING], [$articles->fresh()->status, $other->fresh()->status]);
@@ -99,18 +99,18 @@ class LegalFormTest extends TestCase
         Storage::fake('local');
         $this->fakeRegistration(['legal_form' => 'شركة ذات مسؤولية محدودة']);
         $id = $this->postJson(self::URL, ['name_ar' => 'شركة النور'])->json('id');
-        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', 'CR')], ['Accept' => 'application/json'])->assertOk()->json();
+        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n".'CR')], ['Accept' => 'application/json'])->assertOk()->json();
         $this->assertSame(['llc', true, true], [$res['legal_form'], $res['legal_form_known'], $res['articles_required']]);
         $this->assertSame([], Company::find($id)->owners());   // a company's owners are in its articles
 
         $this->fakeRegistration(['legal_form' => 'شركة مساهمة مبسطة', 'registration_number' => '1010999999']);
         $id = $this->postJson(self::URL, ['name_ar' => 'شركة الأفق'])->json('id');
-        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', 'CR2')], ['Accept' => 'application/json'])->assertOk()->json();
+        $res = $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n".'CR2')], ['Accept' => 'application/json'])->assertOk()->json();
         $this->assertSame([false, null, 'other'], [$res['legal_form_known'], $res['articles_required'], $res['profile']['registration']['legal_form']]);
 
         // A file that isn't a registration is refused on its own field.
         $this->fakeRegistration(['is_commercial_registration' => false]);
-        $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('x.pdf', 'X')], ['Accept' => 'application/json'])
+        $this->post(self::URL."/{$id}/registration", ['file' => UploadedFile::fake()->createWithContent('x.pdf', "%PDF-1.4\n".'X')], ['Accept' => 'application/json'])
             ->assertStatus(422)->assertJsonValidationErrors('registration_file');
     }
 
@@ -122,7 +122,11 @@ class LegalFormTest extends TestCase
         $articles = $requests->filter(fn ($r) => Workspace::isArticles($r->title));
         $this->assertCount(1, $articles);
         $this->assertSame(DocumentRequest::NOT_APPLICABLE, $articles->first()->status);
-        $this->assertTrue($requests->reject(fn ($r) => Workspace::isArticles($r->title))->every(fn ($r) => $r->status === DocumentRequest::PENDING));
+        $this->assertTrue($requests->reject(fn ($r) => Workspace::isArticles($r->title) || $r->letter !== null)->every(fn ($r) => $r->status === DocumentRequest::PENDING));
+        // A company's own letters (the appointment, the partners' capital) don't apply to it either; the others are asked.
+        $letters = $requests->whereNotNull('letter')->mapWithKeys(fn ($r) => [$r->letter => $r->status]);
+        $this->assertSame([DocumentRequest::NOT_APPLICABLE, DocumentRequest::NOT_APPLICABLE, DocumentRequest::PENDING],
+            [$letters['appointment'], $letters['capital_confirmation'], $letters['bank_confirmation']]);
 
         // A company's stays asked.
         $llc = Company::forceCreate(['name_ar' => 'شركة الأمل', 'legal_form' => 'llc', 'profile' => ['legal_form_source' => 'user']]);

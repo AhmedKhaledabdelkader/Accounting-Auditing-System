@@ -71,10 +71,21 @@ class Company extends Model
         return $this->client_name ?: $this->name_ar;
     }
 
-    /** The company of the signed-in office with this registration number (another office's is never found), other than $exceptId. */
-    public static function withRegistration(string $number, ?string $exceptId = null): ?self
+    /**
+     * The company of the signed-in office with any of these numbers as its registration or unified number (BK-23: the old
+     * registration number and the unified 700… one are the same company), other than $exceptId. Another office's is never found.
+     *
+     * @param  string|list<string|null>  $numbers
+     */
+    public static function withRegistration(string|array $numbers, ?string $exceptId = null): ?self
     {
-        return static::where('cr_number', $number)->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->first();
+        $numbers = array_values(array_unique(array_filter(array_map(fn ($n) => trim((string) $n), (array) $numbers), fn ($n) => $n !== '')));
+        if ($numbers === []) {
+            return null;
+        }
+
+        return static::where(fn ($q) => $q->whereIn('cr_number', $numbers)->orWhereIn('unified_number', $numbers))
+            ->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->first();
     }
 
     /** Whether the legal form is known: read from the commercial registration or chosen by the accountant (else it is the default, `llc`, unconfirmed). */

@@ -11,10 +11,12 @@ Route::post('/trial-balance', [ClassificationController::class, 'classify'])->mi
 Route::post('/jobs', [ClassificationController::class, 'submit'])->middleware('can:classify.run')->middleware('ai.budget')->name('classify.jobs.submit');
 // Runs, newest first, without their results (?status=done to pick a trial balance).
 Route::get('/jobs', [ClassificationController::class, 'index'])->middleware('can:classify.view')->name('classify.jobs.index');
+// What a page polls while it works (BK-24): the state and progress, without the result.
+Route::get('/jobs/{id}/status', [ClassificationController::class, 'light'])->middleware('can:classify.view')->name('classify.jobs.status');
 Route::get('/jobs/{id}', [ClassificationController::class, 'show'])->middleware('can:classify.view')->name('classify.jobs.show');
 
 // A run waiting for the user (status needs_confirmation): confirm / correct the column mapping, or cancel.
-Route::post('/jobs/{id}/structure', [ClassificationController::class, 'confirm'])->middleware('can:classify.run')->middleware('ai.budget')->name('classify.jobs.structure');
+Route::post('/jobs/{id}/structure', [ClassificationController::class, 'confirm'])->middleware('can:classify.run')->middleware('ai.budget')->middleware('once')->name('classify.jobs.structure');
 Route::post('/jobs/{id}/cancel', [ClassificationController::class, 'cancel'])->middleware('can:classify.run')->name('classify.jobs.cancel');
 
 // A manual correction of one row of a finished run (also remembered by the classification cache).

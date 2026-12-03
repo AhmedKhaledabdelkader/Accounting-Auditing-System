@@ -260,7 +260,7 @@ class SampleTrialBalanceTest extends TestCase
         $notes = collect($state['notes']);
         $shown = $notes->where('visible', true)->pluck('number', 'key')->all();
         $this->assertSame(range(1, count($shown)), array_values($shown));
-        $this->assertSame(['incorporation', 'basis', 'policies', 'ppe', 'inventory', 'trade_receivables', 'other_receivables', 'cash', 'capital', 'loans', 'employee_benefits',
+        $this->assertSame(['incorporation', 'basis', 'going_concern', 'policies', 'ppe', 'inventory', 'trade_receivables', 'other_receivables', 'cash', 'capital', 'loans', 'employee_benefits',
             'trade_payables', 'other_payables', 'related_parties', 'zakat', 'revenue', 'cost_of_revenue', 'selling', 'general_admin', 'finance_cost', 'financial_risk',
             'subsequent_events', 'approval'], array_keys($shown));
         $line = fn (string $key) => collect($state['statements']['financial_position'])->firstWhere('key', $key)['note'];
@@ -295,10 +295,10 @@ class SampleTrialBalanceTest extends TestCase
         $docx  = $this->docxBody($this->get("/api/v1/financial-reports/{$id}/versions/1/export.docx")->assertOk()->getContent());
         $shown = $this->versionShows($id);
 
-        // 23 notes, in order; both years' columns (the balance sheet's comparative from the opening columns); the PPE
+        // 24 notes, in order; both years' columns (the balance sheet's comparative from the opening columns); the PPE
         // note in its landscape section, per category.
         $titles = array_column($shown['titles'], 1);
-        $this->assertCount(23, $titles);
+        $this->assertCount(24, $titles);
         $this->assertSame($shown['sequence'], $this->docxFromFirstNote($docx, $shown));
         $this->assertCount(count($shown['tables']), $docx['tables']);
         foreach ($docx['tables'] as $i => $rows) {
@@ -319,11 +319,11 @@ class SampleTrialBalanceTest extends TestCase
         $this->postJson("/api/v1/financial-reports/{$id}/versions", ['kind' => 'draft'])->assertCreated();
         $v = $this->getJson("/api/v1/financial-reports/{$id}/versions/1")->json();
 
-        // The 23 notes in the print view, numbered as the version; the PPE note's categories in a smaller font, on
+        // The 24 notes in the print view, numbered as the version; the PPE note's categories in a smaller font, on
         // a portrait page like every note's (only the changes in equity turn).
         $html = app(\App\Services\Exports\StatementsPdf::class)->html($v['payload'], $v['created_at']);
         preg_match_all('/<h3 data-note="(\d+)">/', $html, $m);
-        $this->assertSame(range(1, 23), array_map('intval', $m[1]));
+        $this->assertSame(range(1, 24), array_map('intval', $m[1]));
         $pdf = $this->get("/api/v1/financial-reports/{$id}/versions/1/export.pdf")->assertOk()->getContent();
         $this->assertStringStartsWith('%PDF-', $pdf);
         $this->assertMatchesRegularExpression('/<table class="fs (wide|medium)">/', $html);

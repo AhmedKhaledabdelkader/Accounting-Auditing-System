@@ -106,7 +106,8 @@ class NotesTest extends TestCase
     public function test_zero_notes_are_hidden_and_the_rest_numbered_with_the_statements_in_step(): void
     {
         $id    = $this->report($this->rows([$this->account(7, 'مخزون بضاعة', ['opening' => 0, 'closing' => 0])]));
-        $state = $this->state($id);
+        // The going-concern «no doubt» note (shown by default since 2026-12-03, NotesTest's going-concern test) dropped here.
+        $state = $this->inputs($id, ['going_concern.no_doubt_note' => false])->assertOk()->json();
 
         $this->assertSame(['incorporation' => 1, 'basis' => 2, 'policies' => 3, 'cash' => 4, 'capital' => 5, 'trade_payables' => 6, 'revenue' => 7,
             'general_admin' => 8, 'financial_risk' => 9, 'subsequent_events' => 10, 'approval' => 11], $this->numbers($state));
@@ -257,16 +258,23 @@ class NotesTest extends TestCase
         $this->assertNotContains('going_concern.decision', $state['required_inputs']);
         $this->assertStringContainsString('أُضيفت فقرة الاستمرارية تلقائيًا', $checks[0]['message_ar']);
         $this->assertTrue($this->note($state, 'going_concern')['visible']);
-        $this->assertStringStartsWith('خلال السنة، تكبدت الشركة صافي خسارة بمبلغ (300) ريال سعودي، وبلغت الخسائر المتراكمة كما في 31 ديسمبر 2025م مبلغ (300) ريال سعودي بما تجاوز نصف رأس المال، كما تجاوزت الالتزامات المتداولة الأصول المتداولة بمبلغ (200) ريال سعودي، وتجاوز إجمالي الالتزامات إجمالي الأصول بمبلغ (200) ريال سعودي. وتشير',
+        // The office's model (2026-12-03): the indicators, the assessment, the plans, the uncertainty and the basis.
+        $this->assertStringStartsWith('كما في 31 ديسمبر 2025م، تكبدت الشركة صافي خسارة للسنة بمبلغ (300) ريال سعودي، وبلغت الخسائر المتراكمة للشركة (300) ريال سعودي، بما يمثل (300)% من رأس مالها، وتجاوزت التزاماتها المتداولة أصولها المتداولة بمبلغ (200) ريال سعودي، وتجاوز إجمالي التزاماتها إجمالي أصولها بمبلغ (200) ريال سعودي.',
             $this->text($state, 'going_concern'));
+        $this->assertStringContainsString('قيّمت الإدارة قدرة الشركة على الاستمرار', $this->text($state, 'going_concern'));
+        $this->assertStringContainsString('وتشمل خطط الإدارة لمعالجة الوضع المالي للشركة', $this->text($state, 'going_concern'));
+        $this->assertStringContainsString('ولم تتضمن التعديلات على قياس الأصول والالتزامات', $this->text($state, 'going_concern'));
+        $this->assertStringNotContainsString('لا تعتقد الإدارة بوجود أحداث', $this->text($state, 'going_concern'));
 
         // Included, with the partners' own mitigation sentence.
-        $state = $this->inputs($id, ['going_concern.decision' => 'include', 'going_concern.mitigation' => 'وقد التزم الشركاء بتقديم الدعم المالي اللازم،'])->assertOk()->json();
-        $this->assertStringContainsString('وقد التزم الشركاء بتقديم الدعم المالي اللازم، وبناءً عليه', $this->text($state, 'going_concern'));
+        $state = $this->inputs($id, ['going_concern.decision' => 'include', 'going_concern.mitigation' => 'وقد التزم الشركاء بتقديم الدعم المالي اللازم.'])->assertOk()->json();
+        $this->assertStringContainsString('وقد التزم الشركاء بتقديم الدعم المالي اللازم.', $this->text($state, 'going_concern'));
+        $this->assertStringNotContainsString('وتشمل خطط الإدارة', $this->text($state, 'going_concern'));
 
-        // Excluded: a reason is required, and the note goes.
+        // Excluded: a reason is required, and the uncertainty goes (the «no doubt» paragraph stays, unless dropped too).
         $state = $this->inputs($id, ['going_concern.decision' => 'exclude'])->assertOk()->json();
-        $this->assertFalse($this->note($state, 'going_concern')['visible']);
+        $this->assertTrue($this->note($state, 'going_concern')['visible']);
+        $this->assertStringStartsWith('قامت الإدارة بإعداد هذه القوائم المالية على أساس مبدأ الاستمرارية', $this->text($state, 'going_concern'));
         $this->assertContains('going_concern.exclude_reason', $state['required_inputs']);
         $state = $this->inputs($id, ['going_concern.exclude_reason' => 'الشركاء ضخوا رأس مال بعد نهاية السنة.'])->assertOk()->json();
         $this->assertNotContains('going_concern.exclude_reason', $state['required_inputs']);
@@ -280,13 +288,40 @@ class NotesTest extends TestCase
             $this->account(6, 'موردون', ['opening' => -200, 'closing' => -200]),
         ]));
         $this->assertSame(['accumulated_losses'], array_column($profit['going_concern'], 'key'));
-        $this->assertStringStartsWith('بلغت الخسائر المتراكمة كما في 31 ديسمبر 2025م', $this->text($profit, 'going_concern'));
+        $this->assertStringStartsWith('كما في 31 ديسمبر 2025م، بلغت الخسائر المتراكمة للشركة (600) ريال سعودي، بما يمثل (60)% من رأس مالها.', $this->text($profit, 'going_concern'));
 
-        // No indicator: no question, no note.
+        // No indicator: no question; the «no doubt» note, which the accountant may drop.
         $healthy = $this->state($this->report($this->rows()));
         $this->assertSame([], $healthy['going_concern']);
-        $this->assertFalse($this->note($healthy, 'going_concern')['visible']);
-        $this->assertNotContains('going_concern.decision', array_column($this->getJson(self::URL."/{$healthy['id']}/intake")->json('fields'), 'key'));
+        $this->assertTrue($this->note($healthy, 'going_concern')['visible']);
+        $this->assertStringContainsString('لا تعتقد الإدارة بوجود أحداث أو ظروف جوهرية', $this->text($healthy, 'going_concern'));
+        $fields = array_column($this->getJson(self::URL."/{$healthy['id']}/intake")->json('fields'), 'key');
+        $this->assertNotContains('going_concern.decision', $fields);
+        $this->assertContains('going_concern.no_doubt_note', $fields);
+        $dropped = $this->inputs($healthy['id'], ['going_concern.no_doubt_note' => false])->assertOk()->json();
+        $this->assertFalse($this->note($dropped, 'going_concern')['visible']);
+    }
+
+    /** The office's model (2026-12-03): contingent liabilities and lawsuits in the estimates, goods' five conditions, intangibles. */
+    public function test_contingent_liabilities_and_the_offices_policy_wording(): void
+    {
+        $id = $this->report($this->rows());
+        $state = $this->inputs($id, ['policies.revenue' => ['goods']])->assertOk()->json();
+        $policies = $this->text($state, 'policies');
+        // None: the two «no contingent liabilities» paragraphs.
+        $this->assertStringContainsString('لا توجد على الشركة أي التزامات محتملة أو مطالبات قائمة', $policies);
+        $this->assertStringContainsString('لا توجد أحداث أو ظروف تتطلب إثبات مخصص أو الإفصاح عن التزام محتمل كما في 31 ديسمبر 2025م', $policies);
+        $this->assertStringNotContainsString('توجد مطالبة/دعوى قائمة', $policies);
+        $this->assertStringContainsString('تثبت الشركة الإيرادات الناتجة عن بيع منتجاتها عند تحقق جميع الشروط الآتية:', $policies);
+        $this->assertStringContainsString('انتقال المخاطر والمنافع المهمة المرتبطة بملكية المنتجات إلى المشتري.', $policies);
+        $this->assertStringNotContainsString('للمؤسسة', $policies);
+
+        $state = $this->inputs($id, ['contingencies.description' => 'خطاب ضمان بنكي', 'contingencies.amount' => 50000,
+            'lawsuit.description' => 'دعوى عمالية', 'lawsuit.amount' => 12500, 'policies.goods_sold' => 'مواد البناء'])->assertOk()->json();
+        $policies = $this->text($state, 'policies');
+        $this->assertStringContainsString('توجد على الشركة التزامات محتملة تتمثل في خطاب ضمان بنكي بمبلغ تقديري قدره (50,000) ريال سعودي', $policies);
+        $this->assertStringContainsString('توجد مطالبة/دعوى قائمة ضد الشركة تتمثل في دعوى عمالية بمبلغ مطالب به قدره (12,500) ريال سعودي', $policies);
+        $this->assertStringNotContainsString('لا توجد على الشركة أي التزامات محتملة', $policies);
     }
 
     /* ---------- tables, check 14 ---------- */

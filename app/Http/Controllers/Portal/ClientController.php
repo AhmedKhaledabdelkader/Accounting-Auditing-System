@@ -62,7 +62,7 @@ class ClientController extends Controller
     /** What a client's form asks (the same fields to make a client and to change one). */
     private function rules(?Company $company, ?User $login): array
     {
-        $files = fn (bool $required, string $mimes, int $kb) => [$required ? 'required' : 'nullable', 'file', "mimes:{$mimes}", "max:{$kb}"];
+        $files = fn (bool $required, string $mimes, int $kb) => [$required ? 'required' : 'nullable', 'file', "mimes:{$mimes}", "max:{$kb}", \App\Support\FileContent::rule()];
 
         return [
             'client_name' => ['required', 'string', 'max:255'],
@@ -149,7 +149,7 @@ class ClientController extends Controller
             $read = $this->documents()->readRegistration($request->file('registration_file'), $company->id);   // the file's number wins over a typed one
         } elseif (! empty($data['cr_number']) && $data['cr_number'] !== $company->cr_number) {
             if ($taken = Company::withRegistration($data['cr_number'], $company->id)) {
-                throw ValidationException::withMessages(['cr_number' => __('portal.form.cr_taken', ['number' => $data['cr_number'], 'client' => $taken->clientName(), 'company' => $taken->name_ar])]);
+                throw ValidationException::withMessages(['cr_number' => __('portal.form.cr_taken', ['number' => $data['cr_number']])]);
             }
         }
         DB::transaction(function () use ($company, $data, $login, $request, $read) {

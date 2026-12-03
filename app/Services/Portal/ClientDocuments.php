@@ -42,8 +42,8 @@ final class ClientDocuments
         if ($problem) {
             throw ValidationException::withMessages(['registration_file' => __("portal.form.{$problem}")]);
         }
-        if ($taken = Company::withRegistration($read['number'], $exceptId)) {
-            throw ValidationException::withMessages(['registration_file' => __('portal.form.cr_taken', ['number' => $read['number'], 'client' => $taken->clientName(), 'company' => $taken->name_ar])]);
+        if (Company::withRegistration([$read['number'], $read['unified_number'] ?? null], $exceptId)) {
+            throw ValidationException::withMessages(['registration_file' => __('portal.form.cr_taken', ['number' => $read['number']])]);
         }
 
         return $read;

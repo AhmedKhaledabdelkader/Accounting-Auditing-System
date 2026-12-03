@@ -19,7 +19,7 @@ Route::post('/import', [ClassificationImportController::class, 'store'])->middle
 Route::get('/imports/{id}', [ClassificationImportController::class, 'show'])->whereNumber('id')->middleware('can:cache.view')->name('classification-cache.imports.show');
 Route::get('/imports/{id}/mappings', [ClassificationImportController::class, 'mappings'])->whereNumber('id')->middleware('can:cache.view')->name('classification-cache.imports.mappings');
 Route::patch('/imports/mappings/{mappingId}', [ClassificationImportController::class, 'review'])->whereNumber('mappingId')->middleware('can:cache.review')->name('classification-cache.imports.review');
-Route::post('/imports/{id}/mappings/approve', [ClassificationImportController::class, 'approve'])->whereNumber('id')->middleware('can:cache.review')->name('classification-cache.imports.approve');
+Route::post('/imports/{id}/mappings/approve', [ClassificationImportController::class, 'approve'])->whereNumber('id')->middleware('can:cache.review')->middleware('once')->name('classification-cache.imports.approve');
 Route::post('/imports/{id}/apply', [ClassificationImportController::class, 'apply'])->whereNumber('id')->middleware('can:cache.review')->name('classification-cache.imports.apply');
 
 // Moving the cache between instances. Needs its permission, like every endpoint.

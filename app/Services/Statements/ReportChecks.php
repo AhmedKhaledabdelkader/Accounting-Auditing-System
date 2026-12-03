@@ -35,7 +35,7 @@ final class ReportChecks
         return max((float) config('financial_statements.difference_tolerance', 2) - 0.005, (float) config('classification.balance_tolerance', 0.01));
     }
 
-    public function run(array $rows, LayoutProfile $profile, array $mapping, array $aggregated, array $figures, array $entries = [], ?float $zakatCharge = null): array
+    public function run(array $rows, LayoutProfile $profile, array $mapping, array $aggregated, array $figures, array $entries = [], ?float $zakatCharge = null, ?float $taxCharge = null): array
     {
         $tolerance   = (float) config('classification.balance_tolerance', 0.01);
         $materiality = (float) config('classification.materiality_threshold', 1.00);
@@ -146,7 +146,8 @@ final class ReportChecks
                     $sum   += $l['line_key'] !== null ? (str_starts_with($l['line_key'], 'is.') ? $effect : 0.0) : $weight($byRow[$l['row']]) * $effect;
                 }
             }
-            $sum = round($sum - ($zakatCharge ?? 0.0), 2);
+            // The charges the statements add (zakat, and income tax: BK-05) are in the net profit and not in the trial balance.
+            $sum = round($sum - ($zakatCharge ?? 0.0) - ($taxCharge ?? 0.0), 2);
             if (abs($diff = round($net->amount - $sum, 2)) > self::tolerance()) {
                 $checks[] = $this->check('net_income_mismatch', 'error', $sum, $net->amount, $diff,
                     self::msg('net_income_mismatch', ['net' => self::money($net->amount), 'sum' => self::money($sum)]), ['line_key' => 'is.net_profit']);
@@ -651,7 +652,25 @@ final class ReportChecks
 
     private function check(string $code, string $severity, mixed $expected, mixed $actual, mixed $difference, Phrase $message, array $extra = []): array
     {
+        // BK-22: a reconciliation off by no more than the rounding limit (5 riyals) is rounding: a warning that says so, never
+        // an error that stops the statements.
+        if ($severity === 'error' && isset(self::RECONCILIATIONS[$code]) && is_numeric($difference) && abs((float) $difference) <= self::roundingLimit()) {
+            $severity = 'warning';
+            $message = Phrase::join([$message, self::msg('within_rounding', ['limit' => self::money(self::roundingLimit())])], ' ');
+        }
+
         return self::make($code, $severity, $expected, $actual, $difference, $message, $extra);
+    }
+
+    /** The checks that compare two figures that should agree: off by rounding only, they warn (BK-22). */
+    private const RECONCILIATIONS = ['sofp_unbalanced' => 1, 'net_income_mismatch' => 1, 'prior_file_total' => 1, 'asset_rollforward' => 1,
+        'provision_rollforward' => 1, 'split_total_mismatch' => 1, 'cash_flow_closing_mismatch' => 1, 'cash_flow_opening_mismatch' => 1,
+        'soce_opening_mismatch' => 1, 'soce_closing_mismatch' => 1, 're_roll' => 1, 'opening_vs_prior_closing' => 1];
+
+    /** The most a reconciliation may be off and still be rounding (`financial_statements.rounding_limit`, 5 riyals). */
+    public static function roundingLimit(): float
+    {
+        return (float) config('financial_statements.rounding_limit', 5);
     }
 
     /** A check message (lang/{ar,en}/report_messages.php `checks`). */

@@ -25,6 +25,7 @@ return [
 
     'company_fields' => ['name_ar' => 'name', 'cr_number' => 'commercial registration number'],
     'checks' => [
+        'within_rounding'             => 'The difference is within rounding (:limit riyals or less), so it is a warning, not an error.',
         'prior_line_on_main_row'      => 'Last year’s statements show «:note» without a note splitting it, so last year’s figure (:amount) was put on the main item «:item» and the others are «-». Change the split if you have last year’s detail.',
         'related_party_elsewhere'     => 'The party «:name» had :prior in related parties in last year’s statements, but its account «:account» is on «:line» this year. Move it to the related-party line from the comparability proposals in the prior-year step so the note shows it and the comparatives agree.',
         'useful_life_estimated'       => "Last year's statements don't give these categories' useful lives, so they were estimated: :lives. Review them; you can change them in the notes' questions.",
@@ -84,7 +85,8 @@ return [
         'disposal_gain_loss'          => 'The gain (loss) on disposal in the trial balance (:recorded) does not equal the proceeds less the net book value disposed (:computed).',
         'disposal_unmatched_gain'     => 'There is a gain on disposal of :amount with no asset disposed and no proceeds entered: confirm the classification. If it is not a disposal, treat it as other income in the accounts step.',
         'disposal_unmatched_loss'     => 'There is a loss on disposal of :amount with no asset disposed and no proceeds entered: confirm the classification. If it is not a disposal, treat it as other expenses in the accounts step.',
-        'retained_unexplained'        => 'Retained earnings fell by :amount besides the year\'s result and the transfers, and nothing says what it is: shown as an unexplained movement until you say whether it is dividends paid, a prior-year adjustment or another entry.',
+        'retained_unexplained'        => 'Retained earnings :direction by :amount besides the year\'s result and the transfers, and nothing says what it is: shown as an unexplained movement until you say whether it is dividends paid, a prior-year adjustment or another entry.',
+        'retained_direction'          => ['down' => 'fell', 'up' => 'rose'],
         'prior_year_adjustment_pending' => 'The retained earnings\' movement (:amount) is shown as a prior-year adjustment in the changes in equity. Under Section 10 of the IFRS for SMEs, correcting a prior-period error normally restates the comparatives rather than adding a current-year line, which conflicts with the comparatives coming from the approved statements. Pending the accountant\'s decision.',
         'ppe_columns_own'             => 'The figures of last year\'s PPE categories don\'t add up to the note\'s in :rows, so the note\'s tables show the template\'s categories. Check the accounts\' categories or the year\'s movements.',
         'disposal_pending'            => 'Accounts of :amount classified as gains or losses on disposal are treated as other income or expenses: the classification awaits the accountant\'s confirmation; it can be undone in the accounts step.',
@@ -211,12 +213,14 @@ return [
             'decision'       => ['label' => 'Going-concern paragraph', 'help' => 'There are going-concern indicators: show the proposed paragraph, or exclude it (with a reason).'],
             'exclude_reason' => ['label' => 'Reason for excluding the going-concern paragraph', 'help' => 'Recorded with the report.'],
             'mitigation'     => ['label' => 'Partners\' measures (going-concern paragraph)', 'help' => 'Replaces the default sentence «ومع ذلك، فقد قرر الشركاء اتخاذ التدابير النظامية والمالية المناسبة ومواصلة أعمال الشركة،».'],
+            'no_doubt_note'  => ['label' => 'Going-concern note (no significant doubt)', 'help' => 'Yes (default): a note that management assessed the going concern and sees no events or conditions casting significant doubt.'],
         ],
         'policies' => [
             'inventory'         => ['label' => 'Inventory policy', 'help' => 'Trading or services (default), or manufacturing.'],
             'employee_benefits' => ['label' => 'End-of-service benefits policy', 'help' => 'Per labour law (default) or actuarial valuation.'],
             'revenue'           => ['label' => 'The company\'s types of revenue', 'help' => 'Determines which revenue policies are shown.'],
             'lessor'            => ['label' => 'Is the company a lessor?', 'help' => 'Yes: the lessor lease policy is shown.'],
+            'goods_sold'        => ['label' => 'Goods sold (goods revenue policy)', 'help' => 'Completes «the company recognises revenue from selling …», e.g. building materials. Empty = «its products».'],
             'subsidiaries'      => ['label' => 'Does the company have subsidiaries?', 'help' => 'Yes: the subsidiaries policy is shown.'],
             'foreign_currency'  => ['label' => 'Does the company have foreign-currency transactions?', 'help' => 'Defaults from the trial balance (exchange-difference accounts).'],
         ],
@@ -238,6 +242,14 @@ return [
             'paid_by_provider' => ['label' => 'Of which paid to suppliers by the finance provider', 'help' => 'At the end of the period.'],
             'due_range'        => ['label' => 'Range of payment due dates', 'help' => 'In Arabic, for example «30 و90 يومًا».'],
         ],
+        'contingencies' => [
+            'description' => ['label' => 'Contingent liabilities', 'help' => 'What they are, e.g. a bank guarantee. Empty with no lawsuit = the «no contingent liabilities» paragraphs.'],
+            'amount'      => ['label' => 'Estimated amount of the contingent liabilities', 'help' => 'In Saudi riyals.'],
+        ],
+        'lawsuit' => [
+            'description' => ['label' => 'A claim or lawsuit against the company', 'help' => 'What it is; the auditor\'s report may refer to it in an emphasis of matter.'],
+            'amount'      => ['label' => 'Amount claimed', 'help' => 'In Saudi riyals.'],
+        ],
         'events' => [
             'subsequent'  => ['label' => 'Events after the reporting period', 'help' => 'Empty = the default sentence that there are no significant subsequent events.'],
             'significant' => ['label' => 'Significant events during the year', 'help' => 'If any: the significant events note is shown.'],
@@ -255,6 +267,9 @@ return [
     ],
 
     'errors' => [
+        'run_changed_by_replace' => 'The trial balance is not changed by a partial update: use «replace the trial balance» (PUT /financial-reports/{id}/trial-balance), which builds the statements again and shows what changed.',
+        'run_same' => 'This trial balance is already the one the statements use.',
+        'run_other_company' => "This trial balance is another company's than the statements'.",
         'report_not_found'          => 'This report does not exist.',
         'version_not_found'         => 'This version does not exist.',
         'period_end_before_start'   => 'The end of the period must be after its start.',

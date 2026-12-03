@@ -45,7 +45,7 @@ class ClientPortalTest extends TestCase
     {
         return $over + ['client_name' => 'عميل '.$name, 'client_email' => "{$username}@example.test", 'name_ar' => $name, 'name_en' => 'Co '.$username,
             'period_start' => '2025-01-01', 'period_end' => '2025-12-31',
-            'registration_file' => UploadedFile::fake()->createWithContent('cr.pdf', "CR-{$name}"), 'articles_file' => UploadedFile::fake()->createWithContent('articles.pdf', "ART-{$name}"),
+            'registration_file' => UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n"."CR-{$name}"), 'articles_file' => UploadedFile::fake()->createWithContent('articles.pdf', "%PDF-1.4\n"."ART-{$name}"),
             'username' => $username, 'password' => 'Client2025'];
     }
 
@@ -159,7 +159,11 @@ class ClientPortalTest extends TestCase
         $login = User::where('company_id', $company->id)->first();
         $this->assertSame([$office->id, 'alnoor', User::ACTIVE, true, 'عميل شركة النور', 'alnoor@example.test'], [$login->office_id, $login->username, $login->status, $login->role->is_client, $login->name, $login->email]);
         $this->assertSame(['portal.use'], $login->role->permissions());
-        $this->assertSame(81, DocumentRequest::where('company_id', $company->id)->count());
+        // The audit checklist's 81 lines, and the statutory letters sent with the requests (config/letters.php), each carrying its letter.
+        $this->assertSame(81, DocumentRequest::where('company_id', $company->id)->whereNull('letter')->count());
+        $letters = DocumentRequest::where('company_id', $company->id)->whereNotNull('letter')->get();
+        $this->assertSame(array_keys(array_filter(config('letters.letters'), fn ($l) => ! empty($l['request']))), $letters->sortBy('position')->pluck('letter')->values()->all());
+        $this->assertTrue($letters->every(fn ($r) => $r->section === config('letters.section') && $r->status === DocumentRequest::PENDING));
         $this->assertSame(range(1, 81), DocumentRequest::where('company_id', $company->id)->whereNotNull('number')->orderBy('number')->pluck('number')->all());
         $this->assertSame('بيان تفصيلي (تحليل) للذمم الدائنة في 31 ديسمبر 2025', DocumentRequest::where('company_id', $company->id)->where('number', 45)->value('title'));
 
@@ -174,7 +178,7 @@ class ClientPortalTest extends TestCase
         $this->post('/clients', $this->clientForm('شركة ثانية', 'alnoor'))->assertSessionHasErrors('username');
         // Applying the checklist again adds nothing.
         $this->post("/clients/{$company->id}/checklist", ['year' => 2025])->assertRedirect()->assertSessionHas('status', 'جميع بنود القائمة كانت مطلوبة من قبل.');
-        $this->assertSame(81, DocumentRequest::where('company_id', $company->id)->count());
+        $this->assertSame(81 + $letters->count(), DocumentRequest::where('company_id', $company->id)->count());
     }
 
     public function test_a_company_is_one_client_by_its_registration_number(): void
@@ -187,16 +191,16 @@ class ClientPortalTest extends TestCase
         $this->post('/clients', $this->clientForm('شركة النور', 'alnoor'))->assertRedirect();
         $first = Company::first();
 
-        // The same registration (the same file) for another client is refused, naming the client it belongs to; nothing is made.
+        // The same registration (the same file) for another client is refused, saying the number, never the client it belongs to (BK-23); nothing is made.
         $again = $this->clientForm('شركة النور', 'second', ['client_name' => 'عميل تاني', 'name_ar' => 'اسم تاني']);
-        $again['registration_file'] = UploadedFile::fake()->createWithContent('cr.pdf', 'CR-شركة النور');
+        $again['registration_file'] = UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n".'CR-شركة النور');
         $this->post('/clients', $again)->assertSessionHasErrors('registration_file');
-        $this->assertStringContainsString('عميل شركة النور', session('errors')->first('registration_file'));
+        $this->assertStringNotContainsString('شركة النور', session('errors')->first('registration_file'));
         $this->assertStringContainsString($first->cr_number, session('errors')->first('registration_file'));
         $this->assertSame([1, 1], [Company::count(), User::where('company_id', '<>', null)->count()]);
 
         // Not a registration, or no number in it: refused with what is wrong.
-        $bad = fn (string $content) => $this->clientForm('شركة غريبة', 'strange', ['registration_file' => UploadedFile::fake()->createWithContent('cr.pdf', $content)]);
+        $bad = fn (string $content) => $this->clientForm('شركة غريبة', 'strange', ['registration_file' => UploadedFile::fake()->createWithContent('cr.pdf', "%PDF-1.4\n".$content)]);
         $this->post('/clients', $bad('NOT-CR'))->assertSessionHasErrors('registration_file');
         $this->assertStringContainsString('ليس سجلًا تجاريًا', session('errors')->first('registration_file'));
         $this->post('/clients', $bad('UNREADABLE-NUMBER'))->assertSessionHasErrors('registration_file');
@@ -320,11 +324,11 @@ class ClientPortalTest extends TestCase
         $this->put(route('clients.update', $company), $form(['cr_number' => '1010101010']))->assertRedirect();
         $this->assertSame('1010101010', $company->fresh()->cr_number);
         // A new registration file is read again and its number replaces the typed one; another client's file is refused.
-        $new = UploadedFile::fake()->createWithContent('cr2.pdf', 'CR-NEW-ONE');
+        $new = UploadedFile::fake()->createWithContent('cr2.pdf', "%PDF-1.4\n".'CR-NEW-ONE');
         $this->put(route('clients.update', $company), $form(['registration_file' => $new, 'cr_number' => '1010101010']))->assertRedirect();
         $this->assertNotSame('1010101010', $company->fresh()->cr_number);
         $this->assertSame($company->fresh()->cr_number, $company->fresh()->profile['registration']['number']);
-        $theirs = UploadedFile::fake()->createWithContent('cr3.pdf', 'CR-شركة الأمل');
+        $theirs = UploadedFile::fake()->createWithContent('cr3.pdf', "%PDF-1.4\n".'CR-شركة الأمل');
         $this->put(route('clients.update', $company), $form(['registration_file' => $theirs]))->assertSessionHasErrors('registration_file');
         // One person can own several companies: the same email is allowed (the second login simply doesn't carry it).
         $this->put(route('clients.update', $company), $form(['client_email' => 'alamal@example.test']))->assertRedirect();
@@ -500,7 +504,7 @@ class ClientPortalTest extends TestCase
         $company->update(['cr_number' => '1010', 'name_ar' => 'شركة النور']);
         $cr = DocumentRequest::where('company_id', $company->id)->where('title', 'like', '%السجل التجاري%')->first();
         $license = DocumentRequest::where('company_id', $company->id)->where('number', 45)->first();   // the payables' detail: another request
-        $send = fn (string $name, string $body) => $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent($name, $body)]])->assertRedirect();
+        $send = fn (string $name, string $body) => $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent($name, (str_ends_with($name, '.pdf') ? "%PDF-1.4\n" : '').$body)]])->assertRedirect();
 
         // A commercial registration, the company's own, valid: recognised by its words and accepted.
         $ai = $this->fakeAi([
@@ -560,7 +564,7 @@ class ClientPortalTest extends TestCase
         $cr = DocumentRequest::where('company_id', $company->id)->where('title', 'like', '%السجل التجاري%')->first();
         $this->fakeAi(['down.pdf' => new \RuntimeException('provider down')]);
         $this->actingAs($login);
-        $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent('down.pdf', 'DOWN')]])->assertRedirect();
+        $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent('down.pdf', "%PDF-1.4\n".'DOWN')]])->assertRedirect();
 
         $this->assertSame(DocumentRequest::UPLOADED, $cr->fresh()->status);   // in the accountant's tray as before
         $this->assertSame('unavailable', $cr->files()->where('from_client', true)->first()->review['status']);
@@ -577,7 +581,7 @@ class ClientPortalTest extends TestCase
         $this->fakeAi(['good.pdf' => $this->doc(['matching_request_ids' => [$cr->id]])]);
         config(['portal.ai_review' => 'suggest']);
         $this->actingAs($login);
-        $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent('good.pdf', 'GOOD2')]])->assertRedirect();
+        $this->post("/portal/requests/{$cr->id}/files", ['files' => [UploadedFile::fake()->createWithContent('good.pdf', "%PDF-1.4\n".'GOOD2')]])->assertRedirect();
 
         $this->assertSame(DocumentRequest::UPLOADED, $cr->fresh()->status);
         $this->assertSame('ok', $cr->files()->where('from_client', true)->first()->review['status']);
@@ -596,7 +600,7 @@ class ClientPortalTest extends TestCase
         $xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
         $this->post("/portal/requests/{$tbRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('ميزان.xlsx', $this->xlsxBytes('OLD'))]])->assertRedirect();
         $this->post("/portal/requests/{$tbRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('ميزان معتمد.xlsx', $this->xlsxBytes('NEW'))]])->assertRedirect();
-        $this->post("/portal/requests/{$articlesRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('عقد.pdf', 'CONTRACT')]])->assertRedirect();
+        $this->post("/portal/requests/{$articlesRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('عقد.pdf', "%PDF-1.4\n".'CONTRACT')]])->assertRedirect();
 
         // The list for a purpose: only files that can serve it, the likeliest (the request that names it, the newest) first and suggested.
         $this->actingAs($sara);
@@ -637,7 +641,7 @@ class ClientPortalTest extends TestCase
         [$company, $login] = $this->client($office, $sara);
         $articlesRequest = DocumentRequest::where('company_id', $company->id)->where('title', 'like', '%عقد تأسيس%')->first();
         $this->actingAs($login);
-        $this->post("/portal/requests/{$articlesRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('عقد-تأسيس.pdf', '%PDF-1.4 contract')]])->assertRedirect();
+        $this->post("/portal/requests/{$articlesRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('عقد-تأسيس.pdf', "%PDF-1.4\n".'%PDF-1.4 contract')]])->assertRedirect();
         $file = ClientFile::where('original_name', 'عقد-تأسيس.pdf')->first();
 
         $this->fakeAi(['Copy the partners' => ['partners' => [['name' => 'أحمد', 'nationality' => 'السعودية', 'shares' => 60, 'share_value' => 10, 'percentage' => null],
@@ -743,13 +747,14 @@ class ClientPortalTest extends TestCase
         // Nothing acceptable inside; not an archive; too many files; a rar with no tool to unpack it.
         $this->post('/portal/archive', ['archive' => $this->zip(['برنامج.exe' => 'MZ']), 'year' => 2025])->assertRedirect();
         $this->assertSame(['failed', 'empty'], [$status()->status, $status()->error]);
-        $this->post('/portal/archive', ['archive' => UploadedFile::fake()->createWithContent('x.zip', 'not a zip'), 'year' => 2025])->assertRedirect();
+        $this->post('/portal/archive', ['archive' => UploadedFile::fake()->createWithContent('x.zip', 'not a zip'), 'year' => 2025])->assertSessionHasErrors('archive');   // its bytes aren't a zip's (BK-28)
+        $this->post('/portal/archive', ['archive' => UploadedFile::fake()->createWithContent('x.zip', "PK\x03\x04 broken"), 'year' => 2025])->assertRedirect();
         $this->assertSame(['failed', 'unreadable'], [$status()->status, $status()->error]);
         config(['portal.archive_max_files' => 2]);
         $this->post('/portal/archive', ['archive' => $this->zip(['a.pdf' => '1', 'b.pdf' => '2', 'c.pdf' => '3']), 'year' => 2025])->assertRedirect();
         $this->assertSame(['failed', 'too_many_files'], [$status()->status, $status()->error]);
         config(['portal.archive_max_files' => 150, 'portal.archive_tool' => '/nonexistent/7z']);
-        $this->post('/portal/archive', ['archive' => UploadedFile::fake()->createWithContent('y.rar', 'Rar!'), 'year' => 2025])->assertRedirect();
+        $this->post('/portal/archive', ['archive' => UploadedFile::fake()->createWithContent('y.rar', "Rar!\x1A\x07\x00 rar"), 'year' => 2025])->assertRedirect();
         $this->assertSame(['failed', 'no_tool'], [$status()->status, $status()->error]);
         $this->get('/portal')->assertSee('أداة فك هذا النوع من الملفات');
 
@@ -849,7 +854,7 @@ class ClientPortalTest extends TestCase
         $request = DocumentRequest::where('company_id', $company->id)->where('number', 1)->first();
 
         $this->actingAs($login);
-        $this->post("/portal/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->create('tb.xlsx', 40, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]])
+        $this->post("/portal/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->createWithContent('tb.xlsx', $this->xlsxBytes('TB'))]])
             ->assertRedirect()->assertSessionHas('status', 'تم رفع الملف.');
         $file = ClientFile::where("from_client", true)->first();
         $this->assertSame([DocumentRequest::UPLOADED, 'tb.xlsx', true, $company->id], [$request->fresh()->status, $file->original_name, $file->from_client, $file->company_id]);
@@ -874,7 +879,7 @@ class ClientPortalTest extends TestCase
         $this->actingAs($login);
         $this->get('/portal')->assertSee('مطلوب تعديل')->assertSee('الميزان ناقص شهر ديسمبر');
         $this->getJson('/portal/messages?request='.$request->id)->assertOk()->assertJsonFragment(['body' => 'مطلوب تعديل: الميزان ناقص شهر ديسمبر', 'mine' => false])->assertJsonPath('unread', []);
-        $this->post("/portal/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->create('tb2.xlsx', 41)]])->assertRedirect();
+        $this->post("/portal/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->createWithContent('tb2.xlsx', $this->xlsxBytes('TB2'))]])->assertRedirect();
         $this->assertSame(DocumentRequest::UPLOADED, $request->fresh()->status);
 
         $this->actingAs($sara);
@@ -915,13 +920,13 @@ class ClientPortalTest extends TestCase
         $this->actingAs($sara);
         $theirRequest = DocumentRequest::where('company_id', $sameOffice->id)->first();
         $this->actingAs($other);
-        $this->post("/portal/requests/{$theirRequest->id}/files", ['files' => [UploadedFile::fake()->create('secret.pdf', 5, 'application/pdf')]])->assertRedirect();
+        $this->post("/portal/requests/{$theirRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('secret.pdf', "%PDF-1.4\n".'secret')]])->assertRedirect();
         $file = ClientFile::where("from_client", true)->first();
 
         $this->actingAs($me);
         $this->get("/portal/files/{$file->id}")->assertNotFound();
         $this->delete("/portal/files/{$file->id}")->assertNotFound();
-        $this->post("/portal/requests/{$theirRequest->id}/files", ['files' => [UploadedFile::fake()->create('x.pdf', 5, 'application/pdf')]])->assertNotFound();
+        $this->post("/portal/requests/{$theirRequest->id}/files", ['files' => [UploadedFile::fake()->createWithContent('x.pdf', "%PDF-1.4\n".'x')]])->assertNotFound();
         $this->post("/portal/requests/{$theirRequest->id}/declare", ['not_applicable' => 1])->assertNotFound();
         $this->getJson('/portal/messages?request='.$theirRequest->id)->assertNotFound();
         $this->get("/clients/{$sameOffice->id}")->assertForbidden();
@@ -992,7 +997,7 @@ class ClientPortalTest extends TestCase
         $this->post("/clients/{$company->id}/requests", ['year' => 2025, 'section' => 'عامة', 'title' => 'صورة الرخصة', 'format' => 'pdf', 'optional' => 1])->assertRedirect();
         $request = DocumentRequest::first();
         $this->assertSame(['صورة الرخصة', 'pdf', true, null], [$request->title, $request->format, $request->optional, $request->number]);
-        $this->post("/clients/{$company->id}/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->create('a.pdf', 3, 'application/pdf')]])->assertRedirect();
+        $this->post("/clients/{$company->id}/requests/{$request->id}/files", ['files' => [UploadedFile::fake()->createWithContent('a.pdf', "%PDF-1.4\n".'a')]])->assertRedirect();
         $file = ClientFile::where("from_client", false)->first();
         $this->assertFalse($file->from_client);
         $this->assertSame(DocumentRequest::PENDING, $request->fresh()->status);   // the office's own upload asks nothing of the client

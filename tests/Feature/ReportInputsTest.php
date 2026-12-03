@@ -64,7 +64,7 @@ class ReportInputsTest extends TestCase
     /** The statements' own fields, without the notes' questions (PR 11, NotesTest). */
     private function statementKeys(array $keys): array
     {
-        return array_values(array_filter($keys, fn ($k) => ! preg_match('/^(approval\.|partners$|capital\.|first_application\.|going_concern\.|policies\.|useful_life\.|related_parties$|other_provisions\.|supplier_finance\.|ppe\.comparative_table$|dividends\.|events\.)/', $k)));
+        return array_values(array_filter($keys, fn ($k) => ! preg_match('/^(approval\.|partners$|capital\.|first_application\.|going_concern\.|contingencies\.|lawsuit\.|policies\.|useful_life\.|related_parties$|other_provisions\.|supplier_finance\.|ppe\.comparative_table$|dividends\.|events\.)/', $k)));
     }
 
     private function inputs(string $id, array $inputs): TestResponse

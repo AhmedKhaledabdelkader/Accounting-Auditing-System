@@ -17,9 +17,33 @@ class Office extends Model
     /** 2–20 lowercase Latin letters, digits or dashes, starting with a letter or digit. */
     public const CODE_RULE = 'regex:/^[a-z0-9][a-z0-9-]{1,19}$/';
 
-    protected $fillable = ['name_ar', 'name_en', 'code', 'is_platform', 'status'];
+    protected $fillable = ['name_ar', 'name_en', 'code', 'is_platform', 'status', 'profile'];
 
-    protected $casts = ['is_platform' => 'boolean'];
+    protected $casts = ['is_platform' => 'boolean', 'profile' => 'array'];
+
+    /** The details its letters and auditor's reports carry (the office's profile page); what is not given is empty. */
+    public const PROFILE_FIELDS = ['firm_name', 'firm_title', 'license', 'city', 'address', 'email', 'phone'];
+
+    /**
+     * The office's details for its documents: the firm's legal name (first line) and title (second line, «محاسبون ومراجعون
+     * قانونيون»), its licence, city, address, email, phone and its partners who sign (name, licence).
+     *
+     * @return array{firm_name: string, firm_title: string, license: string, city: string, address: string, email: string, phone: string, partners: list<array{name: string, license: string}>}
+     */
+    public function documentProfile(): array
+    {
+        $p = (array) ($this->profile ?? []);
+        $out = [];
+        foreach (self::PROFILE_FIELDS as $f) {
+            $out[$f] = trim((string) ($p[$f] ?? ''));
+        }
+        $out['firm_name'] = $out['firm_name'] !== '' ? $out['firm_name'] : (string) $this->name_ar;
+        $out['firm_title'] = $out['firm_title'] !== '' ? $out['firm_title'] : 'محاسبون ومراجعون قانونيون';
+        $out['partners'] = array_values(array_filter(array_map(fn ($x) => ['name' => trim((string) ($x['name'] ?? '')), 'license' => trim((string) ($x['license'] ?? ''))],
+            (array) ($p['partners'] ?? [])), fn ($x) => $x['name'] !== ''));
+
+        return $out;
+    }
 
     protected function setCodeAttribute(?string $value): void
     {

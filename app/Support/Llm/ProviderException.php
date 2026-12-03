@@ -7,7 +7,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-/** An AI provider failure, with the message the user sees. fatal = no retry can fix it (bad key, no credit…): stop the run. */
+/** An AI provider failure, with the message the user sees (lang/{ar,en}/ai.php, in the request's language). fatal = no retry can fix it (bad key, no credit…): stop the run. */
 class ProviderException extends Exception
 {
     public function __construct(string $message, public readonly bool $fatal, ?Throwable $previous = null)
@@ -25,16 +25,16 @@ class ProviderException extends Exception
                 'body' => $e instanceof RequestException ? mb_substr($e->response->body(), 0, 500) : $e->getMessage(),
             ]);
 
-            return new self('AI provider error, please retry.', false, $e);
+            return new self(__('ai.retry'), false, $e);
         }
 
-        return new self($message ?? 'AI provider rejected the request: '.($e instanceof RequestException
+        return new self($message ?? __('ai.rejected', ['reason' => $e instanceof RequestException
             ? ($e->response->json('error.message') ?? 'status '.$e->response->status())
-            : $e->getMessage()), true, $e);
+            : $e->getMessage()]), true, $e);
     }
 
     public static function missingKey(string $provider, string $envKey): self
     {
-        return new self("{$provider} API key is missing. Set {$envKey} in .env, then run php artisan queue:restart.", true);
+        return new self(__('ai.missing_key', ['provider' => $provider, 'env' => $envKey]), true);
     }
 }

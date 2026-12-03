@@ -492,7 +492,9 @@ class ClassificationService
             throw $this->unbalanced($checks['reject']);
         }
         $cacheStats = [
-            'rows_from_cache'  => count($cached),
+            // Rows the memory found only after the AI answered were sent (and paid for): counted there, not here (BK-31: the
+            // two add up to the rows classified).
+            'rows_from_cache'  => count($cached) - count($late),
             'manual'           => count(array_keys($cacheSources, ClassificationCache::MANUAL, true)),
             'ai'               => count(array_keys($cacheSources, ClassificationCache::AI, true)),
             'imported'         => count(array_keys($cacheSources, ClassificationCache::IMPORTED, true)),
@@ -772,12 +774,14 @@ class ClassificationService
         }
 
         $total    = count($batches);
-        $done     = 0;
+        // Progress in rows (BK-31), not batches: those the memory answered (or that are zero) are done before the AI starts.
+        $rowsTotal = count($all);
+        $rowsDone  = $rowsTotal - count($numbers);
         $labels   = [];
         $warnings = [];
         $failed   = [];   // batch => its final error, for batches that got no labels at all
         $failedRows = []; // row => true: rows of batches that still failed (the rest of an unlabelled account was missed by the AI)
-        $progress('classifying', 0, $total);
+        $progress('classifying', $rowsDone, $rowsTotal);
 
         $batchArgs  = fn (array $rows, array $context) => [$structure, $headerRows, $rows, $context, $fileContext, null];
         $matchArgs  = fn (array $adjust, array $exist) => [$structure, $headerRows, [], [], $fileContext,
@@ -829,7 +833,7 @@ class ClassificationService
         };
 
         $found   = array_fill_keys(array_keys($batches), []);   // valid labels so far, per batch
-        $onBatch = function (int $i, array|Throwable $answer, bool $isRetry) use (&$found, &$labels, &$failedRows, &$failed, &$done, $batches, $total, $progress, $batchArgs): ?array {
+        $onBatch = function (int $i, array|Throwable $answer, bool $isRetry) use (&$found, &$labels, &$failedRows, &$failed, &$rowsDone, $rowsTotal, $batches, $progress, $batchArgs): ?array {
             $b = $batches[$i];
 
             if ($answer instanceof Throwable) {
@@ -854,7 +858,8 @@ class ClassificationService
             }
 
             $labels += $found[$i];
-            $progress('classifying', ++$done, $total);
+            $rowsDone += count($b['rows']);
+            $progress('classifying', $rowsDone, $rowsTotal);
 
             return null;
         };

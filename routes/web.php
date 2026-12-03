@@ -52,6 +52,8 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
 
     Route::middleware('can:users.manage')->group(function () {
         Route::get('/admin/users', [UserController::class, 'index'])->name('admin.users');
+        Route::get('/admin/office-profile', [\App\Http\Controllers\Admin\OfficeProfileController::class, 'show'])->name('admin.office-profile');
+        Route::put('/admin/office-profile', [\App\Http\Controllers\Admin\OfficeProfileController::class, 'save'])->name('admin.office-profile.save');
         Route::put('/admin/users/{user}', [UserController::class, 'update'])->name('admin.users.update');
         Route::put('/admin/users/{user}/password', [UserController::class, 'password'])->name('admin.users.password');
         Route::put('/admin/users/{user}/ai-limit', [UserController::class, 'aiLimit'])->name('admin.users.ai-limit');
@@ -87,6 +89,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::get('/work/statements', [WorkController::class, 'statements'])->middleware('can:clients.view')->name('work.statements');
     Route::get('/work/zakat', [WorkController::class, 'zakat'])->middleware('can:clients.view')->name('work.zakat');
     Route::get('/work/requirements', [WorkController::class, 'requirements'])->middleware('can:clients.view')->name('work.requirements');
+    Route::get('/work/letters', [WorkController::class, 'letters'])->middleware('can:clients.view')->name('work.letters');
     Route::get('/work/working-papers', [WorkController::class, 'papers'])->middleware('can:clients.view')->name('work.papers');
     Route::get('/work/recalculation', [WorkController::class, 'recalculation'])->middleware('can:clients.view')->name('work.recalc');
     Route::get('/work/findings', [WorkController::class, 'findings'])->middleware('can:clients.view')->name('work.findings');
@@ -109,6 +112,11 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::get('/clients/{company}/prior-statements', [ClientFileController::class, 'prior'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.prior');
     Route::get('/clients/{company}/statements', [ClientFileController::class, 'statements'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.statements');
     Route::get('/clients/{company}/zakat', [ClientFileController::class, 'zakat'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.zakat');
+    // The office's statutory letters and forms filled for the client's year (config/letters.php): one, or all in a ZIP.
+    Route::get('/clients/{company}/letters', [\App\Http\Controllers\Portal\LettersController::class, 'show'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.letters');
+    Route::get('/clients/{company}/letters/all', [\App\Http\Controllers\Portal\LettersController::class, 'zip'])->whereUuid('company')->middleware('can:clients.view')->name('clients.letters.zip');
+    Route::get('/clients/{company}/letters/{letter}', [\App\Http\Controllers\Portal\LettersController::class, 'download'])->whereUuid('company')->where('letter', '[a-z_]+')->middleware('can:clients.view')->name('clients.letters.download');
+    Route::get('/clients/{company}/requests/{documentRequest}/letter', [\App\Http\Controllers\Portal\LettersController::class, 'requestLetter'])->whereUuid('company')->whereNumber('documentRequest')->middleware('can:clients.view')->name('clients.requests.letter');
     Route::get('/clients/{company}/working-papers', [ClientFileController::class, 'papers'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.papers');
     Route::get('/clients/{company}/recalculation', [ClientFileController::class, 'recalculation'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.recalculation');
     Route::get('/clients/{company}/findings', [\App\Http\Controllers\Portal\FindingsController::class, 'show'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.findings');
@@ -124,7 +132,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/clients/{company}/sampling/{sample}/delete', [\App\Http\Controllers\Portal\AuditPlanController::class, 'deleteSample'])->whereUuid('company')->where('sample', 's[0-9]+')->middleware('can:clients.manage')->name('clients.sampling.delete');
     Route::get('/clients/{company}/engagement', [\App\Http\Controllers\Portal\EngagementController::class, 'show'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.engagement');
     Route::get('/clients/{company}/engagement/status', [\App\Http\Controllers\Portal\EngagementController::class, 'status'])->whereUuid('company')->middleware('can:clients.view')->name('clients.engagement.status');
-    Route::post('/clients/{company}/engagement/{step}/sign', [\App\Http\Controllers\Portal\EngagementController::class, 'sign'])->whereUuid('company')->where('step', '[a-z_]+')->middleware('can:clients.manage')->name('clients.engagement.sign');
+    Route::post('/clients/{company}/engagement/{step}/sign', [\App\Http\Controllers\Portal\EngagementController::class, 'sign'])->whereUuid('company')->where('step', '[a-z_]+')->middleware('can:clients.manage')->middleware('once')->name('clients.engagement.sign');
     Route::post('/clients/{company}/engagement/{step}/notes', [\App\Http\Controllers\Portal\EngagementController::class, 'addNote'])->whereUuid('company')->where('step', '[a-z_]+')->middleware('can:clients.manage')->name('clients.notes.store');
     Route::post('/clients/{company}/notes/{note}/{action}', [\App\Http\Controllers\Portal\EngagementController::class, 'note'])->whereUuid('company')->whereNumber('note')->where('action', 'answer|close|reopen')->middleware('can:clients.manage')->name('clients.notes.act');
     Route::get('/clients/{company}/classification', [\App\Http\Controllers\Portal\EngagementController::class, 'classification'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.classification');
@@ -133,7 +141,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/clients/{company}/risks/suggest', [\App\Http\Controllers\Portal\RisksController::class, 'suggest'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.risks.suggest');
     Route::post('/clients/{company}/risks/{risk}', [\App\Http\Controllers\Portal\RisksController::class, 'update'])->whereUuid('company')->whereNumber('risk')->middleware('can:clients.manage')->name('clients.risks.update');
     Route::post('/clients/{company}/risks/{risk}/delete', [\App\Http\Controllers\Portal\RisksController::class, 'destroy'])->whereUuid('company')->whereNumber('risk')->middleware('can:clients.manage')->name('clients.risks.delete');
-    Route::post('/clients/{company}/materiality/approve', [\App\Http\Controllers\Portal\AuditPlanController::class, 'approveMateriality'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.materiality.approve');
+    Route::post('/clients/{company}/materiality/approve', [\App\Http\Controllers\Portal\AuditPlanController::class, 'approveMateriality'])->whereUuid('company')->middleware('can:clients.manage')->middleware('once')->name('clients.materiality.approve');
     Route::get('/clients/{company}/adjustments', [\App\Http\Controllers\Portal\AdjustmentsController::class, 'show'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.adjustments');
     Route::post('/clients/{company}/adjustments', [\App\Http\Controllers\Portal\AdjustmentsController::class, 'store'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.entries.store');
     Route::post('/clients/{company}/adjustments/import', [\App\Http\Controllers\Portal\AdjustmentsController::class, 'import'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.entries.import');
@@ -145,7 +153,8 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/clients/{company}/completion', [\App\Http\Controllers\Portal\CompletionController::class, 'save'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.completion.save');
     Route::get('/clients/{company}/release', [\App\Http\Controllers\Portal\CompletionController::class, 'release'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.release');
     Route::post('/clients/{company}/release', [\App\Http\Controllers\Portal\CompletionController::class, 'saveRelease'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.release.save');
-    Route::post('/clients/{company}/release/issue', [\App\Http\Controllers\Portal\CompletionController::class, 'issue'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.release.issue');
+    Route::get('/clients/{company}/release/report', [\App\Http\Controllers\Portal\CompletionController::class, 'report'])->whereUuid('company')->middleware('can:clients.view')->name('clients.release.report');
+    Route::post('/clients/{company}/release/issue', [\App\Http\Controllers\Portal\CompletionController::class, 'issue'])->whereUuid('company')->middleware('can:clients.manage')->middleware('once')->name('clients.release.issue');
     Route::get('/clients/{company}/procedures', [\App\Http\Controllers\Portal\ProceduresController::class, 'show'])->whereUuid('company')->middleware('can:clients.view')->name('clients.file.procedures');
     Route::get('/clients/{company}/procedures/export', [\App\Http\Controllers\Portal\ProceduresController::class, 'export'])->whereUuid('company')->middleware('can:clients.view')->name('clients.procedures.export');
     Route::post('/clients/{company}/procedures/{area}', [\App\Http\Controllers\Portal\ProceduresController::class, 'save'])->whereUuid('company')->where('area', '[a-z_]+')->middleware('can:clients.manage')->name('clients.procedures.save');
@@ -164,7 +173,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/clients/{company}/follow-up/draft', [FollowUpController::class, 'draft'])->whereUuid('company')->middleware('can:clients.manage')->middleware('ai.budget')->name('clients.follow-up.draft');
     Route::post('/clients/{company}/follow-up/send', [FollowUpController::class, 'send'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.follow-up.send');
     Route::post('/clients/{company}/follow-up/reply', [FollowUpController::class, 'reply'])->whereUuid('company')->middleware('can:clients.manage')->middleware('ai.budget')->name('clients.follow-up.reply');
-    Route::post('/clients/{company}/checklist', [ClientController::class, 'checklist'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.checklist');
+    Route::post('/clients/{company}/checklist', [ClientController::class, 'checklist'])->whereUuid('company')->middleware('can:clients.manage')->middleware('once')->name('clients.checklist');
     Route::post('/clients/{company}/requests', [ClientController::class, 'storeRequest'])->whereUuid('company')->middleware('can:clients.manage')->name('clients.requests.store');
     Route::put('/clients/{company}/requests/{documentRequest}', [ClientController::class, 'review'])->whereUuid('company')->whereNumber('documentRequest')->middleware('can:clients.manage')->name('clients.requests.review');
     Route::delete('/clients/{company}/requests/{documentRequest}', [ClientController::class, 'destroyRequest'])->whereUuid('company')->whereNumber('documentRequest')->middleware('can:clients.manage')->name('clients.requests.destroy');
@@ -181,6 +190,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/portal/requests/{documentRequest}/declare', [PortalController::class, 'declare'])->whereNumber('documentRequest')->middleware('can:portal.use')->name('portal.requests.declare');
     Route::post('/portal/requests/{documentRequest}/files', [WorkspaceController::class, 'portalUpload'])->whereNumber('documentRequest')->middleware('can:portal.use')->name('portal.requests.upload');
     Route::post('/portal/archive', [PortalController::class, 'archive'])->middleware('can:portal.use')->name('portal.archive');
+    Route::get('/portal/requests/{documentRequest}/letter', [\App\Http\Controllers\Portal\LettersController::class, 'portalLetter'])->whereNumber('documentRequest')->middleware('can:portal.use')->name('portal.requests.letter');
     Route::get('/portal/files/{file}', [WorkspaceController::class, 'portalDownload'])->whereNumber('file')->middleware('can:portal.use')->name('portal.files.download');
     Route::delete('/portal/files/{file}', [WorkspaceController::class, 'portalDestroy'])->whereNumber('file')->middleware('can:portal.use')->name('portal.files.destroy');
     Route::get('/portal/messages', [WorkspaceController::class, 'portalMessages'])->middleware('can:portal.use')->name('portal.messages');

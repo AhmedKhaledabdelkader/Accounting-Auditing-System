@@ -74,7 +74,23 @@ class AppServiceProvider extends ServiceProvider
     {
         // Permissions (config/permissions.php) come from the user's role; an inactive user has none.
         \App\Http\Middleware\SetLocaleFromHeader::rememberDefault(config('app.locale'));
+
+        // BK-16: debugging never runs in production (it shows exceptions, queries and paths): off, and said in the log.
+        if ($this->app->environment('production') && config('app.debug')) {
+            config(['app.debug' => false]);
+            \Illuminate\Support\Facades\Log::warning(__('security.debug_in_production', [], 'en'));
+        }
         Gate::before(fn (User $user, string $ability) => in_array($ability, Role::catalogue(), true) ? $user->hasPermission($ability) : null);
+
+        // The API's limits (BK-37): requests a minute per user (else per address), uploads a minute per office; over them a
+        // 429 in the caller's language with Retry-After (config/security.php).
+        $tooMany = fn (string $key) => fn (\Illuminate\Http\Request $request, array $headers) => response()->json(
+            ['message' => __("security.{$key}", ['seconds' => (int) ($headers['Retry-After'] ?? 60)], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request))], 429, $headers);
+        \Illuminate\Support\Facades\RateLimiter::for('api', fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute(max(1, (int) config('security.api_per_minute')))
+            ->by($request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip())->response($tooMany('too_many_requests')));
+        \Illuminate\Support\Facades\RateLimiter::for('uploads', fn (\Illuminate\Http\Request $request) => $request->allFiles() === [] ? \Illuminate\Cache\RateLimiting\Limit::none()
+            : \Illuminate\Cache\RateLimiting\Limit::perMinute(max(1, (int) config('security.uploads_per_minute')))
+                ->by('office:'.($request->user()?->office_id ?? 'ip:'.$request->ip()))->response($tooMany('too_many_uploads')));
 
         // The config rules follow the taxonomy's renames and added sub classes (TaxonomyRules): on every page and API call,
         // every command but the framework's own (migrations, caches: the tables may not exist yet), and every queued job.

@@ -24,6 +24,9 @@
         <!-- The older tests walk the steps out of order; tests/Feature/EngagementTest.php turns the locks on. -->
         <env name="ENGAGEMENT_LOCKS" value="false"/>
         <env name="FS_AUTO_CHARGE" value="false"/>
+        <env name="APP_LOCALE" value="en"/>
+        <env name="API_RATE_LIMIT" value="100000"/>
+        <env name="UPLOAD_RATE_LIMIT" value="100000"/>
         <env name="PORTAL_AI_REVIEW" value="off"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

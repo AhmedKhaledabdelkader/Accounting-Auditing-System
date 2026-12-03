@@ -47,8 +47,8 @@ class RisksController extends Controller
 
     public function store(Request $request, Company $company): RedirectResponse
     {
-        $data = $this->validated($request);
-        $risk = AuditRisk::create($this->fields($data) + ['office_id' => $company->office_id, 'company_id' => $company->id, 'year' => (int) $data['year'],
+        $data = $request->validate(self::rules());
+        $risk = AuditRisk::create(self::fields($data, $company) + ['office_id' => $company->office_id, 'company_id' => $company->id, 'year' => (int) $data['year'],
             'status' => AuditRisk::ACCEPTED, 'created_by' => $request->user()->id]);
         AuditLog::record($company, (int) $data['year'], 'create', 'risk', $risk->id, null, $risk->only(['area', 'description', 'inherent_rating', 'is_significant']));
 
@@ -67,9 +67,9 @@ class RisksController extends Controller
 
             return $this->back($company, $risk->year)->with('status', __('audit_plan.saved'));
         }
-        $data = $this->validated($request, $risk->area);
+        $data = $request->validate(self::rules());
         $before = $risk->only(['area', 'description', 'likelihood', 'magnitude', 'is_significant', 'procedures', 'status']);
-        $risk->update($this->fields($data) + ['status' => $data['status'] ?? $risk->status]);
+        $risk->update(self::fields($data, $company) + ['status' => $data['status'] ?? $risk->status]);
         AuditLog::record($company, $risk->year, 'update', 'risk', $risk->id, $before, $risk->only(array_keys($before)));
 
         return $this->back($company, $risk->year)->with('status', __('audit_plan.saved'));
@@ -89,22 +89,24 @@ class RisksController extends Controller
         return $this->back($company, $risk->year)->with('status', __('audit_plan.saved'));
     }
 
-    private function validated(Request $request, ?string $area = null): array
+    /** A risk's fields (the web form's and the API's). */
+    public static function rules(): array
     {
         $areas = array_keys(RiskRegister::areas());
 
-        return $request->validate(['year' => ['required', 'integer', 'between:2000,2100'], 'area' => ['required', Rule::in($areas)],
+        return ['year' => ['required', 'integer', 'between:2000,2100'], 'area' => ['required', Rule::in($areas)],
             'description' => ['required', 'string', 'max:2000'], 'assertions' => ['nullable', 'array'], 'assertions.*' => [Rule::in(config('audit_procedures.assertions'))],
             'likelihood' => ['required', 'integer', 'between:1,3'], 'magnitude' => ['required', 'integer', 'between:1,3'],
             'is_significant' => ['nullable', 'boolean'], 'is_fraud' => ['nullable', 'boolean'], 'control_reliance' => ['nullable', 'boolean'],
             'procedures' => ['nullable', 'array'], 'procedures.*' => ['string', 'max:10'], 'response' => ['nullable', 'string', 'max:2000'],
-            'status' => ['nullable', Rule::in([AuditRisk::ACCEPTED, AuditRisk::DISMISSED, AuditRisk::SUGGESTED])]]);
+            'status' => ['nullable', Rule::in([AuditRisk::ACCEPTED, AuditRisk::DISMISSED, AuditRisk::SUGGESTED])]];
     }
 
-    private function fields(array $d): array
+    /** The risk's columns from the validated fields: its rating, whether it is significant, the procedures of its area kept. */
+    public static function fields(array $d, Company $company): array
     {
         $rating = AuditRisk::rating((int) $d['likelihood'], (int) $d['magnitude']);
-        $plan = AuditPlan::of(request()->route('company'), (int) $d['year']);
+        $plan = AuditPlan::of($company, (int) $d['year']);
         $codes = array_keys(RiskRegister::procedures($d['area'], $plan));
 
         return ['area' => $d['area'], 'level' => $d['area'] === 'fs' ? 'fs' : 'assertion', 'description' => trim($d['description']),

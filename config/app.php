@@ -78,7 +78,7 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    'locale' => env('APP_LOCALE', 'ar'),   // Arabic unless a client asks for English (Accept-Language: en)
 
     // Arabic: what has no English translation (statement and note content) is shown in Arabic.
     'fallback_locale' => 'ar',

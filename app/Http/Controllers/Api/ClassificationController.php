@@ -204,6 +204,27 @@ class ClassificationController extends Controller
         return response()->json($this->status($run->fresh()));
     }
 
+    /**
+     * What a page polls while a run works (BK-24): its state and progress, never its result (GET /jobs/{id} gives it whole
+     * once `done`).
+     */
+    public function light(string $id): JsonResponse
+    {
+        $run = ClassificationRun::query()->select(['id', 'status', 'company_id', 'stage', 'progress_done', 'progress_total', 'error', 'error_phrase', 'updated_at'])->find($id);
+        if (! $run) {
+            return response()->json(['message' => __('classification_messages.errors.job_not_found')], 404);
+        }
+
+        return response()->json([
+            'id' => $run->id, 'status' => $run->status, 'company_id' => $run->company_id, 'stage' => $run->stage,
+            'progress' => ['done' => $run->progress_done, 'total' => $run->progress_total],
+            'error' => $run->error, 'error_text' => Phrase::localize($run->error, $run->error_phrase),
+            'updated_at' => $run->updated_at?->toIso8601String(),
+            'status_url' => route('classify.jobs.show', $run->id, false),
+            'cancel_url' => in_array($run->status, ClassificationRun::CANCELLABLE, true) ? route('classify.jobs.cancel', $run->id, false) : null,
+        ]);
+    }
+
     private function status(ClassificationRun $run): array
     {
         return [

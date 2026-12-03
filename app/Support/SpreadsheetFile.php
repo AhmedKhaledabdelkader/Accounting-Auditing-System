@@ -33,12 +33,49 @@ final class SpreadsheetFile
 
                 return;
             }
+            // Its bytes the kind its name says, and not empty (BK-28: a text file named .xlsx, an empty CSV).
+            if (($problem = FileContent::problem($value)) !== null) {
+                $fail($problem);
+
+                return;
+            }
             try {
                 IOFactory::identify((string) $value->getRealPath());
             } catch (Throwable) {
                 $fail(__('validation.spreadsheet_unreadable'));
+
+                return;
+            }
+            if (! self::hasData((string) $value->getRealPath())) {
+                $fail(__('validation.spreadsheet_empty'));
             }
         };
+    }
+
+    /** The most bytes a file may be for the upload to read it whole and look for a value; a bigger one has data. */
+    private const READ_TO_CHECK = 512 * 1024;
+
+    /** Whether any sheet of the file has a value (a workbook of empty sheets, a CSV of commas only: no). */
+    public static function hasData(string $path): bool
+    {
+        if (filesize($path) > self::READ_TO_CHECK) {
+            return true;
+        }
+        try {
+            foreach (self::load($path, true)->getAllSheets() as $sheet) {
+                foreach ($sheet->toArray(null, false, false, false) as $row) {
+                    foreach ($row as $v) {
+                        if ($v !== null && trim((string) $v) !== '') {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable) {
+            return true;   // unreadable whole here: the reading says why, with the row it stopped at
+        }
+
+        return false;
     }
 
     /**

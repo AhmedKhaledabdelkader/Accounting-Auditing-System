@@ -37,7 +37,7 @@ class CompanyController extends Controller
         $data = $request->validate($this->rules(false));
         $company = new Company($data);
         $this->chosenLegalForm($company, $data);
-        if ($taken = $this->registrationTaken($company->cr_number, null)) {
+        if ($taken = $this->registrationTaken($company, null)) {
             return $taken;
         }
         if ($error = $this->badYearEnd($company)) {
@@ -65,7 +65,7 @@ class CompanyController extends Controller
         }
         $company->fill($data);
         $this->chosenLegalForm($company, $data);
-        if ($company->isDirty('cr_number') && ($taken = $this->registrationTaken($company->cr_number, $company->id))) {
+        if ($company->isDirty(['cr_number', 'unified_number']) && ($taken = $this->registrationTaken($company, $company->id))) {
             return $taken;
         }
         if ($error = $this->badYearEnd($company)) {
@@ -106,7 +106,7 @@ class CompanyController extends Controller
             return $this->notFound();
         }
         \App\Support\ClientFileSource::attach($request);   // or the file the client uploaded in the portal (`client_file_id`)
-        $request->validate(['file' => ['required', 'file', 'mimes:pdf', 'max:'.(int) config('financial_statements.prior_pdf.max_kb', 20480)]]);
+        $request->validate(['file' => ['required', 'file', 'mimes:pdf', 'max:'.(int) config('financial_statements.prior_pdf.max_kb', 20480), \App\Support\FileContent::rule()]]);
         set_time_limit(300);
         try {
             $articles->store($company, $request->file('file'));
@@ -129,7 +129,7 @@ class CompanyController extends Controller
             return $this->notFound();
         }
         \App\Support\ClientFileSource::attach($request);   // or the file the client uploaded in the portal (`client_file_id`)
-        $request->validate(['file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
+        $request->validate(['file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240', \App\Support\FileContent::rule()]]);
         // The reading's own refusals (not a registration, no number, another client's) come back on `registration_file`.
         $read = $documents->readRegistration($request->file('file'), $company->id);
         $documents->keepRegistration($company, $request->file('file'), $read);
@@ -172,15 +172,19 @@ class CompanyController extends Controller
             'zakat_share' => ArticlesOfAssociation::zakatShare($partners)];
     }
 
-    /** A registration number is one company's, in an office: another company with it is that client already (422), never a second one. */
-    private function registrationTaken(?string $number, ?string $exceptId): ?JsonResponse
+    /**
+     * A registration or unified number is one company's, in an office: another company with either is that client already
+     * (422), never a second one. The message names the number, never the other client (BK-23).
+     */
+    private function registrationTaken(Company $company, ?string $exceptId): ?JsonResponse
     {
-        if ($number === null || $number === '' || ! ($other = Company::withRegistration($number, $exceptId))) {
+        if (! ($other = Company::withRegistration([$company->cr_number, $company->unified_number], $exceptId))) {
             return null;
         }
-        $message = "رقم السجل التجاري {$number} تابع للشركة «{$other->name_ar}» (العميل {$other->clientName()}).";
+        $field = $company->cr_number !== null && in_array($company->cr_number, [$other->cr_number, $other->unified_number], true) ? 'cr_number' : 'unified_number';
+        $message = __('portal.form.cr_taken', ['number' => $company->{$field}]);
 
-        return response()->json(['message' => $message, 'errors' => ['cr_number' => [$message]]], 422);
+        return response()->json(['message' => $message, 'errors' => [$field => [$message]]], 422);
     }
 
     /** A legal form sent by the accountant is theirs: known from now on, whatever the registration said before. */

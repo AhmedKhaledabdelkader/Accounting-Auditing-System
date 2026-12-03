@@ -107,6 +107,33 @@ class FinancialReportController extends Controller
     }
 
     /**
+     * What a page polls (BK-24): the report's state in a few hundred bytes, never its statements (GET /{id} builds them
+     * whole): whether its trial balance changed since it was built, the reading of last year's file, its latest version.
+     */
+    public function status(string $id): JsonResponse
+    {
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $run = $report->run;
+        $upload = $report->prior_upload;
+        $latest = FinancialReportVersion::where('report_id', $report->id)->orderByDesc('version')->first(['version', 'kind', 'created_at']);
+
+        return response()->json([
+            'id' => $report->id, 'company_id' => $report->company_id, 'classification_run_id' => $report->classification_run_id,
+            'period_start' => $report->period_start?->format('Y-m-d'), 'period_end' => $report->period_end?->format('Y-m-d'),
+            'run_status' => $run?->status,
+            'run_changed' => $run !== null && $report->run_result_hash !== $this->source->hash($run),
+            'prior_upload' => is_array($upload) && $upload !== [] ? ['status' => $upload['status'] ?? null, 'error' => $upload['error'] ?? null,
+                'pages_total' => $upload['pages_total'] ?? null, 'original_name' => $upload['original_name'] ?? null] : null,
+            'latest_version' => $latest ? ['version' => $latest->version, 'kind' => $latest->kind, 'created_at' => $latest->created_at?->toIso8601String()] : null,
+            'updated_at' => $report->updated_at?->toIso8601String(),
+            'url' => route('financial-reports.show', $report->id, false),
+        ]);
+    }
+
+    /**
      * Changes the report's company or period (the wizard's first step): {company_id?, period_start?, period_end?}, partial.
      * The period keeps ending after it starts, and after the comparative period when one is set; a prior report keeps
      * being the same company's. Change the prior year first when it no longer fits.
@@ -117,7 +144,9 @@ class FinancialReportController extends Controller
             'company_id'   => ['sometimes', 'nullable', 'uuid', 'exists:companies,id'],
             'period_start' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'period_end'   => ['sometimes', 'required', 'date_format:Y-m-d'],
-        ]);
+            // BK-14: never silently ignored; a new trial balance has its own call, which says what it changed.
+            'classification_run_id' => ['prohibited'],
+        ], ['classification_run_id.prohibited' => __('report_messages.errors.run_changed_by_replace')]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();
@@ -142,6 +171,89 @@ class FinancialReportController extends Controller
         $report->update($data + ['last_computed_at' => now()]);
 
         return response()->json($this->state($report->fresh(), $report->run));
+    }
+
+    /**
+     * Another trial balance for the report's year (BK-14: a corrected file, the audited one): the report keeps everything
+     * the user entered (inputs, decisions, last year, notes) and is built again on the new one. The answer is the report,
+     * with `replaced`: the old and new run, and every line of the statements whose figure changed (old, new, difference).
+     * The run must be done and the report's company's (or of none).
+     */
+    public function replaceTrialBalance(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate(['classification_run_id' => ['required', 'uuid', 'exists:classification_runs,id']]);
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $run = ClassificationRun::find($data['classification_run_id']);
+        if ($reason = $this->source->unusable($run)) {
+            return response()->json(['message' => $reason, 'run_status' => $run->status], 409);
+        }
+        if ($run->id === $report->classification_run_id) {
+            throw ValidationException::withMessages(['classification_run_id' => [__('report_messages.errors.run_same')]]);
+        }
+        if ($run->company_id !== null && $report->company_id !== null && $run->company_id !== $report->company_id) {
+            throw ValidationException::withMessages(['classification_run_id' => [__('report_messages.errors.run_other_company')]]);
+        }
+        $before = $this->figures($report);
+        $old = $report->classification_run_id;
+        $report->update(['classification_run_id' => $run->id, 'run_result_hash' => $this->source->hash($run), 'last_computed_at' => now()]);
+        $report = $report->fresh();
+        $report->company && \App\Models\AuditLog::record($report->company, $report->period_end?->year, 'replace_trial_balance', 'report', $report->id, ['run' => $old], ['run' => $run->id]);
+
+        $state = $this->state($report, $run);
+        $after = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            $after += $this->linesOf($state['statements'][$st] ?? []);
+        }
+        $changes = [];
+        foreach (array_keys($before + $after) as $key) {
+            $was = $before[$key]['amount'] ?? null;
+            $now = $after[$key]['amount'] ?? null;
+            if ($was !== $now && abs((float) $now - (float) $was) >= 0.005) {
+                $changes[] = ['line_key' => $key, 'label' => $after[$key]['label'] ?? $before[$key]['label'], 'before' => $was, 'after' => $now,
+                    'difference' => round((float) $now - (float) $was, 2)];
+            }
+        }
+
+        return response()->json($state + ['replaced' => ['from_run_id' => $old, 'to_run_id' => $run->id, 'changes' => $changes]]);
+    }
+
+    /** The statements' lines with a figure (before a change): key → label, amount. */
+    private function figures(FinancialReport $report): array
+    {
+        try {
+            $built = $this->statements->build($report);
+        } catch (\Throwable) {
+            return [];
+        }
+        $out = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($built['statements'][$st] ?? [] as $r) {
+                $f = $r['current'] ?? null;
+                if (isset($r['key']) && $f instanceof Figure && ! $f->isMissing()) {
+                    $out[$r['key']] = ['label' => (string) ($r['label_ar'] ?? $r['key']), 'amount' => round($f->amount, 2)];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** The same lines of a presented state (amounts as numbers). */
+    private function linesOf(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $amount = $r['current'] ?? null;
+            $amount = is_array($amount) ? ($amount['amount'] ?? null) : $amount;
+            if (isset($r['key']) && is_numeric($amount)) {
+                $out[$r['key']] = ['label' => (string) ($r['label_ar'] ?? $r['key']), 'amount' => round((float) $amount, 2)];
+            }
+        }
+
+        return $out;
     }
 
     /** The fields this report asks the user, driven by the run's layout and balances. */
@@ -352,6 +464,11 @@ class FinancialReportController extends Controller
         ];
         $calc['in_statements'] = ['zakat' => round($booked('is.zakat'), 2) + 0.0, 'income_tax' => round($booked('is.income_tax'), 2) + 0.0];
         $calc['saudi_share_from'] = isset($report->zakat_tax['inputs']['saudi_share']) ? 'user' : ($share !== null ? $report->company->ownersSource() : 'default');
+        // BK-05: no owners known (no articles, a share not entered): the 100% is an assumption, said so. (Still charged as
+        // before: blocking it is the accountant's decision.)
+        if ($calc['saudi_share_from'] === 'default') {
+            $calc['warnings'][] = 'saudi_share_unknown';
+        }
         if ($built['profile']->postClosing) {   // the result is closed into retained earnings already: nothing to charge by here
             $calc['can_apply'] = ['zakat' => false, 'income_tax' => false];
             $calc['warnings'][] = 'post_closing_tb';
@@ -779,7 +896,9 @@ class FinancialReportController extends Controller
     {
         \App\Support\ClientFileSource::attach($request);   // or a file the client uploaded in the portal (`client_file_id`)
         $isPdf = strtolower((string) $request->file('file')?->getClientOriginalExtension()) === 'pdf';
-        $request->validate(['file' => ['required', 'file', $isPdf ? 'mimes:pdf' : \App\Support\SpreadsheetFile::rule(), 'max:'.($isPdf ? config('financial_statements.prior_pdf.max_kb') : 10240)]]);
+        // A spreadsheet's rule checks its bytes too (FileContent); a PDF's here.
+        $request->validate(['file' => ['required', 'file', 'max:'.($isPdf ? config('financial_statements.prior_pdf.max_kb') : 10240),
+            ...($isPdf ? ['mimes:pdf', \App\Support\FileContent::rule()] : [\App\Support\SpreadsheetFile::rule()])]]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();
@@ -849,7 +968,8 @@ class FinancialReportController extends Controller
             'pages.*.from'   => ['required', 'integer', 'min:1', "max:{$max}"],
             'pages.*.to'     => ['required', 'integer', 'min:1', "max:{$max}"],
             'page_kinds'            => ['nullable', 'array', "size:{$max}"],
-            'page_kinds.*'          => ['array:page,kind,rotation'],
+            // BK-33: the items as GET gave them may come back whole; printed_page and notes are the AI's reading and stay its own.
+            'page_kinds.*'          => ['array:page,kind,rotation,printed_page,notes'],
             'page_kinds.*.page'     => ['required', 'integer', 'min:1', "max:{$max}", 'distinct'],
             'page_kinds.*.kind'     => ['required', 'string', 'in:'.implode(',', PageClassifier::KINDS)],
             'page_kinds.*.rotation' => ['nullable', 'integer', 'in:'.implode(',', PageClassifier::ROTATIONS)],

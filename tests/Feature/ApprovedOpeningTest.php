@@ -162,6 +162,11 @@ class ApprovedOpeningTest extends TestCase
             && in_array($c['line_key'], ['sofp.contract_liabilities', 'sofp.accruals_other_payables'], true))));
         // Still balanced.
         $this->assertSame($line('sofp.total_assets')[0], $line('sofp.total_equity_and_liabilities')[0]);
+        // A moved account is a reclassification, not cash: neither line shows it in the cash flow (not −15 on one and +15
+        // on the other), and the cash flow still ends at the balance sheet's cash.
+        $cf = fn (string $key) => round(collect($state['statements']['cash_flows'])->firstWhere('key', $key)['current']['amount'] ?? 0.0, 2) + 0.0;
+        $this->assertSame([0.0, 0.0, 65.0], [$cf('cf.wc_contract_liabilities'), $cf('cf.wc_accruals_other_payables'), $cf('cf.closing_cash')]);
+        $this->assertNotContains('cash_flow_closing_mismatch', array_column($state['checks'], 'code'));
     }
 
     public function test_a_line_turned_over_names_the_accounts_the_user_moved_to_it(): void

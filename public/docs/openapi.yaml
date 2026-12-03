@@ -13,8 +13,19 @@ info:
 
     All endpoints are under **`/api/v1`** (old `/api/...` paths return 404). The Swagger UI page stays at `/api/docs`.
 
-    Validation messages (422) are English by default; with `Accept-Language: ar` they are Arabic, each naming its field.
-    Messages are not part of the contract: match on the `errors` keys.
+    Messages are Arabic by default (`APP_LOCALE=ar`); `Accept-Language: en` gives English, `ar` Arabic, each validation
+    message naming its field. Messages are not part of the contract: match on the `errors` keys.
+
+    **The platform's protections (2026-12-03, the tester's report):**
+    - Limits: `API_RATE_LIMIT` requests a minute per user (default 120) and `UPLOAD_RATE_LIMIT` uploads a minute per office
+      (default 30; only requests carrying files count). Over them: **429** `{message}` with `Retry-After`.
+    - The same action on the same thing twice at once (a button pressed twice: reading last year's file, a version, a
+      sign-off, an approval, a sample, the release's issue, the checklist): the second gets **409** `{message}` and nothing of it is done.
+    - An unexpected error is **500** `{status: error, message}`: the message gives a reference to the server's log, never the
+      error's own text (only while `APP_DEBUG` is on, never in production).
+    - Uploaded files are checked by their first bytes against their extension, and an empty file (or a spreadsheet with no
+      data) is refused (422).
+    - Every answer carries security headers (nosniff, frame options, referrer policy, CSP; HSTS over https).
 
     ## How to classify a trial balance
 
@@ -79,8 +90,8 @@ info:
     queued → running → needs_confirmation → (confirm) queued → running → done
     any waiting run → cancelled | expired
     ```
-    - `stage` while running: `reading` → `structure` → `classifying` → `checks`. During `classifying`, `progress` counts AI batches
-      (the counts are kept after it). `needs_confirmation` keeps `structure`; `failed` keeps the last stage (null when the queue or the stalled-run sweep failed it); `done`,
+    - `stage` while running: `reading` → `structure` → `classifying` → `checks`. During `classifying`, `progress` counts the file's
+      rows: `total` all its data rows, `done` those classified so far (the memory's and the zero rows from the start, then each AI batch's as it ends); the counts are kept after it. `needs_confirmation` keeps `structure`; `failed` keeps the last stage (null when the queue or the stalled-run sweep failed it); `done`,
       `cancelled`, `expired` and a confirmed (re-`queued`) run have `null`.
     - A run pauses at `needs_confirmation` when the detected column mapping still has an error after the AI retry,
       or a doubt listed in `classification.structure_checks.pause_on`. Confirm or correct it with
@@ -129,6 +140,28 @@ tags:
   - name: Financial reports
     description: Financial statements built from a finished classification run. All amounts come from the run, the user or a computation in PHP; no AI. No auth yet — must be protected before deployment.
 
+  - name: Engagement file
+    description: The engagement file of a client's year (config/engagement.php) - its six phases and steps, decided by the server, a step's sign-offs (prepared, reviewed, approved, eqr) and the reviewer's notes. Needs `clients.view` / `clients.manage`.
+  - name: Risks
+    description: 5. The risk register (ISA 315/330) - the risks of material misstatement, the suggestions made from the figures, the procedures that answer each. Needs `clients.view` / `clients.manage`.
+  - name: Materiality
+    description: 6. The materiality (ISA 320) - the working paper, the accountant's choice, and its approval as a version that never changes. Needs `clients.view` / `clients.manage`.
+  - name: Audit program
+    description: 7. The audit program (ISA 330/500) - each area's procedures answered, concluded and signed off; exported as a working paper. Needs `clients.view` / `clients.manage`.
+  - name: Sampling
+    description: 13. The samples (ISA 530) - the sales list read, samples drawn on the approved performance materiality, the audited amounts, the misstatement found and projected. Needs `clients.view` / `clients.manage`.
+  - name: Adjustments
+    description: 10. The adjusting entries (the adjusted trial balance) and the summary of misstatements (ISA 450). Needs `clients.view` / `clients.manage`.
+  - name: Completion and release
+    description: 16. The completion memo (ISA 560/570/580) and 17. the release - the opinion (ISA 700/705/706), the auditor's report's details, the issue, and the auditor's report (تقرير المراجع) as Word. Needs `clients.view` / `clients.manage`.
+  - name: Letters
+    description: The office's statutory letters and forms (الخطابات النظامية) filled for a client's year from the data the system has (config/letters.php); no AI. Needs `clients.view`.
+  - name: Account
+    description: The signed-in user (GET /me), for a client to show only what it may call.
+  - name: Client requests
+    description: "What the office asks a client for (BK-12): a year's requests and files, the audit checklist, the review, uploads. `clients.view` to read, `clients.manage` to change."
+  - name: Office
+    description: The signed-in user's office's own details, as its letters and auditor's reports print them. Needs `users.manage`.
 paths:
   /api/v1/classify/jobs:
     get:
@@ -1345,6 +1378,10 @@ paths:
         dropped. Returns the recomputed state. No auth yet — must be protected before deployment.
         Deprecated keys, accepted and ignored (no longer questions, 2026-10-23): `dividends.proposed` (no proposed-dividends
         note) and `capital.shares_in_words` (the number of shares is written in words by the app).
+        Notes inputs since 2026-12-03 (the office's notes model): `going_concern.no_doubt_note` (boolean, default true; false drops
+        the going-concern note when there is no uncertainty), `contingencies.description` / `contingencies.amount` and
+        `lawsuit.description` / `lawsuit.amount` (the contingent liabilities paragraphs; neither given prints «no contingencies»),
+        `policies.goods_sold` (completes «بيع …» in the goods-revenue policy; empty means «منتجاتها»).
       parameters:
         - $ref: '#/components/parameters/ReportId'
       requestBody:
@@ -1645,6 +1682,8 @@ paths:
                       page: { type: integer, minimum: 1 }
                       kind: { type: string, enum: [cover, contents, auditor_report, financial_position, comprehensive_income, changes_in_equity, cash_flows, notes, other] }
                       rotation: { type: integer, enum: [0, 90, 180, 270] }
+                      printed_page: { type: [integer, 'null'], description: 'Accepted so an item of `comparative.upload.page_kinds` can be sent back as it came; ignored (the AI''s reading is kept).' }
+                      notes: { type: array, items: { type: object }, description: 'Accepted and ignored, as `printed_page`.' }
                 pages:
                   type: object
                   description: 'Statement → its pages in the file (1-based, inclusive). At least one statement that is read. Required without `page_kinds`.'
@@ -2559,6 +2598,1191 @@ paths:
           description: An invalid year.
           content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } }
 
+  /api/v1/clients/{id}/engagement/steps/{step}/sign:
+    post:
+      tags: [Engagement file]
+      operationId: signEngagementStep
+      summary: Sign a step off in a role (or take it back)
+      description: |
+        `prepared`, `reviewed`, `approved` (the partner) or `eqr`. Refused (422, on `role`) when the step is locked, not complete, blocked,
+        not prepared before a review, signed twice by the same person, or has open review notes. A sign-off is void when the step's content
+        changes after it. Returns the engagement's status.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: step, in: path, required: true, schema: { type: string }, description: 'A step''s key (config/engagement.php).', example: risks }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, role]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                role: { type: string, enum: [prepared, reviewed, approved, eqr] }
+                off: { type: boolean, description: 'Take the sign-off back.' }
+            example: { year: 2025, role: prepared }
+      responses:
+        '200':
+          description: The engagement's status.
+          content: { application/json: { schema: { $ref: '#/components/schemas/EngagementStatus' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/engagement/steps/{step}/notes:
+    post:
+      tags: [Engagement file]
+      operationId: raiseReviewNote
+      summary: Raise a reviewer's note on a step
+      description: Open until the one who raised it closes it; a step with open notes can't be signed off.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: step, in: path, required: true, schema: { type: string }, example: materiality }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, text]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                text: { type: string, maxLength: 3000 }
+            example: { year: 2025, text: 'يرجى توثيق مبرر اختيار الإيرادات أساساً للأهمية النسبية.' }
+      responses:
+        '201':
+          description: The note.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReviewNote' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/review-notes:
+    get:
+      tags: [Engagement file]
+      operationId: listReviewNotes
+      summary: The reviewer's notes of a client's year
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+        - { name: status, in: query, schema: { type: string, enum: [open, answered, closed] } }
+        - { name: step, in: query, schema: { type: string }, description: 'A step''s key.' }
+      responses:
+        '200':
+          description: The notes, the oldest first.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReviewNotes' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/review-notes/{note}/{action}:
+    post:
+      tags: [Engagement file]
+      operationId: actOnReviewNote
+      summary: Answer, close or reopen a reviewer's note
+      description: '`answer` (with a `response`; the note is then `answered`), `close` (only the one who raised it, or anyone when that user is gone), `reopen`.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: note, in: path, required: true, schema: { type: integer } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [answer, close, reopen] } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                response: { type: string, maxLength: 3000, description: 'Required to answer.' }
+            example: { response: 'تم توثيق المبرر في ورقة العمل.' }
+      responses:
+        '200':
+          description: The note.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReviewNote' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/clients/{id}/risks:
+    get:
+      tags: [Risks]
+      operationId: listRisks
+      summary: The risk register of a client's year
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The register.
+          content: { application/json: { schema: { $ref: '#/components/schemas/RiskRegister' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+    post:
+      tags: [Risks]
+      operationId: createRisk
+      summary: Add a risk
+      description: Its rating is likelihood × magnitude; a fraud or high risk is significant. Only the procedures of its area are kept.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RiskInput' }
+            example: { year: 2025, area: revenue, description: 'خطر الاعتراف بالإيراد قبل استحقاقه', assertions: [occurrence, cutoff], likelihood: 3, magnitude: 2, is_fraud: true, procedures: ['1'] }
+      responses:
+        '201':
+          description: The risk.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditRisk' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/risks/suggest:
+    post:
+      tags: [Risks]
+      operationId: suggestRisks
+      summary: Suggest risks from the year's figures
+      description: Computed from the materiality's working paper and the statements (no AI); a suggestion already made or dismissed is not made again.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+            example: { year: 2025 }
+      responses:
+        '200':
+          description: The register, and how many were added.
+          content: { application/json: { schema: { $ref: '#/components/schemas/RiskSuggestions' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/risks/{risk}:
+    put:
+      tags: [Risks]
+      operationId: updateRisk
+      summary: Change a risk, or only its status
+      description: 'With `status` and no `description`: accept or dismiss a suggestion as it is. Otherwise the whole risk (as POST).'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: risk, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/RiskInput'
+                - type: object
+                  required: [status]
+                  properties:
+                    status: { type: string, enum: [suggested, accepted, dismissed] }
+            example: { status: accepted }
+      responses:
+        '200':
+          description: The risk.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditRisk' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+    delete:
+      tags: [Risks]
+      operationId: deleteRisk
+      summary: Delete a risk (a suggestion is dismissed instead)
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: risk, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: 'Deleted or dismissed.' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+
+  /api/v1/clients/{id}/materiality:
+    get:
+      tags: [Materiality]
+      operationId: getMateriality
+      summary: The materiality's working paper and its approved versions
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+        - { name: source, in: query, schema: { type: string, enum: [statements, trial_balance] }, description: 'Where the measures come from. Default: the one saved.' }
+      responses:
+        '200':
+          description: The working paper.
+          content: { application/json: { schema: { $ref: '#/components/schemas/MaterialityPaper' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+    put:
+      tags: [Materiality]
+      operationId: saveMateriality
+      summary: Save the accountant's choice (the working paper's four steps)
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, percents, bases, choice, performance_percent, trivial_percent]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                source: { type: string, enum: [statements, trial_balance] }
+                percents: { type: object, additionalProperties: { type: number, exclusiveMinimum: 0, maximum: 50 }, description: 'Basis (config/audit.php `materiality.bases`) → its percentage.' }
+                bases: { type: array, minItems: 1, items: { type: string }, description: 'The bases taken (counted in the highest and the average).' }
+                choice: { type: string, description: 'A basis taken, `highest` or `average`.' }
+                performance_percent: { type: number, minimum: 10, maximum: 100 }
+                trivial_percent: { type: number, minimum: 1, maximum: 20 }
+                round: { type: boolean, description: 'Round the materiality down.' }
+                reason: { type: [string, 'null'], maxLength: 2000 }
+            example: { year: 2025, percents: { revenue: 1 }, bases: [revenue], choice: revenue, performance_percent: 75, trivial_percent: 5 }
+      responses:
+        '200':
+          description: The working paper.
+          content: { application/json: { schema: { $ref: '#/components/schemas/MaterialityPaper' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/materiality/approve:
+    post:
+      tags: [Materiality]
+      operationId: approveMateriality
+      summary: Approve the working paper as the year's next version
+      description: The rationale is required; a version after the first needs its `change_reason`. Refused (422 on `approve`) without a materiality computed.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                rationale: { type: [string, 'null'], maxLength: 2000 }
+                change_reason: { type: [string, 'null'], maxLength: 2000 }
+                stage: { type: string, enum: [planning, final] }
+                specific:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    properties:
+                      area: { type: string }
+                      amount: { type: number, minimum: 0 }
+                      reason: { type: string }
+            example: { year: 2025, rationale: 'الإيرادات أكثر المقاييس استقراراً واهتماماً لدى المستخدمين.' }
+      responses:
+        '201':
+          description: The version.
+          content: { application/json: { schema: { $ref: '#/components/schemas/MaterialityVersion' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/clients/{id}/procedures:
+    get:
+      tags: [Audit program]
+      operationId: getAuditProgram
+      summary: The audit program of a client's year
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The areas and their procedures.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditProgram' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+  /api/v1/clients/{id}/procedures/export:
+    get:
+      tags: [Audit program]
+      operationId: exportAuditProgram
+      summary: The program as a working paper (all areas, or one)
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+        - { name: area, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Workbook' }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/procedures/{area}:
+    put:
+      tags: [Audit program]
+      operationId: saveAuditArea
+      summary: Answer an area's procedures
+      description: 'Keyed by the procedure''s code: its status, reference, note and evidence (a requirement of the area). A change voids the area''s sign-offs.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: area, in: path, required: true, schema: { type: string }, example: cash }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                status: { type: object, additionalProperties: { type: [string, 'null'], enum: [pending, done, exception, na, null] } }
+                ref: { type: object, additionalProperties: { type: [string, 'null'], maxLength: 80 } }
+                note: { type: object, additionalProperties: { type: [string, 'null'], maxLength: 1000 } }
+                request: { type: object, additionalProperties: { type: [integer, 'null'] } }
+                conclusion: { type: [string, 'null'], maxLength: 3000 }
+                na: { type: boolean }
+                na_reason: { type: [string, 'null'], maxLength: 500 }
+            example: { year: 2025, status: { '1': done }, ref: { '1': 'A-1' }, conclusion: 'رصيد النقدية سليم.' }
+      responses:
+        '200':
+          description: The area, and whether anything changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditAreaResult' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/procedures/{area}/procedures:
+    post:
+      tags: [Audit program]
+      operationId: addAuditProcedure
+      summary: Add a procedure of the accountant's own
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: area, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, text, type]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                text: { type: string, maxLength: 1000 }
+                type: { type: string, description: 'config/audit_procedures.php `types`.' }
+                assertions: { type: array, items: { type: string } }
+            example: { year: 2025, text: 'مطابقة كشف البنك مع دفتر البنك', type: detail, assertions: [existence] }
+      responses:
+        '201':
+          description: The area, with the new procedure's code.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditAreaResult' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/procedures/{area}/procedures/{procedure}:
+    delete:
+      tags: [Audit program]
+      operationId: deleteAuditProcedure
+      summary: Delete a procedure of the accountant's own
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: area, in: path, required: true, schema: { type: string } }
+        - { name: procedure, in: path, required: true, schema: { type: string }, example: c1 }
+        - $ref: '#/components/parameters/YearRequired'
+      responses:
+        '204': { description: 'Deleted.' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/procedures/{area}/sign:
+    post:
+      tags: [Audit program]
+      operationId: signAuditArea
+      summary: Sign an area off (prepared, then reviewed by another)
+      description: Refused (422 on `role`) with procedures pending, requirements awaited, a review before the preparation, or the same person twice.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: area, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, role]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                role: { type: string, enum: [prepared, reviewed] }
+                off: { type: boolean }
+            example: { year: 2025, role: prepared }
+      responses:
+        '200':
+          description: The area.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditAreaResult' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/clients/{id}/sampling:
+    get:
+      tags: [Sampling]
+      operationId: getSampling
+      summary: The sales list, the samples and what can be sampled
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The year's sampling.
+          content: { application/json: { schema: { $ref: '#/components/schemas/SamplingState' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+  /api/v1/clients/{id}/sampling/sales:
+    post:
+      tags: [Sampling]
+      operationId: uploadSalesList
+      summary: Upload the client's sales list (or ledger)
+      description: 'Excel or CSV read in PHP; a PDF is read by the AI (counted in the user''s AI limit). Kept on the year; the samples drawn on the list replaced are dropped.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [year, file]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                file: { type: string, format: binary, description: 'xlsx, xls, csv or pdf, ≤ 30 MB.' }
+      responses:
+        '200':
+          description: The year's sampling, and the entries read.
+          content: { application/json: { schema: { $ref: '#/components/schemas/SalesRead' } } }
+        '402': { $ref: '#/components/responses/AiLimitReached' }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/sampling/samples:
+    post:
+      tags: [Sampling]
+      operationId: drawSample
+      summary: Draw a sample
+      description: |
+        On the approved performance materiality (refused without one). `account`: a population of the sales list (`sales`, `other`,
+        `all`…) or `tb:<row>` an account of the trial balance (from its own `statement` file, else the list). `method`: `mus`, or
+        stratified by amount or month. Above the size cap a `cap_decision` is needed (with a justification); a ledger mostly of another
+        year needs `year_override`. JSON, or multipart with `statement`.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DrawInput' }
+            example: { year: 2025, account: all, method: mus, assurance: moderate }
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DrawInput'
+                - type: object
+                  properties:
+                    statement: { type: string, format: binary }
+      responses:
+        '201':
+          description: The sample.
+          content: { application/json: { schema: { $ref: '#/components/schemas/RevenueSample' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/sampling/samples/{sample}/results:
+    put:
+      tags: [Sampling]
+      operationId: saveSampleResults
+      summary: The audited amount and a note of each entry drawn
+      description: 'Keyed by the entry''s `index`; an entry left out is cleared. The misstatement found and projected follow (and the misstatements'' summary).'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: sample, in: path, required: true, schema: { type: string, pattern: '^s[0-9]+$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                audited: { type: object, additionalProperties: { type: [number, 'null'] } }
+                note: { type: object, additionalProperties: { type: [string, 'null'], maxLength: 500 } }
+            example: { year: 2025, audited: { '3': 1000 }, note: { '3': 'مطابق للفاتورة' } }
+      responses:
+        '200':
+          description: The sample.
+          content: { application/json: { schema: { $ref: '#/components/schemas/RevenueSample' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/sampling/samples/{sample}:
+    delete:
+      tags: [Sampling]
+      operationId: deleteSample
+      summary: Delete a sample
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: sample, in: path, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/YearRequired'
+      responses:
+        '204': { description: 'Deleted.' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/sampling/samples/{sample}/export:
+    get:
+      tags: [Sampling]
+      operationId: exportSample
+      summary: A sample's working paper
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: sample, in: path, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200': { $ref: '#/components/responses/Workbook' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/clients/{id}/adjustments:
+    get:
+      tags: [Adjustments]
+      operationId: getAdjustments
+      summary: The adjusting entries and the summary of misstatements
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The entries, the accounts they can use, the misstatements and their totals.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Adjustments' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+  /api/v1/clients/{id}/adjustments/entries:
+    post:
+      tags: [Adjustments]
+      operationId: createAdjustingEntry
+      summary: Make an entry (proposed)
+      description: 'Two lines or more on accounts of the year''s trial balance (their `row`), each a debit or a credit, balanced. Refused (422) without a trial balance or unbalanced.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, description, type, lines]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                description: { type: string, maxLength: 1000 }
+                type: { type: string, enum: [adjusting, reclassification] }
+                lines:
+                  type: array
+                  minItems: 2
+                  maxItems: 30
+                  items:
+                    type: object
+                    properties:
+                      row: { type: [integer, 'null'] }
+                      debit: { type: [number, 'null'], minimum: 0 }
+                      credit: { type: [number, 'null'], minimum: 0 }
+            example: { year: 2025, description: 'تسوية مصروف مستحق', type: adjusting, lines: [{ row: 2, debit: 500 }, { row: 3, credit: 500 }] }
+      responses:
+        '201':
+          description: The entry.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdjustingEntry' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/adjustments/entries/import:
+    post:
+      tags: [Adjustments]
+      operationId: importAdjustingEntries
+      summary: Import entries from a workbook
+      description: 'Columns found by their headers (entry number, account code or name, debit, credit, description). The balanced entries are saved; the rest refused with why.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [year, file]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                file: { type: string, format: binary, description: 'xlsx, xls or csv, ≤ 20 MB.' }
+      responses:
+        '200':
+          description: The entries saved and refused.
+          content: { application/json: { schema: { $ref: '#/components/schemas/EntriesImported' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/adjustments/entries/{entry}/move:
+    post:
+      tags: [Adjustments]
+      operationId: moveAdjustingEntry
+      summary: Accept, post, unpost, reject or reopen an entry
+      description: 'Posted entries make the adjusted trial balance; a rejected one becomes a misstatement. A move its status doesn''t allow is refused (422 on `action`).'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: entry, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [accept, post, unpost, reject, reopen] }
+            example: { action: accept }
+      responses:
+        '200':
+          description: The entry.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdjustingEntry' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/misstatements:
+    post:
+      tags: [Adjustments]
+      operationId: createMisstatement
+      summary: Add a misstatement
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MisstatementInput' }
+            example: { year: 2025, kind: judgmental, description: 'مخصص ديون مشكوك فيها أقل من اللازم', amount: 12000, effect_assets: -12000, effect_pl: -12000 }
+      responses:
+        '201':
+          description: The misstatement as the summary lists it.
+          content: { application/json: { schema: { $ref: '#/components/schemas/MisstatementRow' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/misstatements/{misstatement}:
+    put:
+      tags: [Adjustments]
+      operationId: updateMisstatement
+      summary: Change a misstatement, or only whether it is corrected
+      description: '`corrected` alone: any misstatement stored. The whole: one typed by hand only (422 otherwise).'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: misstatement, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/MisstatementInput'
+                - type: object
+                  required: [corrected]
+                  properties:
+                    corrected: { type: boolean }
+            example: { corrected: true }
+      responses:
+        '200':
+          description: The misstatement.
+          content: { application/json: { schema: { $ref: '#/components/schemas/MisstatementRow' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+    delete:
+      tags: [Adjustments]
+      operationId: deleteMisstatement
+      summary: Delete a misstatement typed by hand
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: misstatement, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: 'Deleted.' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+
+  /api/v1/clients/{id}/completion:
+    get:
+      tags: [Completion and release]
+      operationId: getCompletion
+      summary: The completion memo
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The memo.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Completion' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+    put:
+      tags: [Completion and release]
+      operationId: saveCompletion
+      summary: Save the completion memo (as a whole)
+      description: Subsequent events (ISA 560), going concern (ISA 570; `uncertainty_disclosed` adds the report's going-concern section), written representations (ISA 580).
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CompletionMemo'
+                - type: object
+                  required: [year]
+                  properties:
+                    year: { type: integer, minimum: 2000, maximum: 2100 }
+            example: { year: 2025, subsequent_events: none, going_concern: no_doubt, representations: received, representations_date: '2026-03-01' }
+      responses:
+        '200':
+          description: The memo.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Completion' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/release:
+    get:
+      tags: [Completion and release]
+      operationId: getRelease
+      summary: The release - the opinion, the report's details, the issue
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The release.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Release' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+        '423': { $ref: '#/components/responses/StepLocked' }
+    put:
+      tags: [Completion and release]
+      operationId: saveRelease
+      summary: Save the opinion and the report's details (as a whole)
+      description: A modified opinion needs its `basis`. Refused once issued.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ReleaseFields'
+                - type: object
+                  required: [year, opinion]
+                  properties:
+                    year: { type: integer, minimum: 2000, maximum: 2100 }
+            example: { year: 2025, opinion: qualified, basis: 'لم نتمكن من حضور الجرد الفعلي للمخزون.', violations: [late_filing], partner: 0, report_date: '2026-03-15' }
+      responses:
+        '200':
+          description: The release.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Release' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/release/issue:
+    post:
+      tags: [Completion and release]
+      operationId: issueRelease
+      summary: Issue the report
+      description: 'Needs the partner''s approval (`approved` sign-off on `release`, still valid) and no hard blocker; kept with the report''s fingerprint. Refused (422 on `release`) otherwise, or when already issued.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+            example: { year: 2025 }
+      responses:
+        '200':
+          description: The release, issued.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Release' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/release/report:
+    get:
+      tags: [Completion and release]
+      operationId: downloadAuditorReport
+      summary: The auditor's report (تقرير المراجع) as Word
+      description: 'Built from the office''s model in the opinion saved (unmodified, qualified, adverse, disclaimer); its name says «مسودة» until issued.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200': { $ref: '#/components/responses/WordDocument' }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/clients/{id}/letters:
+    get:
+      tags: [Letters]
+      operationId: listStatutoryLetters
+      summary: The statutory letters and which apply
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+        - $ref: '#/components/parameters/LettersDate'
+      responses:
+        '200':
+          description: The catalogue.
+          content: { application/json: { schema: { $ref: '#/components/schemas/StatutoryLetters' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/letters/download:
+    get:
+      tags: [Letters]
+      operationId: downloadStatutoryLetters
+      summary: All the letters that apply, as one ZIP (a folder per group)
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+        - $ref: '#/components/parameters/LettersDate'
+      responses:
+        '200':
+          description: The ZIP.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/letters/{letter}/download:
+    get:
+      tags: [Letters]
+      operationId: downloadStatutoryLetter
+      summary: One letter filled, as Word
+      description: A confirmation is a page per party; what the system doesn't know is a dotted blank for the client.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: letter, in: path, required: true, schema: { type: string }, example: confirmation_customers }
+        - $ref: '#/components/parameters/Year'
+        - $ref: '#/components/parameters/LettersDate'
+      responses:
+        '200': { $ref: '#/components/responses/WordDocument' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/requests/{request}/letter:
+    get:
+      tags: [Letters]
+      operationId: downloadRequestLetter
+      summary: The letter a document request carries, filled
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: request, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { $ref: '#/components/responses/WordDocument' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+
+  /api/v1/office/profile:
+    get:
+      tags: [Office]
+      operationId: getOfficeProfile
+      summary: The office's own details
+      responses:
+        '200':
+          description: The details saved, and as the documents print them.
+          content: { application/json: { schema: { $ref: '#/components/schemas/OfficeProfile' } } }
+        '404':
+          description: The signed-in user has no office.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    put:
+      tags: [Office]
+      operationId: updateOfficeProfile
+      summary: Save the office's own details (as a whole)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfficeProfileFields' }
+            example: { firm_name: 'شركة المراجعون العرب', license: '1192', city: 'الرياض', address: 'الرياض، حي العليا', email: 'info@office.test', partners: [{ name: 'أحمد علي', license: '866' }] }
+      responses:
+        '200':
+          description: The details.
+          content: { application/json: { schema: { $ref: '#/components/schemas/OfficeProfile' } } }
+        '404':
+          description: The signed-in user has no office.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+
+  /api/v1/me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: Who is signed in, and what they may do
+      description: 'The user, their office and role, and the permissions the API checks for them (FE-18): a client shows only what it can call. No permission of its own.'
+      responses:
+        '200':
+          description: The signed-in user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+              example:
+                id: 7
+                name: سارة أحمد
+                username: sara
+                email: sara@office.test
+                locale: ar
+                status: active
+                kind: staff
+                is_admin: false
+                office: { id: 2, code: alpha, name_ar: مكتب ألفا, name_en: null, is_platform: false }
+                company: null
+                role: { id: 3, name: محاسب, is_admin: false }
+                permissions: [clients.view, clients.manage, reports.view]
+                abilities: { clients.view: true, clients.manage: true, reports.view: true }
+                ai_budget: { limit: 50, spent: 12.4 }
+  /api/v1/clients/{id}/requests:
+    get:
+      tags: [Client requests]
+      operationId: listClientRequests
+      summary: A year's document requests, their files and progress
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The year's requests in the checklist's order.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClientRequests' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+    post:
+      tags: [Client requests]
+      operationId: addClientRequest
+      summary: Ask the client for a document of the office's own
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, section, title]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                section: { type: string, maxLength: 255 }
+                title: { type: string, maxLength: 500 }
+                format: { type: [string, 'null'], enum: [excel, pdf, null] }
+                optional: { type: boolean }
+            example: { year: 2025, section: طلبات أخرى, title: عقد إيجار المستودع, format: pdf }
+      responses:
+        '201':
+          description: The request.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClientRequest' } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/requests/checklist:
+    post:
+      tags: [Client requests]
+      operationId: applyClientChecklist
+      summary: Add the audit checklist for a year
+      description: The lines not yet asked for that year are added (numbered as in the engagement letter); those asked for stay as they are. A sole proprietorship's articles of association are marked not applicable.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [year], properties: { year: { type: integer, minimum: 2000, maximum: 2100 } } }
+            example: { year: 2025 }
+      responses:
+        '200':
+          description: How many were added, and the year's requests.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ClientRequests'
+                  - type: object
+                    required: [added, message]
+                    properties:
+                      added: { type: integer }
+                      message: { type: string }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/requests/{request}:
+    put:
+      tags: [Client requests]
+      operationId: reviewClientRequest
+      summary: Accept, send back, mark not applicable, or reopen a request
+      description: '`returned` needs a `note`: the client reads it in the request''s chat. `uploaded` is set by the client''s upload only.'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: request, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [pending, returned, accepted, not_applicable] }
+                note: { type: [string, 'null'], maxLength: 2000 }
+            example: { status: returned, note: العقد غير موقّع }
+      responses:
+        '200':
+          description: The request.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClientRequest' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+    delete:
+      tags: [Client requests]
+      operationId: deleteClientRequest
+      summary: Delete a request and its files
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: request, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Deleted.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+  /api/v1/clients/{id}/requests/{request}/files:
+    post:
+      tags: [Client requests]
+      operationId: uploadClientRequestFiles
+      summary: Upload files to a request (multipart `files[]`)
+      description: 'Up to 20 files, each of the portal''s extensions and size; its first bytes must be of the kind its name says, and it must not be empty (BK-28). Counted in the office''s upload limit (429).'
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: request, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files: { type: array, items: { type: string, format: binary }, minItems: 1, maxItems: 20 }
+      responses:
+        '201':
+          description: How many were taken, and the request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploaded, message, request]
+                properties:
+                  uploaded: { type: integer }
+                  message: { type: string }
+                  request: { $ref: '#/components/schemas/ClientRequest' }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+        '422': { $ref: '#/components/responses/EngagementInvalid' }
+  /api/v1/clients/{id}/files/{file}/download:
+    get:
+      tags: [Client requests]
+      operationId: downloadClientFile
+      summary: Download a client's file
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: file, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: The file as it was uploaded (its name in Content-Disposition).
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+  /api/v1/clients/{id}/files/{file}:
+    delete:
+      tags: [Client requests]
+      operationId: deleteClientFile
+      summary: Delete a client's file
+      description: A request left without files goes back from `uploaded` to `pending`.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - { name: file, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Deleted, and its request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, request]
+                properties:
+                  message: { type: string }
+                  request: { oneOf: [{ $ref: '#/components/schemas/ClientRequest' }, { type: 'null' }] }
+        '404': { $ref: '#/components/responses/NotFoundMessage' }
+  /api/v1/clients/{id}/program:
+    get:
+      tags: [Audit program]
+      operationId: getAuditProgramAlias
+      summary: The audit program (the same as /procedures)
+      description: The name the pages' client calls it by (BK-12); the answer is GET /api/v1/clients/{id}/procedures's.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: The program.
+          content: { application/json: { schema: { type: object } } }
+        '404': { $ref: '#/components/responses/CompanyNotFound' }
+  /api/v1/classify/jobs/{id}/status:
+    get:
+      tags: [Jobs]
+      operationId: getJobStatusLight
+      summary: A run's state and progress, without its result (poll this)
+      description: 'What a page polls while a run works (BK-24): a few hundred bytes. Read GET /jobs/{id} once, when `status` is `done`, for the result.'
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: The run's state.
+          content: { application/json: { schema: { $ref: '#/components/schemas/JobStatusLight' } } }
+        '404': { $ref: '#/components/responses/JobNotFound' }
+  /api/v1/financial-reports/{id}/status:
+    get:
+      tags: [Financial reports]
+      operationId: getFinancialReportStatus
+      summary: A report's state without its statements (poll this)
+      description: 'What a page polls (BK-24): whether the trial balance changed since the report was built, the reading of last year''s file, the latest version. GET /financial-reports/{id} builds the statements whole.'
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      responses:
+        '200':
+          description: The report's state.
+          content: { application/json: { schema: { $ref: '#/components/schemas/FinancialReportStatus' } } }
+        '404': { $ref: '#/components/responses/ReportNotFound' }
+  /api/v1/financial-reports/{id}/trial-balance:
+    put:
+      tags: [Financial reports]
+      operationId: replaceFinancialReportTrialBalance
+      summary: Replace the report's trial balance
+      description: 'Another trial balance for the report''s year (BK-14: a corrected file, the audited one). Everything the user entered stays (inputs, decisions, last year, notes); the statements are built again on it. `replaced.changes` lists every line whose figure changed. The run must be `done` and the report''s company''s (or of none). PATCH /financial-reports/{id} refuses `classification_run_id`.'
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [classification_run_id], properties: { classification_run_id: { type: string, format: uuid } } }
+            example: { classification_run_id: 9d3c7a1e-5b2f-4c8e-a0d1-2f6b8e4c1a90 }
+      responses:
+        '200':
+          description: The report's state, with what changed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/FinancialReportState'
+                  - type: object
+                    required: [replaced]
+                    properties:
+                      replaced:
+                        type: object
+                        required: [from_run_id, to_run_id, changes]
+                        properties:
+                          from_run_id: { type: [string, 'null'] }
+                          to_run_id: { type: string }
+                          changes:
+                            type: array
+                            items:
+                              type: object
+                              required: [line_key, label, before, after, difference]
+                              properties:
+                                line_key: { type: string }
+                                label: { type: string }
+                                before: { type: [number, 'null'] }
+                                after: { type: [number, 'null'] }
+                                difference: { type: number }
+        '404': { $ref: '#/components/responses/ReportNotFound' }
+        '409':
+          description: The run is not finished (`{message, run_status}`).
+          content: { application/json: { schema: { type: object, required: [message, run_status], properties: { message: { type: string }, run_status: { type: string } } } } }
+        '422':
+          description: 'An unknown run, the one in use already, another company''s.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } }
+
 components:
   securitySchemes:
     apiKey:
@@ -2571,6 +3795,25 @@ components:
       name: laravel_session
       description: The pages' session after signing in at `/login` (changes also need the `X-XSRF-TOKEN` header).
   parameters:
+    Year:
+      name: year
+      in: query
+      description: 'The engagement''s year. Default: the year of the client''s period.'
+      schema: { type: integer, minimum: 2000, maximum: 2100 }
+      example: 2025
+    YearRequired:
+      name: year
+      in: query
+      required: true
+      description: The engagement's year.
+      schema: { type: integer, minimum: 2000, maximum: 2100 }
+      example: 2025
+    LettersDate:
+      name: date
+      in: query
+      description: 'The date the letters carry (yyyy-mm-dd). Default: today.'
+      schema: { type: string, format: date }
+      example: '2026-01-15'
     JobId:
       name: id
       in: path
@@ -2646,6 +3889,33 @@ components:
               contentType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv
 
   responses:
+    StepLocked:
+      description: |
+        The step is locked: a step it requires is not done (config/engagement.php `requires`; enforced when `ENGAGEMENT_LOCKS` is on).
+        The hard blockers say what to finish first, as the page shows them.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/StepLocked' }
+    EngagementInvalid:
+      description: Invalid fields, or the step's own refusal (the message on the field it concerns).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ValidationError' }
+    NotFoundMessage:
+      description: Unknown company, or no such item for this client.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Message' }
+    WordDocument:
+      description: A Word document (`Content-Disposition` carries its Arabic name, RFC 6266).
+      content:
+        application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+          schema: { type: string, format: binary }
+    Workbook:
+      description: A workbook, right to left.
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: { type: string, format: binary }
     FileValidationError:
       description: File missing, not a file, wrong type, or larger than 10 MB.
       content:
@@ -2736,6 +4006,651 @@ components:
           example: { status: error, message: 'SQLSTATE[HY000] ...' }
 
   schemas:
+    Me:
+      type: object
+      required: [id, name, username, email, locale, status, kind, is_admin, office, company, role, permissions, abilities, ai_budget]
+      properties:
+        id: { type: [integer, 'null'] }
+        name: { type: string }
+        username: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        locale: { type: string, description: 'The user''s language (`ar` or `en`); the default when not chosen.' }
+        status: { type: [string, 'null'], enum: [pending, active, disabled, null] }
+        kind: { type: string, enum: [staff, client], description: '`client`: a client''s portal login (its `company`).' }
+        is_admin: { type: boolean }
+        office:
+          type: [object, 'null']
+          required: [id, code, name_ar, name_en, is_platform]
+          properties:
+            id: { type: integer }
+            code: { type: [string, 'null'], description: 'The code typed at sign-in.' }
+            name_ar: { type: [string, 'null'] }
+            name_en: { type: [string, 'null'] }
+            is_platform: { type: boolean }
+        company:
+          type: [object, 'null']
+          description: A client login's company; null for the office's staff.
+          required: [id, name_ar]
+          properties:
+            id: { type: string, format: uuid }
+            name_ar: { type: [string, 'null'] }
+        role:
+          type: [object, 'null']
+          required: [id, name, is_admin]
+          properties:
+            id: { type: [integer, 'null'] }
+            name: { type: [string, 'null'], description: In the request's language. }
+            is_admin: { type: boolean }
+        permissions: { type: array, items: { type: string }, description: 'What the user may do (config/permissions.php), as the API checks it: an inactive user has none; `roles.manage` and `offices.manage` only in the platform office.' }
+        abilities: { type: object, additionalProperties: { type: boolean, const: true }, description: The same permissions as a map. }
+        ai_budget:
+          type: [object, 'null']
+          description: 'The month''s AI limit in dollars and what was spent (UTC calendar month); null: no limit.'
+          required: [limit, spent]
+          properties:
+            limit: { type: number }
+            spent: { type: number }
+    ClientRequest:
+      type: object
+      required: [id, year, number, section, title, format, optional, status, status_text, note, instructions, position, period_start, period_end, has_paper, letter_url, files, updated_at]
+      properties:
+        id: { type: integer }
+        year: { type: integer }
+        number: { type: [integer, 'null'], description: The checklist's number (null for the office's own). }
+        section: { type: [string, 'null'] }
+        title: { type: string }
+        format: { type: [string, 'null'] }
+        optional: { type: boolean }
+        status: { type: string, enum: [pending, uploaded, returned, accepted, not_applicable] }
+        status_text: { type: string, description: In the request's language. }
+        note: { type: [string, 'null'], description: What to change (a request sent back). }
+        instructions: { type: [string, 'null'] }
+        position: { type: [integer, 'null'] }
+        period_start: { type: [string, 'null'], format: date }
+        period_end: { type: [string, 'null'], format: date }
+        has_paper: { type: boolean, description: A working paper the client fills. }
+        letter_url: { type: [string, 'null'], description: The letter the request carries (Word). }
+        files:
+          type: array
+          items:
+            type: object
+            required: [id, name, size, from_client, uploaded_at, review, download_url]
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              size: { type: integer }
+              from_client: { type: boolean }
+              uploaded_at: { type: [string, 'null'], format: date-time }
+              review: { type: [object, 'null'], description: "The AI's review of a client's upload (status, issues…), as stored." }
+              download_url: { type: string }
+        updated_at: { type: [string, 'null'], format: date-time }
+    ClientRequests:
+      type: object
+      required: [year, years, period, progress, requests]
+      properties:
+        year: { type: integer }
+        years: { type: array, items: { type: integer }, description: The years the client has requests for. }
+        period:
+          type: object
+          required: [start, end, text]
+          properties:
+            start: { type: string, format: date }
+            end: { type: string, format: date }
+            text: { type: string }
+        progress:
+          type: object
+          required: [by, total, done, percent]
+          properties:
+            by: { type: object, additionalProperties: { type: integer }, description: Requests by status. }
+            total: { type: integer }
+            done: { type: integer, description: Accepted or not applicable. }
+            percent: { type: integer }
+        requests: { type: array, items: { $ref: '#/components/schemas/ClientRequest' } }
+    JobStatusLight:
+      type: object
+      required: [id, status, company_id, stage, progress, error, error_text, updated_at, status_url, cancel_url]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, needs_confirmation, done, failed, cancelled, expired] }
+        company_id: { type: [string, 'null'] }
+        stage: { type: [string, 'null'] }
+        progress:
+          type: object
+          required: [done, total]
+          properties:
+            done: { type: [integer, 'null'] }
+            total: { type: [integer, 'null'] }
+        error: { type: [string, 'null'] }
+        error_text: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'], format: date-time }
+        status_url: { type: string }
+        cancel_url: { type: [string, 'null'] }
+    FinancialReportStatus:
+      type: object
+      required: [id, company_id, classification_run_id, period_start, period_end, run_status, run_changed, prior_upload, latest_version, updated_at, url]
+      properties:
+        id: { type: string }
+        company_id: { type: [string, 'null'] }
+        classification_run_id: { type: [string, 'null'] }
+        period_start: { type: [string, 'null'], format: date }
+        period_end: { type: [string, 'null'], format: date }
+        run_status: { type: [string, 'null'] }
+        run_changed: { type: boolean, description: The trial balance changed after the report was built. }
+        prior_upload:
+          type: [object, 'null']
+          required: [status, error, pages_total, original_name]
+          properties:
+            status: { type: [string, 'null'], description: 'The reading of last year''s file: queued, reading, pages, ready, failed…' }
+            error: { type: [string, 'null'] }
+            pages_total: { type: [integer, 'null'] }
+            original_name: { type: [string, 'null'] }
+        latest_version:
+          type: [object, 'null']
+          required: [version, kind, created_at]
+          properties:
+            version: { type: integer }
+            kind: { type: string, enum: [draft, final] }
+            created_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+        url: { type: string }
+    EngagementBlocker:
+      type: object
+      properties:
+        code: { type: string, example: MATERIALITY_NOT_APPROVED }
+        step_key: { type: string }
+        soft: { type: boolean }
+        message_ar: { type: string }
+        message_en: { type: string }
+        link: { type: string }
+    StepLocked:
+      type: object
+      required: [message, step_key, blockers]
+      properties:
+        message: { type: string }
+        step_key: { type: string }
+        blockers: { type: array, items: { $ref: '#/components/schemas/EngagementBlocker' } }
+    AuditRisk:
+      type: object
+      required: [id, year, area, description, likelihood, magnitude, inherent_rating, is_significant, status]
+      properties:
+        id: { type: integer }
+        year: { type: integer }
+        area: { type: string, description: '`fs` (the statements as a whole) or an area of the audit program (config/audit_procedures.php).' }
+        level: { type: string, enum: [fs, assertion] }
+        description: { type: string }
+        assertions: { type: array, items: { type: string } }
+        likelihood: { type: integer, minimum: 1, maximum: 3 }
+        magnitude: { type: integer, minimum: 1, maximum: 3 }
+        inherent_rating: { type: string, enum: [low, medium, high], description: 'likelihood × magnitude: 1–2 low, 3–4 medium, 6–9 high.' }
+        is_significant: { type: boolean, description: 'Asked, or high, or a fraud risk (ISA 240.27).' }
+        is_fraud: { type: boolean }
+        control_reliance: { type: boolean }
+        status: { type: string, enum: [suggested, accepted, dismissed] }
+        source: { type: [string, 'null'], description: 'The suggestion it came from (null: typed by hand).' }
+        procedures: { type: array, items: { type: string }, description: 'Codes of the area''s procedures that answer it.' }
+        response: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'], format: date-time }
+    RiskRegister:
+      type: object
+      required: [year, risks, unanswered, areas, procedures]
+      properties:
+        year: { type: integer }
+        risks: { type: array, items: { $ref: '#/components/schemas/AuditRisk' }, description: 'Suggestions first, then accepted, then dismissed; significant first.' }
+        unanswered: { type: array, items: { type: integer }, description: 'Ids of the significant accepted risks with no test of details among their procedures.' }
+        areas: { type: object, additionalProperties: { type: string }, description: 'Area key → its code and title.' }
+        procedures:
+          type: object
+          description: Area key → its procedures (the program's and the accountant's own).
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              properties:
+                code: { type: string }
+                text: { type: string }
+                type: { type: string }
+    RiskSuggestions:
+      allOf:
+        - $ref: '#/components/schemas/RiskRegister'
+        - type: object
+          required: [added]
+          properties:
+            added: { type: integer, description: 'Suggestions added (one already made or dismissed is not made again).' }
+    MaterialityVersion:
+      type: object
+      required: [id, version, status]
+      properties:
+        id: { type: integer }
+        version: { type: integer }
+        stage: { type: [string, 'null'], enum: [planning, final, null] }
+        status: { type: string }
+        benchmark: { type: [string, 'null'] }
+        benchmark_amount: { type: [number, 'null'] }
+        pct: { type: [number, 'null'] }
+        overall: { type: [number, 'null'] }
+        performance_pct: { type: [number, 'null'] }
+        performance: { type: [number, 'null'] }
+        trivial_pct: { type: [number, 'null'] }
+        trivial: { type: [number, 'null'] }
+        rationale: { type: [string, 'null'] }
+        change_reason: { type: [string, 'null'] }
+        specific: { type: array, items: { type: object }, description: 'Specific materiality: area, amount, reason.' }
+        choice: { type: [object, array, 'null'], description: 'The working paper''s choice as approved.' }
+        approved_name: { type: [string, 'null'] }
+        approved_at: { type: [string, 'null'], format: date-time }
+    MaterialityWorkingPaper:
+      type: object
+      properties:
+        report_id: { type: [string, 'null'], description: 'The year''s financial statements the measures come from.' }
+        run_id: { type: [string, 'null'], description: 'The trial balance''s run (source `trial_balance`).' }
+        source: { type: string, enum: [statements, trial_balance] }
+        figures: { type: object, description: 'Each measure this year (revenue, assets, equity, profit before zakat…).' }
+        prior: { type: object, description: 'Each measure last year.' }
+        benchmarks: { type: array, items: { type: object }, description: 'Each basis: key, amount, prior, percent, taken, usable, materiality, prior_materiality.' }
+        aggregates: { type: object, description: 'highest / average of the bases taken: materiality, prior_materiality.' }
+        proposed: { type: [string, 'null'] }
+        saved: { type: boolean, description: 'Whether the accountant saved a choice.' }
+        chosen: { type: object, description: 'benchmark, choice, percent, performance_percent, trivial_percent, round, reason.' }
+        overall: { type: [number, 'null'] }
+        overall_rounded: { type: [number, 'null'] }
+        performance: { type: [number, 'null'] }
+        trivial: { type: [number, 'null'] }
+        prior_overall: { type: [number, 'null'] }
+        significant: { type: array, items: { type: object }, description: 'The lines at or above the performance materiality: key, label, amount, times.' }
+        lines: { type: [object, array], description: 'The statements'' lines: key → label, amount, prior, total.' }
+        approved: { type: [object, 'null'], description: 'The version in force: id, version, benchmark, overall, performance, trivial, rationale, approved_name, approved_at, specific.' }
+    MaterialityPaper:
+      type: object
+      required: [year, materiality, versions]
+      properties:
+        year: { type: integer }
+        materiality: { $ref: '#/components/schemas/MaterialityWorkingPaper' }
+        versions: { type: array, items: { $ref: '#/components/schemas/MaterialityVersion' }, description: 'The approved versions, the latest first.' }
+    ProcedureItem:
+      type: object
+      properties:
+        code: { type: string, description: 'The program''s code, or `c1`, `c2`… for the accountant''s own.' }
+        text: { type: string }
+        assertions: { type: array, items: { type: string } }
+        type: { type: string }
+        custom: { type: boolean }
+        status: { type: string, enum: [pending, done, exception, na] }
+        ref: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        by: { description: 'Who answered it.' }
+        at: { description: 'When.' }
+        request: { type: [integer, 'null'], description: 'The document request that is its evidence.' }
+        evidence: { type: [object, 'null'] }
+        evidence_unsettled: { type: boolean, description: 'Said done on a document the office hasn''t accepted yet.' }
+    AuditArea:
+      type: object
+      required: [key, code, title, items, status]
+      properties:
+        key: { type: string }
+        code: { type: string }
+        title: { type: string }
+        items: { type: array, items: { $ref: '#/components/schemas/ProcedureItem' } }
+        lines: { type: array, items: { type: object }, description: 'The statements'' lines of the area: key, label, amount, prior.' }
+        balance: { type: [number, 'null'] }
+        prior: { type: [number, 'null'] }
+        has_lines: { type: boolean }
+        significant: { type: boolean, description: 'The balance is at or above the performance materiality.' }
+        count: { type: object, description: 'Procedures by status.' }
+        answered: { type: integer }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        na: { type: boolean }
+        na_reason: { type: [string, 'null'] }
+        conclusion: { type: [string, 'null'] }
+        prepared: { type: [object, 'null'], description: 'by, name, at.' }
+        reviewed: { type: [object, 'null'], description: 'by, name, at.' }
+        status: { type: string, enum: [not_started, in_progress, completed, prepared, reviewed, na] }
+        samples: { type: [integer, 'null'] }
+        has_sample_step: { type: boolean }
+        all_samples: { type: integer }
+        standards: { type: [array, object] }
+        framework: { type: [array, object] }
+        requirements: { type: array, items: { type: object }, description: 'The document requests tied to the area.' }
+        awaited: { type: integer }
+        received: { type: integer }
+    AuditProgram:
+      type: object
+      required: [year, areas, totals]
+      properties:
+        year: { type: integer }
+        areas: { type: array, items: { $ref: '#/components/schemas/AuditArea' } }
+        totals: { type: object, description: 'areas, procedures, done, exception, na, pending, prepared, reviewed, areas_na, requirements, awaited, progress.' }
+    AuditAreaResult:
+      type: object
+      required: [area]
+      properties:
+        area: { $ref: '#/components/schemas/AuditArea' }
+        changed: { type: boolean, description: 'PUT: whether anything changed (a change voids the area''s sign-offs).' }
+        id: { type: string, description: 'POST: the new procedure''s code.' }
+    RevenueSample:
+      type: object
+      additionalProperties: true
+      required: [id]
+      description: |
+        A sample as drawn and evaluated (App\Services\Audit\RevenueSampling): its account, method, assurance, size, interval, the
+        entries `selected` (each with its `index`), the `results` typed, the misstatement found and projected, and `reassess` when the
+        materiality in force is another version than the one it was drawn on.
+      properties:
+        id: { type: string, example: s1 }
+        account: { type: string }
+        account_name: { type: [string, 'null'] }
+        reassess: { type: boolean }
+    SamplingState:
+      type: object
+      required: [year, samples]
+      properties:
+        year: { type: integer }
+        performance: { type: [number, 'null'] }
+        approved: { type: [object, 'null'], description: 'The materiality version in force.' }
+        sales:
+          type: [object, 'null']
+          description: The sales list read (without its entries).
+          properties:
+            name: { type: [string, 'null'] }
+            kind: { type: [string, 'null'] }
+            columns: { type: object }
+            accounts: { type: array, items: { type: object } }
+            rows: { type: integer }
+            read_at: { type: [string, 'null'] }
+        population: { type: object, description: 'count, sales, returns, net, period.' }
+        accounts: { type: array, items: { type: object }, description: 'The populations a sample can be drawn on: key, name, role, count, total.' }
+        reconciliation: { type: [object, 'null'], description: 'The list against the statements'' revenue.' }
+        samples: { type: array, items: { $ref: '#/components/schemas/RevenueSample' } }
+        default_assurance: { type: string }
+        trial_balance_accounts: { type: array, items: { type: object }, description: 'Any account of the trial balance (`tb:<row>`).' }
+    SalesRead:
+      allOf:
+        - $ref: '#/components/schemas/SamplingState'
+        - type: object
+          required: [read]
+          properties:
+            read: { type: integer, description: 'Entries read.' }
+    AdjustingEntry:
+      type: object
+      required: [id, number, type, status, lines]
+      properties:
+        id: { type: integer }
+        year: { type: integer }
+        number: { type: integer }
+        type: { type: string, enum: [adjusting, reclassification] }
+        status: { type: string, enum: [proposed, accepted, rejected, posted] }
+        description: { type: [string, 'null'] }
+        source_type: { type: [string, 'null'] }
+        source_ref: { type: [string, 'null'] }
+        total: { type: number }
+        posted_at: { type: [string, 'null'], format: date-time }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              row: { type: [integer, 'null'] }
+              account_code: { type: [string, 'null'] }
+              account_name: { type: [string, 'null'] }
+              debit: { type: number }
+              credit: { type: number }
+        created_at: { type: [string, 'null'], format: date-time }
+    MisstatementRow:
+      type: object
+      required: [kind, amount, editable]
+      properties:
+        id: { type: [integer, 'null'], description: 'null: found by a sample (not stored).' }
+        source: { type: [string, 'null'], description: '`manual`, `entry` (a rejected entry) or `sample`.' }
+        source_id: { description: 'The entry''s id or the sample''s.' }
+        kind: { type: string, enum: [factual, judgmental, projected] }
+        description: { type: [string, 'null'] }
+        amount: { type: number }
+        effect_assets: { type: number }
+        effect_liabilities: { type: number }
+        effect_equity: { type: number }
+        effect_pl: { type: number }
+        corrected: { type: boolean }
+        prior_period: { type: boolean }
+        editable: { type: boolean }
+        trivial: { type: boolean, description: 'Clearly trivial (at or under the approved trivial amount).' }
+    MisstatementTotals:
+      type: object
+      properties:
+        count: { type: integer }
+        uncorrected: { type: number }
+        corrected: { type: number }
+        above_materiality: { type: boolean }
+        trivial: { type: [number, 'null'] }
+        overall: { type: [number, 'null'] }
+        pl_effect: { type: number }
+        fingerprint: { type: string }
+    Adjustments:
+      type: object
+      required: [year, accounts, entries, misstatements, totals]
+      properties:
+        year: { type: integer }
+        run_id: { type: [string, 'null'], description: 'The year''s trial balance (none - no entry can be made).' }
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              row: { type: integer }
+              number: { type: [string, 'null'] }
+              name: { type: string }
+              main_class: { type: [string, 'null'] }
+              statement: { type: [string, 'null'] }
+              balance: { type: number }
+        entries: { type: array, items: { $ref: '#/components/schemas/AdjustingEntry' } }
+        misstatements: { type: array, items: { $ref: '#/components/schemas/MisstatementRow' } }
+        totals: { $ref: '#/components/schemas/MisstatementTotals' }
+        materiality_version:
+          anyOf:
+            - $ref: '#/components/schemas/MaterialityVersion'
+            - type: 'null'
+    EntriesImported:
+      type: object
+      required: [saved, refused]
+      properties:
+        saved: { type: array, items: { $ref: '#/components/schemas/AdjustingEntry' } }
+        refused:
+          type: array
+          items:
+            type: object
+            properties:
+              entry: { type: string }
+              reason: { type: string }
+    CompletionMemo:
+      type: object
+      properties:
+        subsequent_events: { type: string, enum: [none, adjusting_recorded, non_adjusting_disclosed] }
+        subsequent_note: { type: string }
+        subsequent_to: { type: string, format: date }
+        going_concern: { type: string, enum: [no_doubt, uncertainty_disclosed, uncertainty_not_disclosed, not_appropriate] }
+        going_concern_note: { type: string }
+        representations: { type: string, enum: [received, refused] }
+        representations_date: { type: string, format: date }
+        representations_note: { type: string }
+    Completion:
+      type: object
+      required: [year, completion]
+      properties:
+        year: { type: integer }
+        completion: { $ref: '#/components/schemas/CompletionMemo' }
+    ReleaseFields:
+      type: object
+      properties:
+        opinion: { type: string, enum: [unmodified, qualified, adverse, disclaimer] }
+        basis: { type: string, description: 'The basis of a modified opinion: one matter per line (bullets when several).' }
+        emphasis: { type: string }
+        other_matter: { type: string }
+        gc_text: { type: string, description: 'Replaces the going-concern paragraph (shown when the memo says `uncertainty_disclosed`).' }
+        violations: { type: array, items: { type: string, enum: [late_filing, late_meeting, articles_not_amended] }, description: 'Article 20 of the Companies Law (config/auditor_report.php `legal.violations`).' }
+        violations_other: { type: string }
+        meeting_date: { type: string }
+        framework: { type: string, enum: [smes, full] }
+        governance: { type: string, enum: [auto, 'yes', 'no'] }
+        governance_body: { type: string }
+        partner: { type: integer, description: 'Index of the signing partner in the office''s details (GET /api/v1/office/profile).' }
+        report_date: { type: string, format: date }
+        report_date_hijri: { type: string }
+    ReportOptions:
+      type: object
+      description: The release as the report will print it, with the defaults filled.
+      properties:
+        opinion: { type: string, enum: [unmodified, qualified, adverse, disclaimer] }
+        basis: { type: string }
+        emphasis: { type: string }
+        other_matter: { type: string }
+        going_concern: { type: [string, 'null'] }
+        gc_text: { type: string }
+        violations: { type: array, items: { type: string } }
+        violations_other: { type: string }
+        meeting_date: { type: string }
+        framework: { type: string, enum: [smes, full] }
+        governance: { type: string, enum: [auto, 'yes', 'no'] }
+        governance_body: { type: string }
+        partner: { type: integer }
+        report_date: { type: string }
+        report_date_hijri: { type: string }
+    Release:
+      type: object
+      required: [year, release, issued, report, library, totals, open_notes]
+      properties:
+        year: { type: integer }
+        release: { $ref: '#/components/schemas/ReleaseFields' }
+        issued:
+          type: [object, 'null']
+          description: The issue (never changed after).
+          properties:
+            at: { type: string, format: date-time }
+            by: { type: [string, 'null'] }
+            snapshot: { type: [object, 'null'], description: 'report_id, run_hash, materiality_version as issued.' }
+        report: { $ref: '#/components/schemas/ReportOptions' }
+        library: { type: object, description: 'The ready texts to insert, filled for the client: basis / emphasis / other_matter → key → label, for (the opinions it fits), text.' }
+        partners:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              license: { type: string }
+        completion: { $ref: '#/components/schemas/CompletionMemo' }
+        totals: { $ref: '#/components/schemas/MisstatementTotals' }
+        open_notes: { type: array, items: { $ref: '#/components/schemas/ReviewNote' } }
+    ReviewNote:
+      type: object
+      required: [id, step_key, text, status]
+      properties:
+        id: { type: integer }
+        year: { type: integer }
+        step_key: { type: string }
+        text: { type: string }
+        status: { type: string, enum: [open, answered, closed] }
+        raised_by: { type: [integer, 'null'] }
+        raised_name: { type: [string, 'null'] }
+        response: { type: [string, 'null'] }
+        responded_by: { type: [integer, 'null'] }
+        closed_by: { type: [integer, 'null'] }
+        closed_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: [string, 'null'], format: date-time }
+    ReviewNotes:
+      type: object
+      required: [year, notes]
+      properties:
+        year: { type: integer }
+        notes: { type: array, items: { $ref: '#/components/schemas/ReviewNote' } }
+    StatutoryLetter:
+      type: object
+      required: [key, title, group, applies]
+      properties:
+        key: { type: string, example: confirmation_customers }
+        title: { type: string }
+        group: { type: string, enum: [engagement, requests, counts, completion] }
+        applies: { type: boolean, description: 'Its condition holds for the year (`llc`, `losses_half_capital`, `disclaimer`, `dormant`).' }
+        per: { type: [string, 'null'], description: 'One page per party: customers, suppliers, related_parties, employees, banks.' }
+        parties: { type: [integer, 'null'], description: 'How many parties it is filled for.' }
+        request: { type: boolean, description: 'Also made a document request by the checklist.' }
+    StatutoryLetters:
+      type: object
+      required: [year, date, groups, letters, has_trial_balance, profile_missing]
+      properties:
+        year: { type: integer }
+        date: { type: string, format: date }
+        groups: { type: array, items: { type: string } }
+        letters: { type: array, items: { $ref: '#/components/schemas/StatutoryLetter' } }
+        has_trial_balance: { type: boolean, description: 'Without one, the figures and the parties are printed as blanks.' }
+        profile_missing: { type: boolean, description: 'The office''s licence or address is not set (PUT /api/v1/office/profile).' }
+    OfficeProfileFields:
+      type: object
+      properties:
+        firm_name: { type: string }
+        firm_title: { type: string }
+        license: { type: string }
+        city: { type: string }
+        address: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        partners:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              license: { type: string }
+        single_person_signoff: { type: boolean, description: 'BK-13: the same person may sign a step as preparer and reviewer (a small office); each such sign-off is logged with `same_person`. Default false.' }
+    OfficeProfile:
+      type: object
+      required: [office_id, profile, document]
+      properties:
+        office_id: { type: integer }
+        profile: { $ref: '#/components/schemas/OfficeProfileFields' }
+        document:
+          allOf:
+            - $ref: '#/components/schemas/OfficeProfileFields'
+          description: What the documents print (the office's name and «محاسبون ومراجعون قانونيون» when not set).
+    RiskInput:
+      type: object
+      required: [year, area, description, likelihood, magnitude]
+      properties:
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        area: { type: string, description: '`fs` or an area of the audit program.' }
+        description: { type: string, maxLength: 2000 }
+        assertions: { type: array, items: { type: string, enum: [existence, occurrence, completeness, accuracy, valuation, rights, cutoff, classification, presentation] } }
+        likelihood: { type: integer, minimum: 1, maximum: 3 }
+        magnitude: { type: integer, minimum: 1, maximum: 3 }
+        is_significant: { type: boolean }
+        is_fraud: { type: boolean }
+        control_reliance: { type: boolean }
+        procedures: { type: array, items: { type: string, maxLength: 10 } }
+        response: { type: [string, 'null'], maxLength: 2000 }
+        status: { type: string, enum: [suggested, accepted, dismissed] }
+    DrawInput:
+      type: object
+      required: [year, account, method, assurance]
+      properties:
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        account: { type: string, maxLength: 40, description: 'A population of the sales list (GET `accounts[].key`), or `tb:<row>`.' }
+        method: { type: string, enum: [mus, strata_amount, strata_date] }
+        strata: { type: integer, minimum: 2, maximum: 10 }
+        assurance: { type: string, enum: [high, moderate, low] }
+        expected: { type: number, minimum: 0, description: 'The misstatement expected.' }
+        cap_decision: { type: string, enum: [full, lower_assurance, capped_with_approval] }
+        cap_justification: { type: string, maxLength: 1000 }
+        year_override: { type: string, maxLength: 500, description: 'Why a ledger mostly of another year is sampled.' }
+    MisstatementInput:
+      type: object
+      required: [year, kind, description, amount]
+      properties:
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        kind: { type: string, enum: [factual, judgmental, projected] }
+        description: { type: string, maxLength: 1000 }
+        amount: { type: number }
+        effect_assets: { type: number }
+        effect_liabilities: { type: number }
+        effect_equity: { type: number }
+        effect_pl: { type: number }
+        corrected: { type: boolean }
+        prior_period: { type: boolean }
     EngagementStatus:
       type: object
       properties:
@@ -4348,7 +6263,7 @@ components:
             `queued`, `done`, `cancelled`, `expired` → `null`.
         progress:
           type: object
-          description: AI batches during `classifying` (kept afterwards, also when `done`); `0/0` before it.
+          description: 'Rows during `classifying`: `total` the data rows of the file, `done` those classified so far (kept afterwards, also when `done`); `0/0` before it.'
           required: [done, total]
           properties:
             done: { type: integer, example: 3 }
@@ -4382,8 +6297,8 @@ components:
           description: Set when `done` — rows answered by the classification cache vs sent to the AI.
           required: [rows_from_cache, rows_sent_to_llm, estimated_savings_usd, savings_is_estimate, savings_basis]
           properties:
-            rows_from_cache: { type: integer }
-            rows_sent_to_llm: { type: integer }
+            rows_from_cache: { type: integer, description: 'Rows the memory labelled without the AI.' }
+            rows_sent_to_llm: { type: integer, description: 'Rows sent to the AI (a row the memory recognised only after the answer counts here, not above): the two add up to the rows classified, zero rows aside.' }
             estimated_savings_usd: { type: [number, 'null'], description: 'Estimate (cost per row sent × rows from cache), never billed.' }
             savings_is_estimate: { type: boolean, const: true }
             savings_basis: { type: [string, 'null'], enum: [this_run, recent_runs, none, unknown, null], description: '`none`: nothing came from the cache (savings 0); `unknown`: no cost per row known.' }

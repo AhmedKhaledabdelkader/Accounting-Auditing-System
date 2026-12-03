@@ -16,7 +16,7 @@ class WorkController extends Controller
 {
     /** Step key → the name of its route. */
     public const ROUTES = ['engagement' => 'work.engagement', 'trial_balance' => 'work.trial-balance', 'prior' => 'work.prior', 'classification' => 'work.classification',
-        'risks' => 'work.risks', 'materiality' => 'work.materiality', 'procedures' => 'work.procedures', 'requirements' => 'work.requirements',
+        'risks' => 'work.risks', 'materiality' => 'work.materiality', 'procedures' => 'work.procedures', 'requirements' => 'work.requirements', 'letters' => 'work.letters',
         'papers' => 'work.papers', 'recalc' => 'work.recalc', 'sampling' => 'work.sampling', 'findings' => 'work.findings', 'adjustments' => 'work.adjustments',
         'zakat' => 'work.zakat', 'statements' => 'work.statements', 'completion' => 'work.completion', 'release' => 'work.release'];
 
@@ -100,6 +100,11 @@ class WorkController extends Controller
     public function release(Request $request): View
     {
         return $this->step($request, 'release', fn (Company $c) => app(CompletionController::class)->release($request, $c));
+    }
+
+    public function letters(Request $request): View
+    {
+        return $this->step($request, 'letters', fn (Company $c) => app(LettersController::class)->show($request, $c));
     }
 
     public function procedures(Request $request): View

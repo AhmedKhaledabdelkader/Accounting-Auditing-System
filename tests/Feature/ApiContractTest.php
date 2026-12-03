@@ -16,7 +16,10 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\Support\ClassifiedRows;
+use Tests\Support\ContractCoverage;
+use Tests\Support\EngagementApiContract;
 use Tests\Support\FakeAi;
+use Tests\Support\FrontendApiContract;
 use Tests\Support\OpenApiContract;
 use Tests\Support\PdfFiles;
 use Tests\Support\TrialBalanceFiles;
@@ -34,7 +37,8 @@ use Tests\TestCase;
  */
 class ApiContractTest extends TestCase
 {
-    use ClassifiedRows, PdfFiles, TrialBalanceFiles {
+    // ContractCoverage last: its test runs after every other (PHPUnit takes the class's methods, then each trait's in order).
+    use ClassifiedRows, EngagementApiContract, FrontendApiContract, PdfFiles, TrialBalanceFiles, ContractCoverage {
         ClassifiedRows::account insteadof TrialBalanceFiles;
     }
 
@@ -918,29 +922,11 @@ class ApiContractTest extends TestCase
             '/api/v1/financial-reports/{id}/prior-year/statements-file' => "/api/v1/financial-reports/{$id}/prior-year/statements-file",
             '/api/v1/companies/{id}/registration' => "/api/v1/companies/{$company->id}/registration", '/api/v1/companies/{id}/articles' => "/api/v1/companies/{$company->id}/articles",
             '/api/v1/clients/{id}/follow-up/draft' => "/api/v1/clients/{$company->id}/follow-up/draft", '/api/v1/clients/{id}/follow-up/replies' => "/api/v1/clients/{$company->id}/follow-up/replies",
-            '/api/v1/clients/{id}/prepared-papers' => "/api/v1/clients/{$company->id}/prepared-papers"] as $operation => $uri) {
+            '/api/v1/clients/{id}/prepared-papers' => "/api/v1/clients/{$company->id}/prepared-papers",
+            '/api/v1/clients/{id}/sampling/sales' => "/api/v1/clients/{$company->id}/sampling/sales"] as $operation => $uri) {
             $body = $this->expect("POST {$operation}", 402, 'POST', $uri, []);
             $this->assertSame(['ai_limit_reached', '/ai-limit'], [$body['code'], $body['page']], $operation);
         }
         $this->assertSame(0, \App\Models\ClassificationRun::count());
-    }
-    /* ---------- coverage ---------- */
-
-    /** Runs last (declaration order): every status the spec documents was sent and checked above. */
-    public function test_zz_every_documented_status_was_checked(): void
-    {
-        if (count(OpenApiContract::$checked) < 10) {
-            $this->markTestSkipped('Only meaningful when the whole class runs.');
-        }
-        $missing = [];
-        foreach (OpenApiContract::get()->documented() as $operation => $statuses) {
-            foreach ($statuses as $status) {
-                $skip = $this->live && (in_array($status, self::KERNEL_ONLY[$operation] ?? [], true) || $status === '402');   // 402: a user with a limit, kernel only
-                if (! $skip && ! isset(OpenApiContract::$checked[$operation][$status])) {
-                    $missing[] = "{$operation} {$status}";
-                }
-            }
-        }
-        $this->assertSame([], $missing, 'Documented statuses no test sends.');
     }
 }

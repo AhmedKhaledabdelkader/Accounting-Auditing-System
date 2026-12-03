@@ -29,12 +29,13 @@ class Workspace
     /** What an archive upload takes: a compressed file of a kind we unpack, within the size limit. */
     public static function archiveRules(): array
     {
-        return ['required', 'file', 'extensions:'.implode(',', config('portal.archive_extensions')), 'max:'.config('portal.max_archive_kb')];
+        return ['required', 'file', 'extensions:'.implode(',', config('portal.archive_extensions')), 'max:'.config('portal.max_archive_kb'), \App\Support\FileContent::rule()];
     }
 
     public static function uploadRules(): array
     {
-        return ['required', 'file', 'max:'.config('portal.max_file_kb'), 'extensions:'.implode(',', config('portal.extensions'))];   // by the name: an accounting system's .xls is often XML or HTML inside
+        // By the name (an accounting system's .xls is often XML or HTML inside), and its bytes that kind, not empty (BK-28).
+        return ['required', 'file', 'max:'.config('portal.max_file_kb'), 'extensions:'.implode(',', config('portal.extensions')), \App\Support\FileContent::rule()];
     }
 
     /** The checklist's lines for a year, numbered as in the engagement letter. Lines already requested for that year are kept as they are. */
@@ -60,6 +61,22 @@ class Workspace
                     ] + ($noArticles && self::isArticles($title) ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note')] : []));
                     $added++;
                 }
+            }
+            // The statutory letters sent with the requests (config/letters.php): the client downloads each filled, signs and
+            // stamps it and uploads it back. A company's own (the appointment, the partners' capital) don't apply to a sole
+            // proprietorship.
+            $letters = DocumentRequest::where('company_id', $company->id)->where('year', $year)->whereNotNull('letter')->pluck('letter')->all();
+            foreach ((array) config('letters.letters') as $key => $l) {
+                if (empty($l['request']) || in_array($key, $letters, true)) {
+                    continue;
+                }
+                $na = ($l['when'] ?? null) === 'llc' && $noArticles;
+                DocumentRequest::create([
+                    'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => (string) config('letters.section'),
+                    'period_start' => $period['start'], 'period_end' => $period['end'], 'title' => $l['title'], 'format' => 'pdf', 'letter' => $key,
+                    'instructions' => __('letters.letter_ready', [], 'ar'), 'optional' => false, 'position' => ++$position, 'created_by' => $by?->id,
+                ] + ($na ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('letters.not_applicable', [], 'ar')] : []));
+                $added++;
             }
         });
 

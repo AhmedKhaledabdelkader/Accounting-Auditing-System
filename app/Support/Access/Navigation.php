@@ -48,6 +48,7 @@ class Navigation
                 $item('/work/materiality', ['work/materiality', 'clients/*/materiality*'], 'materiality', 'clients.view'),
                 $item('/work/procedures', ['work/procedures', 'clients/*/procedures*'], 'procedures', 'clients.view'),
                 $item('/work/requirements', ['work/requirements', 'clients/*/requirements'], 'requirements', 'clients.view'),
+                $item('/work/letters', ['work/letters', 'clients/*/letters*'], 'letters', 'clients.view'),
                 $item('/work/working-papers', ['work/working-papers', 'clients/*/working-papers'], 'papers', 'clients.view'),
                 $item('/work/recalculation', ['work/recalculation', 'clients/*/recalculation'], 'recalc', 'clients.view'),
                 $item('/work/sampling', ['work/sampling', 'clients/*/sampling*'], 'sampling', 'clients.view'),
@@ -70,6 +71,7 @@ class Navigation
             ],
             'nav.sections.admin' => [
                 $item('/admin/users', ['admin/users*'], 'users', 'users.manage'),
+                $item('/admin/office-profile', ['admin/office-profile*'], 'office_profile', 'users.manage'),
                 $item('/admin/offices', ['admin/offices*'], 'offices', 'offices.manage'),
                 $item('/admin/roles', ['admin/roles*'], 'roles', 'roles.manage'),
             ],
@@ -78,7 +80,7 @@ class Navigation
 
     /** Links whose icon is another's. */
     private const ICON_OF = ['memory' => 'synonyms', 'trial_balance' => 'classifier', 'prior' => 'cache', 'statements' => 'reports', 'requirements' => 'users', 'papers' => 'reports', 'recalc' => 'rules', 'findings' => 'rules', 'materiality' => 'rules', 'sampling' => 'reports', 'procedures' => 'rules', 'classifier' => 'classifier',
-        'engagement' => 'portal', 'classification' => 'taxonomy', 'risks' => 'roles', 'adjustments' => 'synonyms', 'completion' => 'rules', 'release' => 'reports'];
+        'engagement' => 'portal', 'classification' => 'taxonomy', 'risks' => 'roles', 'adjustments' => 'synonyms', 'completion' => 'rules', 'release' => 'reports', 'letters' => 'reports', 'office_profile' => 'portal'];
 
     /** The link of the main side menu the current page belongs to: the most specific pattern that matches (a client's zakat page over the list of clients). */
     public static function activeHref(?User $user): ?string

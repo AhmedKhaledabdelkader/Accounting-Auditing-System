@@ -24,11 +24,13 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Arabic validation messages for clients that ask for them (the pages send Accept-Language: ar).
         $middleware->api(append: [\App\Http\Middleware\SetLocaleFromHeader::class]);
+        // The browser's protections on every answer (BK-29).
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         // The pages call the API with their session (Sanctum's first-party cookies, CSRF checked); other clients use an API key.
         $middleware->statefulApi();
         $middleware->web(append: [\App\Http\Middleware\SetPageLocale::class, \App\Http\Middleware\RememberClient::class]);
         $middleware->validateCsrfTokens(except: ['mail/inbound']);   // the mail service's webhook: no session, its secret is the way in
-        $middleware->alias(['active' => \App\Http\Middleware\EnsureUserIsActive::class, 'ai.payer' => \App\Http\Middleware\SetAiPayer::class, 'ai.budget' => \App\Http\Middleware\EnsureAiBudget::class]);
+        $middleware->alias(['active' => \App\Http\Middleware\EnsureUserIsActive::class, 'ai.payer' => \App\Http\Middleware\SetAiPayer::class, 'ai.budget' => \App\Http\Middleware\EnsureAiBudget::class, 'once' => \App\Http\Middleware\OneAtATime::class]);
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/');
         // Behind a forwarding tunnel (VS Code ports, dev tunnels) or a reverse proxy: take the visitor's https host from X-Forwarded-*.
@@ -55,7 +57,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Route not found'
+                'message' => __('security.route_not_found', [], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request))
             ], 404);
         });
 
@@ -78,9 +80,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 }
             }
 
-            return response()->json([
-                'status'  => 'error',
-                'message' => $e->getMessage(),
-            ], 500);
+            // The exception's own message only while debugging; otherwise a reference to the log, never its text (BK-16:
+            // a database error or a path told to whoever called).
+            if (config('app.debug')) {
+                return response()->json(['status' => 'error', 'message' => $e->getMessage()], 500);
+            }
+            $reference = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
+            \Illuminate\Support\Facades\Log::error('unhandled exception', ['reference' => $reference, 'exception' => $e]);
+
+            return response()->json(['status' => 'error', 'message' => __('security.server_error', ['reference' => $reference], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request))], 500);
         });
     })->create();

@@ -67,15 +67,12 @@ class ClassificationJobsTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles('classification'));
     }
 
-    public function test_failed_run_reports_the_error(): void
+    public function test_a_file_with_no_data_is_refused_at_upload_and_no_run_is_made(): void
     {
-        $id = $this->postJson('/api/v1/classify/jobs', ['file' => $this->xlsxUpload([])])->json('id');
-
-        $this->getJson("/api/v1/classify/jobs/{$id}")
-            ->assertOk()
-            ->assertJsonPath('status', 'failed')
-            ->assertJsonPath('error', 'No account rows found in the file.')
-            ->assertJsonPath('result', null);
+        // BK-28: refused before a run is queued (a failed run is test_ai_error...: the run says why).
+        $this->postJson('/api/v1/classify/jobs', ['file' => $this->xlsxUpload([])])->assertStatus(422)->assertJsonValidationErrors(['file' => __('validation.spreadsheet_empty')]);
+        $this->postJson('/api/v1/classify/jobs', ['file' => $this->csvUpload(" ,, \n,,\n")])->assertStatus(422)->assertJsonValidationErrors('file');
+        $this->assertSame(0, ClassificationRun::count());
     }
 
     public function test_the_company_chosen_at_upload_goes_with_the_run_and_its_report(): void
@@ -217,14 +214,16 @@ class ClassificationJobsTest extends TestCase
             ->assertJsonPath('error', 'AI provider error, please retry.');
     }
 
-    public function test_progress_is_recorded_per_batch(): void
+    public function test_progress_is_recorded_in_rows_as_each_batch_ends(): void
     {
         config(['classification.batch_size' => 2]);
         $this->recording();
 
+        // Six rows in three batches: counted in rows, as the list shows them (BK-31).
         $id = $this->postJson('/api/v1/classify/jobs', ['file' => $this->trialBalance($this->accounts(6))])->json('id');
 
-        $this->getJson("/api/v1/classify/jobs/{$id}")->assertJsonPath('progress', ['done' => 3, 'total' => 3])->assertJsonPath('stage', null);
+        $this->getJson("/api/v1/classify/jobs/{$id}")->assertJsonPath('progress', ['done' => 6, 'total' => 6])->assertJsonPath('stage', null);
+        $this->assertSame(6, collect($this->getJson('/api/v1/classify/jobs')->json('data'))->firstWhere('id', $id)['rows']);
     }
 
     public function test_real_http_pool_sends_the_warm_call_and_one_request_per_batch(): void

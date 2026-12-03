@@ -40,6 +40,41 @@ class ReportUpdateTest extends TestCase
         $this->patchJson(self::URL."/{$id}", ['period_start' => 'x'])->assertStatus(422);
     }
 
+    public function test_another_trial_balance_replaces_the_reports_and_says_what_changed(): void
+    {
+        $id = $this->report();
+        // BK-14: never silently ignored on a partial update.
+        $this->patchJson(self::URL."/{$id}", ['classification_run_id' => $this->classifiedRun()->id])->assertStatus(422)->assertJsonValidationErrors('classification_run_id');
+
+        $corrected = ClassificationRun::forceCreate(['id' => (string) Str::uuid(), 'status' => 'done', 'original_name' => 'tb-v2.xlsx', 'progress_total' => 2,
+            'result' => $this->runResult([$this->account(2, 'نقدية لدى البنوك', ['closing' => 250]), $this->account(3, 'رأس المال', ['closing' => -250])], ['closing'])]);
+        $state = $this->putJson(self::URL."/{$id}/trial-balance", ['classification_run_id' => $corrected->id])->assertOk()->json();
+        $this->assertSame($corrected->id, $state['classification_run_id']);
+        $this->assertSame($corrected->id, $state['replaced']['to_run_id']);
+        $cash = collect($state['replaced']['changes'])->firstWhere('line_key', 'sofp.cash');
+        $this->assertSame([100.0, 250.0, 150.0], [(float) $cash['before'], (float) $cash['after'], (float) $cash['difference']]);
+        $this->assertFalse($this->getJson(self::URL."/{$id}/status")->assertOk()->json('run_changed'));
+
+        // The same one again, an unfinished one, another company's: refused.
+        $this->putJson(self::URL."/{$id}/trial-balance", ['classification_run_id' => $corrected->id])->assertStatus(422);
+        $this->putJson(self::URL."/{$id}/trial-balance", ['classification_run_id' => $this->classifiedRun('running')->id])->assertStatus(409);
+    }
+
+    public function test_a_page_polls_the_light_status_of_a_report_and_a_run(): void
+    {
+        $id = $this->report();
+        $status = $this->getJson(self::URL."/{$id}/status")->assertOk()->json();
+        $this->assertSame([$id, 'done', false, null], [$status['id'], $status['run_status'], $status['run_changed'], $status['latest_version']]);
+        $this->assertArrayNotHasKey('statements', $status);
+        $this->getJson(self::URL.'/'.Str::uuid().'/status')->assertNotFound();
+
+        $run = $this->classifiedRun();
+        $light = $this->getJson("/api/v1/classify/jobs/{$run->id}/status")->assertOk()->json();
+        $this->assertSame(['done', 2], [$light['status'], $light['progress']['total']]);
+        $this->assertArrayNotHasKey('result', $light);
+        $this->getJson('/api/v1/classify/jobs/'.Str::uuid().'/status')->assertNotFound();
+    }
+
     public function test_the_period_stays_after_the_comparatives_and_with_the_prior_reports_company(): void
     {
         $company = $this->postJson('/api/v1/companies', ['name_ar' => 'شركة'])->json('id');

@@ -31,6 +31,9 @@ return [
     'phases' => [
         'acceptance' => 'Acceptance', 'data_intake' => 'Data intake', 'planning' => 'Planning', 'fieldwork' => 'Fieldwork', 'completion' => 'Completion', 'reporting' => 'Reporting',
     ],
+    // What the acceptance step still needs of the client's file (FE-22).
+    'fields' => ['name_ar' => 'the company name in Arabic', 'name_en' => 'the company name in English', 'client_name' => "the client's name", 'client_email' => "the client's email",
+        'period' => 'the financial period (from and to)', 'registration' => 'the commercial registration', 'articles' => 'the articles of association'],
     'steps' => [
         'acceptance' => 'Client acceptance, entity details and permanent file', 'trial_balance' => 'Trial balances, this year and last', 'prior' => 'Opening balances and prior statements',
         'classification' => 'Trial balance classification', 'risks' => 'Understanding the entity and the risks', 'materiality' => 'Materiality',
@@ -44,6 +47,7 @@ return [
     'roles' => ['prepared' => 'Preparer', 'reviewed' => 'Reviewer', 'approved' => 'Partner', 'eqr' => 'Quality reviewer'],
 
     'blockers' => [
+        'ACCEPTANCE_MISSING' => "The client's file is missing: :fields.",
         'STEP_NOT_DONE' => 'The step «:step» this step rests on is not done.',
         'STEP_BEFORE_NOT_DONE' => 'The earlier step «:step» is not done yet.',
         'MATERIALITY_NOT_APPROVED' => 'Approve materiality (a version, with its justification) before this step.',
@@ -65,6 +69,8 @@ return [
     'sign_errors' => [
         'unknown_role' => 'Unknown role.',
         'locked' => 'The step is locked: complete what it rests on first.',
+        'not_complete_fields' => "The preparer can't sign before the step's work is complete. Missing: :fields.",
+        'report_blocked' => "The preparer can't sign while the statements have what must be fixed first: :reasons. Fix them on the statements' page, then sign.",
         'not_complete' => 'The preparer signs once the step\'s work is done.',
         'blocked' => 'The step has blockers: clear them before signing.',
         'not_prepared' => 'The reviewer signs after the preparer (whose sign-off may be void after a change).',

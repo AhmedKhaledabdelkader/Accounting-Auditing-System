@@ -70,7 +70,7 @@ class EngagementController extends Controller
             'off' => ['nullable', 'boolean']]);
         $error = $this->engagement->sign($company, (int) $data['year'], $step, $data['role'], $request->user(), (bool) ($data['off'] ?? false));
         if ($error !== null) {
-            return back()->withErrors(['sign' => __("engagement.sign_errors.{$error}")]);
+            return back()->withErrors(['sign' => $this->engagement->signMessage($error)]);
         }
 
         return back()->with('status', __(! empty($data['off']) ? 'engagement.unsigned' : 'engagement.signed'));

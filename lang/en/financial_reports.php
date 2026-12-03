@@ -285,6 +285,7 @@ return [
         'zakat_warning_equity_not_positive' => 'Equity and what is treated as equity is negative or nil: check retained earnings and carried-forward losses.',
         'zakat_warning_allocation_current_capped' => 'The current asset deducted exceeds the current assets, so it is taken at their amount.',
         'zakat_warning_allocation_non_current_capped' => 'The non-current asset not deducted exceeds the assets deducted, so it is taken at their amount.',
+        'zakat_warning_saudi_share_unknown' => 'The Saudi and Gulf owners’ share is not known (no articles of association, no share entered), so 100% is assumed. Enter the share or upload the articles to confirm the zakat amount.',
         'zakat_warning_post_closing_tb' => "The trial balance is post-closing (the result is closed into retained earnings), so the calculation is for review only and can't be charged from here.",
         'panel_title' => 'Report status',
         'panel_ready' => 'The report is ready for a final version.',

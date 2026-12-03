@@ -24,7 +24,7 @@ final class ClientSteps
     /** The work steps (4 to 7), in the main side menu: step key => the client's page of it. */
     public const WORK = ['engagement' => 'clients.file.engagement', 'trial_balance' => 'clients.file.trial-balance', 'prior' => 'clients.file.prior',
         'classification' => 'clients.file.classification', 'risks' => 'clients.file.risks', 'materiality' => 'clients.file.materiality',
-        'procedures' => 'clients.file.procedures', 'requirements' => 'clients.show', 'papers' => 'clients.file.papers', 'recalc' => 'clients.file.recalculation',
+        'procedures' => 'clients.file.procedures', 'requirements' => 'clients.show', 'letters' => 'clients.file.letters', 'papers' => 'clients.file.papers', 'recalc' => 'clients.file.recalculation',
         'sampling' => 'clients.file.sampling', 'findings' => 'clients.file.findings', 'adjustments' => 'clients.file.adjustments', 'zakat' => 'clients.file.zakat',
         'statements' => 'clients.file.statements', 'completion' => 'clients.file.completion', 'release' => 'clients.file.release'];
 

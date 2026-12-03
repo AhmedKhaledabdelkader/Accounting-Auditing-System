@@ -44,7 +44,7 @@ return [
         'cr_unreadable' => 'The file is unreadable. Upload a clearer PDF or picture of the commercial registration.',
         'cr_not_registration' => 'This file is not a commercial registration. Upload the company\'s commercial registration.',
         'cr_no_number' => 'Neither a commercial registration number nor a unified national number (10 digits) was found in the file. Upload a clearer copy.',
-        'cr_taken' => 'Commercial registration :number already belongs to a client: :client (:company). A company is a client once.',
+        'cr_taken' => 'Number :number (commercial registration or unified number) already belongs to another client of the office. A company is a client once: find it in the clients list.',
         'cr_name_differs' => 'The company\'s name in the commercial registration, «:name», differs from the one you typed. Check it.',
         'articles_failed' => 'The client was added, but the articles of association could not be read. Open their details and upload them again.',
         'title' => 'New client', 'sub' => 'Make the company and its login. The client signs in with the office code, the username and the password you set here.',

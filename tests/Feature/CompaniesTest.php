@@ -71,7 +71,12 @@ class CompaniesTest extends TestCase
     public function test_a_registration_number_belongs_to_one_company(): void
     {
         $first = $this->postJson(self::URL, ['name_ar' => 'الأولى', 'cr_number' => '1010000001'])->assertCreated()->json();
-        $this->postJson(self::URL, ['name_ar' => 'الثانية', 'cr_number' => '1010000001'])->assertStatus(422)->assertJsonValidationErrors('cr_number');
+        $refused = $this->postJson(self::URL, ['name_ar' => 'الثانية', 'cr_number' => '1010000001'], ['Accept-Language' => 'ar'])->assertStatus(422)->assertJsonValidationErrors('cr_number');
+        $this->assertStringNotContainsString('الأولى', $refused->json('message'));   // another client's name is never told (BK-23)
+        // The unified number is the same company: as its own number, or as another's registration number.
+        $this->patchJson(self::URL.'/'.$first['id'], ['unified_number' => '7000000001'])->assertOk();
+        $this->postJson(self::URL, ['name_ar' => 'الثانية', 'unified_number' => '7000000001'])->assertStatus(422)->assertJsonValidationErrors('unified_number');
+        $this->postJson(self::URL, ['name_ar' => 'الثانية', 'cr_number' => '7000000001'])->assertStatus(422)->assertJsonValidationErrors('cr_number');
         $second = $this->postJson(self::URL, ['name_ar' => 'الثانية', 'cr_number' => '1010000002'])->assertCreated()->json();
         $this->patchJson(self::URL.'/'.$second['id'], ['cr_number' => '1010000001'])->assertStatus(422)->assertJsonValidationErrors('cr_number');
         // Its own number, or none, is fine.

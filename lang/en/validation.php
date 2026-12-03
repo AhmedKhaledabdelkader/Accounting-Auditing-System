@@ -4,6 +4,9 @@
 return [
     'spreadsheet_type' => 'The file must be a spreadsheet: :types.',
     'spreadsheet_unreadable' => "The file couldn't be read as a spreadsheet. Open it in Excel, save it as «Excel Workbook (xlsx)» and upload it again.",
+    'spreadsheet_empty' => 'The file has no data: every sheet of it is empty.',
+    'file_empty' => 'The file is empty (no bytes, or only spaces). Upload the right file.',
+    'file_content_mismatch' => "The file's content does not match its extension (.:type): it may be another kind of file renamed. Open it in the program that made it, save it as the right type and upload it again.",
 
     'custom' => [
         'username' => ['regex' => 'The username must be 3 to 30 Latin letters, digits, dots, dashes or underscores.', 'unique' => 'This username is already taken.'],

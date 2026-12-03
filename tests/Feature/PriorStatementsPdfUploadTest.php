@@ -215,9 +215,13 @@ class PriorStatementsPdfUploadTest extends TestCase
 
         // Page 4 is the income statement continued, printed sideways; page 5 the notes: the statements' pages follow.
         $kinds = [['page' => 1, 'kind' => 'auditor_report'], ['page' => 2, 'kind' => 'financial_position'], ['page' => 3, 'kind' => 'comprehensive_income'],
-            ['page' => 4, 'kind' => 'comprehensive_income', 'rotation' => 90], ['page' => 5, 'kind' => 'notes']];
+            ['page' => 4, 'kind' => 'comprehensive_income', 'rotation' => 90],
+            // An item sent back as GET gave it (BK-33): accepted; its printed number and notes stay the AI's.
+            ['page' => 5, 'kind' => 'notes', 'rotation' => 0, 'printed_page' => 99, 'notes' => [['number' => '9', 'title' => 'x']]]];
+        $said = $upload['page_kinds'][4];
         $this->putJson(self::URL."/{$id}/prior-year/statements-file/pages", ['page_kinds' => $kinds])->assertStatus(202);
         $upload = FinancialReport::find($id)->prior_upload;
+        $this->assertSame([$said['printed_page'] ?? null, $said['notes'] ?? []], [$upload['page_kinds'][4]['printed_page'], $upload['page_kinds'][4]['notes']]);
         $this->assertSame(['financial_position' => ['from' => 2, 'to' => 2], 'comprehensive_income' => ['from' => 3, 'to' => 4]], $upload['pages']);
         $this->assertSame([0, 0, 0, 90, 0], array_column($upload['page_kinds'], 'rotation'));
         $this->assertSame(['auditor_report' => ['from' => 1, 'to' => 1]], $upload['skipped']);
@@ -284,8 +288,13 @@ class PriorStatementsPdfUploadTest extends TestCase
         config(['financial_statements.prior_pdf.max_pages' => 3]);
         $this->post(self::URL."/{$id}/prior-year/statements-file", ['file' => $this->pdf(4)], ['Accept' => 'application/json'])
             ->assertStatus(422)->assertJsonValidationErrors(['file' => 'الملف أكبر من 3 صفحة. ارفع صفحات القوائم فقط.']);
-        $this->post(self::URL."/{$id}/prior-year/statements-file", ['file' => UploadedFile::fake()->create('قوائم.pdf', 10, 'application/pdf')], ['Accept' => 'application/json'])
+        $this->post(self::URL."/{$id}/prior-year/statements-file", ['file' => UploadedFile::fake()->createWithContent('قوائم.pdf', "%PDF-1.4\n".'broken')], ['Accept' => 'application/json'])
             ->assertStatus(422)->assertJsonValidationErrors(['file' => 'هذا الملف ليس ملف PDF مقروءًا، أو عليه كلمة مرور.']);
+        // An empty file, and a file of another kind named .pdf, are refused by their bytes (BK-28).
+        $this->post(self::URL."/{$id}/prior-year/statements-file", ['file' => UploadedFile::fake()->create('قوائم.pdf', 10, 'application/pdf')], ['Accept' => 'application/json', 'Accept-Language' => 'ar'])
+            ->assertStatus(422)->assertJsonValidationErrors(['file' => __('validation.file_empty', [], 'ar')]);
+        $this->post(self::URL."/{$id}/prior-year/statements-file", ['file' => UploadedFile::fake()->createWithContent('قوائم.pdf', "PK\x03\x04 a workbook")], ['Accept' => 'application/json', 'Accept-Language' => 'ar'])
+            ->assertStatus(422)->assertJsonValidationErrors('file');
         $this->assertSame([], $this->calls);
 
         $first = FinancialReport::find($id)->prior_upload;

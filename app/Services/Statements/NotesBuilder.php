@@ -63,6 +63,9 @@ final class NotesBuilder
 
     public const GOING_CONCERN = ['net_loss', 'accumulated_losses', 'current_liabilities', 'total_liabilities'];
 
+    /** The management's plans in the going-concern note, by default (the office's model, 2026-12-03); the accountant may reword them. */
+    public const GOING_CONCERN_PLANS = 'وتشمل خطط الإدارة لمعالجة الوضع المالي للشركة تحسين التدفقات النقدية التشغيلية، وتسريع تحصيل الذمم المدينة، وترشيد المصروفات، والتفاوض لإعادة جدولة بعض الالتزامات، والحصول على الدعم المالي اللازم من الشركاء.';
+
     public function __construct(private NarrativeRenderer $renderer, private ReportIntake $intake, private TaxonomyRepositoryInterface $taxonomy)
     {
     }
@@ -190,7 +193,8 @@ final class NotesBuilder
                 $auto = $any($cfg['lines'] ?? []) || $printed($cfg['lines'] ?? []) || match ($cfg['show'] ?? null) {
                     'restated'           => (bool) $built['comparative']['restated'],
                     'first_application'  => ! $sameEdition && $in('first_application.this_period') === true,
-                    'going_concern'      => $indicators !== [] && $gcDecision !== 'exclude',
+                    // The uncertainty's paragraphs, else the office's «no doubt» paragraph unless the accountant drops it.
+                    'going_concern'      => ($indicators !== [] && $gcDecision !== 'exclude') || $in('going_concern.no_doubt_note') !== false,
                     'related_parties'    => $volumes,
                     'significant_events' => $in('events.significant') !== null,
                     default              => false,
@@ -271,6 +275,13 @@ final class NotesBuilder
             'cost_periodic_inventory'     => ($built['breakdowns']['cost_of_revenue']['build_up'] ?? null) !== null,
             'zakat_zero'                  => ZakatBase::none($inputs, $cur),
             'subsequent_events_none'      => $in('events.subsequent') === null,
+            // Going concern: a material uncertainty (indicators, not excluded), else no doubt (the office's model, 2026-12-03).
+            'going_concern_uncertainty'   => $indicators !== [] && $gcDecision !== 'exclude',
+            'going_concern_no_doubt'      => ! ($indicators !== [] && $gcDecision !== 'exclude'),
+            // Contingent liabilities (in the estimates): what there is, else the «none» paragraphs.
+            'contingencies_exist'         => $in('contingencies.description') !== null,
+            'contingencies_lawsuit'       => $in('lawsuit.description') !== null,
+            'contingencies_none'          => $in('contingencies.description') === null && $in('lawsuit.description') === null,
             'subsequent_events'           => $in('events.subsequent') !== null,
         ];
         foreach (ReportIntake::REVENUE_STREAMS as $stream) {
@@ -761,15 +772,24 @@ final class NotesBuilder
         $v['first_application_effect_text'] = $text($in['first_application.effect_text'] ?? null);
         $v['first_application_reliefs_text'] = $text($in['first_application.reliefs'] ?? null);
         $money = fn (float $a) => number_format(round(abs($a)));
-        // [connector, clause]: the paragraph's first clause starts without its connector («بلغت», not «وبلغت»).
-        $clauses = array_map(fn ($i, $n) => implode('', array_slice(match ($i['key']) {
-            'net_loss'            => ['', 'خلال السنة، تكبدت الشركة صافي خسارة بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-            'accumulated_losses'  => ['و', 'بلغت الخسائر المتراكمة كما في '.$v['period_end_text'].' مبلغ ('.$money($i['amount']).') ريال سعودي بما تجاوز نصف رأس المال'],
-            'current_liabilities' => ['كما ', 'تجاوزت الالتزامات المتداولة الأصول المتداولة بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-            'total_liabilities'   => ['و', 'تجاوز إجمالي الالتزامات إجمالي الأصول بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-        }, $n === 0 ? 1 : 0)), $indicators, array_keys($indicators));
-        $v['going_concern_indicators'] = $clauses ? implode('، ', $clauses).'.' : null;
-        $v['going_concern_mitigation'] = $text($in['going_concern.mitigation'] ?? null) ?? 'ومع ذلك، فقد قرر الشركاء اتخاذ التدابير النظامية والمالية المناسبة ومواصلة أعمال الشركة،';
+        // The office's model (2026-12-03): «كما في …، بلغت الخسائر المتراكمة للشركة (…) ريال سعودي، بما يمثل (…)% من رأس مالها،
+        // وتجاوزت التزاماتها المتداولة أصولها المتداولة بمبلغ (…) ريال سعودي.» — each clause only when its indicator is hit.
+        $clauses = array_values(array_filter(array_map(fn ($i) => match ($i['key']) {
+            'net_loss'            => 'تكبدت الشركة صافي خسارة للسنة بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            'accumulated_losses'  => 'بلغت الخسائر المتراكمة للشركة ('.$money($i['amount']).') ريال سعودي'
+                .(($i['capital'] ?? 0) > 0 ? '، بما يمثل ('.rtrim(rtrim(number_format($i['amount'] * 100 / $i['capital'], 1), '0'), '.').')% من رأس مالها' : ''),
+            'current_liabilities' => 'تجاوزت التزاماتها المتداولة أصولها المتداولة بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            'total_liabilities'   => 'تجاوز إجمالي التزاماتها إجمالي أصولها بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            default               => null,
+        }, $indicators)));
+        $v['going_concern_indicators'] = $clauses === [] ? null : 'كما في '.$v['period_end_text'].'، '.implode('، و', $clauses).'.';
+        $v['going_concern_mitigation'] = $text($in['going_concern.mitigation'] ?? null) ?? self::GOING_CONCERN_PLANS;
+        // Contingent liabilities and lawsuits (the estimates' paragraphs), and the goods sold (the revenue policy).
+        $v['contingencies_description'] = $text($in['contingencies.description'] ?? null);
+        $v['contingencies_amount'] = isset($in['contingencies.amount']) && is_numeric($in['contingencies.amount']) ? $money((float) $in['contingencies.amount']) : '...';
+        $v['lawsuit_description'] = $text($in['lawsuit.description'] ?? null);
+        $v['lawsuit_amount'] = isset($in['lawsuit.amount']) && is_numeric($in['lawsuit.amount']) ? $money((float) $in['lawsuit.amount']) : '...';
+        $v['revenue_goods_products'] = $text($in['policies.goods_sold'] ?? null) ?? 'منتجاتها';
 
         // Useful lives: the PPE table's rows (usefulLives), the intangibles' in the text; a category without assets drops.
         // A life not answered yet is last year's (100 / its rate), shown till the accountant changes it (P2).

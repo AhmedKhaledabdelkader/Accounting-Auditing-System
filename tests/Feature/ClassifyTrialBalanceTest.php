@@ -396,9 +396,13 @@ class ClassifyTrialBalanceTest extends TestCase
 
     public function test_empty_file_returns_422_without_calling_ai(): void
     {
+        // No data at all: refused at upload (BK-28), and a text file named .xlsx too.
         $this->postJson(self::URL, ['file' => $this->xlsxUpload([])])
             ->assertStatus(422)
-            ->assertJsonPath('message', 'No account rows found in the file.');
+            ->assertJsonValidationErrors(['file' => __('validation.spreadsheet_empty')]);
+        $this->postJson(self::URL, ['file' => $this->csvUpload("رقم,اسم\n1,نقدية\n", 'tb.xlsx')])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['file' => __('validation.file_content_mismatch', ['type' => 'xlsx'])]);
 
         Http::assertNothingSent();
     }

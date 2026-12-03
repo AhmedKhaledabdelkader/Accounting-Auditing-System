@@ -23,6 +23,7 @@ Documentation for the Trial Balance Classifier. Written for developers joining t
 | 16 | [The taxonomy and its page](16-taxonomy.md) | Where the categories live, renames (aliases, rules that follow), delete rules, a new sub class's line |
 | 17 | [Classification rules](17-classification-rules.md) | The accountant's rules for balance-sheet accounts, companies' code groups, proposals, the preview |
 | 18 | [Offices and the client portal](18-offices-and-client-portal.md) | Offices with their code, each office's data its own, the main portal, clients' logins, the audit checklist, uploads and chat |
+| 19 | [Statutory letters and the auditor's report](19-letters-and-auditors-report.md) | The office's details, its 24 letters filled per client and sent with the requests, the auditor's report in four opinions, the notes model of 2026-12-03 |
 | — | [Guide for the accountant](accountant-guide.md) | Plain-language summary: what goes in and out, the 9 steps, every accounting and presentation rule (numbered), how to request changes |
 | — | [Statement templates](../resources/templates/sa-ifrs-smes-3/README.md) | Financial statements and notes templates (`sa-ifrs-smes-3`): placeholders, blocks, line keys, changes from the references. Used by the statements generator ([plan](plans/financial-statements-plan.md)) |
 

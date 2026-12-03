@@ -107,8 +107,8 @@ class MovementSchedulesTest extends TestCase
         $this->assertSame([12.0, 'user_input', 'ok'], $this->cell($state, 'ppe', 'disposals', 'vehicles'));
         $this->assertSame(['edited', 12], [$this->suggestion($state, 'ppe.disposals.vehicles')['status'], $this->suggestion($state, 'ppe.disposals.vehicles')['value']]);
         $this->assertSame([15.0, 'trial_balance', 'ok'], $this->cell($state, 'ppe', 'depreciation', 'vehicles'));   // the expense: nothing to confirm
-        // The edited disposals break the cost roll-forward (an error).
-        $this->assertSame([['asset_rollforward', 'error', 'vehicles', 'cost', -2]], array_map(fn ($c) => [$c['code'], $c['severity'], $c['column'], $c['kind'], $c['difference']],
+        // The edited disposals break the cost roll-forward: by 2 riyals, within rounding (5), so a warning that says so (BK-22).
+        $this->assertSame([['asset_rollforward', 'warning', 'vehicles', 'cost', -2]], array_map(fn ($c) => [$c['code'], $c['severity'], $c['column'], $c['kind'], $c['difference']],
             $this->checks($state, 'asset_rollforward')));
 
         $state = $this->decide($id, [['key' => 'ppe.disposals.vehicles', 'action' => 'reset'], ['key' => 'ppe.depreciation.vehicles', 'action' => 'edit', 'amount' => 12]])->assertOk()->json();
@@ -242,7 +242,8 @@ class MovementSchedulesTest extends TestCase
 
         // The user's split of the net change (40): checked against it (19, not 15).
         $state = $this->decide($id, [['key' => 'ppe.additions.vehicles', 'action' => 'edit', 'amount' => 50], ['key' => 'ppe.disposals.vehicles', 'action' => 'edit', 'amount' => 5]])->assertOk()->json();
-        $this->assertSame([['error', 'cost', 5]], array_map(fn ($c) => [$c['severity'], $c['kind'], $c['difference']], $this->checks($state, 'split_total_mismatch')));
+        $this->assertSame([['warning', 'cost', 5]], array_map(fn ($c) => [$c['severity'], $c['kind'], $c['difference']], $this->checks($state, 'split_total_mismatch')));
+        $this->assertStringContainsString('حدود التقريب', $this->checks($state, 'split_total_mismatch')[0]['message_ar']);
         $this->assertSame([], $this->checks($state, 'asset_rollforward'));
         $state = $this->decide($id, [['key' => 'ppe.disposals.vehicles', 'action' => 'edit', 'amount' => 10]])->assertOk()->json();
         $this->assertSame([], $this->checks($state, 'split_total_mismatch'));

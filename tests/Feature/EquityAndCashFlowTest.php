@@ -146,6 +146,27 @@ class EquityAndCashFlowTest extends TestCase
         $this->assertNotContains('cash_flow_closing_mismatch', $this->codes($state));
     }
 
+    public function test_a_credit_to_retained_earnings_besides_the_result_is_shown_not_lost(): void
+    {
+        // Retained earnings credited 40 against the payables (a prior-year adjustment booked this year, say): the changes in
+        // equity show it on its own row (not inside the year's result), and the cash flow still reaches the cash.
+        $id = $this->report([
+            $this->account(2, 'نقدية لدى البنوك', ['opening' => 1000]),
+            $this->account(3, 'أرباح محتجزة', ['opening' => -1000, 'period' => [0, 40]]),
+            $this->account(4, 'موردون', ['opening' => 0, 'period' => [40, 0]]),
+        ]);
+        $state = $this->state($id);
+
+        $this->assertSame([0.0, 40.0], [$this->soce($state, 'net_profit', 'retained_earnings'), $this->soce($state, 'other_retained_movements', 'retained_earnings')]);
+        $this->assertSame([40.0, -40.0, 1000.0], [$this->cf($state, 'cf.other_retained_movements')[0], $this->cf($state, 'cf.wc_trade_payables')[0], $this->cf($state, 'cf.closing_cash')[0]]);
+        $codes = $this->codes($state);
+        $this->assertNotContains('re_roll', $codes);
+        $this->assertNotContains('cash_flow_closing_mismatch', $codes);
+        $check = collect($state['checks'])->firstWhere('code', 'retained_unexplained');
+        $this->assertStringContainsString('زادت', $check['message_ar']);
+        $this->assertStringContainsString('40.00', $check['message_ar']);
+    }
+
     public function test_a_retained_earnings_movement_with_no_dividend_behind_it_is_unexplained_until_the_user_names_it(): void
     {
         // Retained earnings debited 100 against the payables: no dividends payable, no partner credited. Not a dividend by guess.

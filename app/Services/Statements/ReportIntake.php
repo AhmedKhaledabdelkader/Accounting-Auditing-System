@@ -156,6 +156,10 @@ final class ReportIntake
                 $fields[] = $this->field('going_concern.mitigation', 'text', false);
             }
         }
+        // Without an uncertainty, the office's «no doubt» going-concern note (on unless the accountant drops it).
+        if (! $f['indicators'] || $in('going_concern.decision') === 'exclude') {
+            $fields[] = $this->field('going_concern.no_doubt_note', 'boolean', false, ['default' => true]);
+        }
 
         // The zakat base's lines this year's statements don't give (Phase 5.5): under last year's wording, not required.
         foreach ($f['zakat_base'] ?? [] as $r) {
@@ -174,6 +178,8 @@ final class ReportIntake
             // Asked only when neither last year's policy nor the activity and the revenue accounts say (note 14).
             $fields[] = $this->field('policies.revenue', 'choices', ($f['revenue_default'] ?? []) === [], ['options' => self::REVENUE_STREAMS,
                 'default' => ($f['revenue_default'] ?? []) ?: null]);
+            // What the company sells, in the goods policy («تثبت الشركة الإيرادات الناتجة عن بيع …»): «منتجاتها» when empty.
+            $fields[] = $this->field('policies.goods_sold', 'text', false);
         }
         $fields[] = $this->field('policies.lessor', 'boolean', false, ['default' => $prior['policies.lessor'] ?? false]);
         $fields[] = $this->field('policies.subsidiaries', 'boolean', false, ['default' => $prior['policies.subsidiaries'] ?? false]);
@@ -222,6 +228,11 @@ final class ReportIntake
         }
         $fields[] = $this->field('events.subsequent', 'text', false);
         $fields[] = $this->field('events.significant', 'text', false);
+        // Contingent liabilities and lawsuits (the estimates' paragraphs; without them, the «none» paragraphs).
+        $fields[] = $this->field('contingencies.description', 'text', false);
+        $fields[] = $this->field('contingencies.amount', 'number', false);
+        $fields[] = $this->field('lawsuit.description', 'text', false);
+        $fields[] = $this->field('lawsuit.amount', 'number', false);
 
         return array_map(fn ($x) => $x + ['value' => $inputs[$x['key']] ?? null], $fields);
     }
@@ -290,7 +301,7 @@ final class ReportIntake
     /** Narrative answers may be long; the rest up to 500 characters. */
     public static function maxLength(string $key): int
     {
-        foreach (['events.', 'first_application.', 'going_concern.', 'other_provisions.', 'supplier_finance.terms'] as $prefix) {
+        foreach (['events.', 'first_application.', 'going_concern.', 'other_provisions.', 'supplier_finance.terms', 'contingencies.', 'lawsuit.'] as $prefix) {
             if (str_starts_with($key, $prefix)) {
                 return 2000;
             }

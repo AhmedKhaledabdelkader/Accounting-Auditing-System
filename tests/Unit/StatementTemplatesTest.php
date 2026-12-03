@@ -209,7 +209,7 @@ class StatementTemplatesTest extends TestCase
             $stack[] = $name;
         }
         $this->assertSame([], $stack);
-        $this->assertCount(70, $seen);   // note_other_assets since the second review; zakat_zero since the third; ppe_comparative gone since the fourth
+        $this->assertCount(75, $seen);   // note_other_assets since the second review; zakat_zero since the third; ppe_comparative gone since the fourth; going_concern_uncertainty/_no_doubt and contingencies_exist/_lawsuit/_none since the office's model (2026-12-03)
         // A placeholder with a block's name would be taken for the block by TemplateProcessor.
         foreach ($seen as $name) {
             $this->assertSame(1, substr_count($body, '${'.$name.'}'), $name);

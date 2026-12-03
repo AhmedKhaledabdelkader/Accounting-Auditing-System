@@ -40,7 +40,7 @@ class PdfExportTest extends TestCase
     private function report(array $rows, array $groups = ['closing']): string
     {
         $company = $this->postJson('/api/v1/companies', ['name_ar' => 'شركة الطباعة', 'city' => 'جدة', 'cr_number' => '1010'.str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT),
-            'cr_date_hijri' => '1440/01/01', 'unified_number' => '7000000000', 'activity' => 'التجارة', 'head_office' => 'جدة'])->json('id');
+            'cr_date_hijri' => '1440/01/01', 'unified_number' => '70'.str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT), 'activity' => 'التجارة', 'head_office' => 'جدة'])->json('id');
         $run = ClassificationRun::forceCreate(['id' => (string) Str::uuid(), 'status' => 'done', 'original_name' => 'tb.xlsx', 'result' => $this->runResult($rows, $groups)]);
 
         return $this->postJson(self::URL, ['classification_run_id' => $run->id, 'company_id' => $company, 'period_start' => '2025-01-01', 'period_end' => '2025-12-31'])
@@ -290,7 +290,7 @@ class PdfExportTest extends TestCase
 
         $headers = array_map(fn ($th) => $this->cellText($th), iterator_to_array($xp->query("//h2[@data-statement='financial_position']/following-sibling::table[1]//th")));
         $this->assertSame(['', 'إيضاح', '31 ديسمبر 2025م'], $headers);
-        $this->assertSame(['النقد ومعادلات النقد', '4', '150'], collect($this->printedLines($xp, 'financial_position'))->first(fn ($r) => $r[0] === 'النقد ومعادلات النقد'));
+        $this->assertSame(['النقد ومعادلات النقد', '5', '150'], collect($this->printedLines($xp, 'financial_position'))->first(fn ($r) => $r[0] === 'النقد ومعادلات النقد'));
         $this->assertDoesNotMatchRegularExpression('/[٠-٩۰-۹]/u', $xp->document->textContent);
         $this->assertStringNotContainsString('مسودة', $xp->document->textContent);
     }

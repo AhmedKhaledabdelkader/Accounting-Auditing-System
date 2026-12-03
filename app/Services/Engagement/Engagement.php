@@ -114,24 +114,26 @@ final class Engagement
 
         $done = fn (string $k) => $k === 'materiality' ? $out[$k]['status'] === 'approved' : in_array($out[$k]['status'], ['ready_for_review', 'approved'], true);
         $blockers = [];
-        $add = function (string $code, string $step, array $params = [], bool $soft = false, ?string $linkTo = null) use (&$blockers, $company, $year) {
+        $name = fn (string $k, string $lang) => __("engagement.steps.{$k}", [], $lang);
+        // A `step` param is a step's key: named in each message's own language (BK-30: an English name in message_ar).
+        $add = function (string $code, string $step, array $params = [], bool $soft = false, ?string $linkTo = null) use (&$blockers, $company, $year, $name) {
+            $in = fn (string $lang) => self::named($params, $lang);
             $blockers[] = ['code' => $code, 'step_key' => $step, 'soft' => $soft,
-                'message_ar' => __("engagement.blockers.{$code}", $params, 'ar'), 'message_en' => __("engagement.blockers.{$code}", $params, 'en'),
+                'message_ar' => __("engagement.blockers.{$code}", $in('ar'), 'ar'), 'message_en' => __("engagement.blockers.{$code}", $in('en'), 'en'),
                 'link' => $this->link($company, $year, $linkTo ?? $step)];
         };
-        $name = fn (string $k, string $lang) => __("engagement.steps.{$k}", [], $lang);
 
         foreach ($steps as $key => $def) {
             foreach ($def['requires'] as $dep) {
                 if (! $done($dep)) {
                     $out[$key]['locked'] = true;
                     $dep === 'materiality' ? $add('MATERIALITY_NOT_APPROVED', $key, [], false, 'materiality')
-                        : $add('STEP_NOT_DONE', $key, ['step' => $name($dep, app()->getLocale())], false, $dep);
+                        : $add('STEP_NOT_DONE', $key, ['step' => $dep], false, $dep);
                 }
             }
             foreach ($def['after'] as $dep) {
                 if (! $done($dep)) {
-                    $add('STEP_BEFORE_NOT_DONE', $key, ['step' => $name($dep, app()->getLocale())], true, $dep);
+                    $add('STEP_BEFORE_NOT_DONE', $key, ['step' => $dep], true, $dep);
                 }
             }
             if ($out[$key]['open_notes'] > 0) {
@@ -182,8 +184,11 @@ final class Engagement
         $samples = RevenueSampling::samples($plan->sampling);
         $blockers = [];
 
-        // 1. Acceptance: the client's details, registration and articles.
+        // 1. Acceptance: the client's details, registration and articles; what is missing named (FE-22).
         $acceptance = [$cs['details']['done'] || $cs['registration']['done'], $cs['details']['done'] && $cs['registration']['done'] && $cs['articles']['done'], false];
+        if (! $acceptance[1] && ($missing = self::acceptanceMissing($company)) !== []) {
+            $blockers[] = ['ACCEPTANCE_MISSING', 'acceptance', ['fields' => $missing], false];
+        }
         // 2–4. The trial balance, last year's, the classification.
         $unclassified = $run === null ? null : count(array_filter((array) ($run->result['data'] ?? []), fn ($r) => ($r['row_type'] ?? 'account') === 'account' && ($r['sub_class'] ?? null) === null));
         $priorSource = $report?->prior_figures['source'] ?? 'none';
@@ -330,8 +335,81 @@ final class Engagement
      *
      * @return ?string the reason it can't be signed (a key of engagement.sign_errors), null when done
      */
+    /** The fields of a refusal of sign() (what is missing, why the report stops it), for signMessage(). */
+    private array $refusal = [];
+
+    /** A refusal of sign() in words, with what it names (the missing fields, the report's errors). */
+    public function signMessage(string $code): string
+    {
+        return __("engagement.sign_errors.{$code}", self::named($this->refusal, app()->getLocale()));
+    }
+
+    /** A message's params in a language: a `step` key as the step's name, `fields` as the fields' names, `reasons` as words. */
+    private static function named(array $params, string $lang): array
+    {
+        if (isset($params['step'])) {
+            $params['step'] = __("engagement.steps.{$params['step']}", [], $lang);
+        }
+        if (isset($params['fields']) && is_array($params['fields'])) {
+            $params['fields'] = implode($lang === 'ar' ? '، ' : ', ', array_map(fn ($f) => __("engagement.fields.{$f}", [], $lang), $params['fields']));
+        }
+        if (isset($params['reasons']) && is_array($params['reasons'])) {
+            $params['reasons'] = implode($lang === 'ar' ? '، ' : ', ', array_map(fn ($r) => __("statements.blocking.{$r['reason']}", [], $lang).' ('.$r['count'].')', $params['reasons']));
+        }
+
+        return $params;
+    }
+
+    /** What the acceptance step still needs of the client's file (FE-22): the details, the registration, the articles. */
+    public static function acceptanceMissing(Company $company): array
+    {
+        $missing = [];
+        foreach (['name_ar', 'name_en', 'client_name', 'client_email'] as $f) {
+            if (trim((string) $company->{$f}) === '') {
+                $missing[] = $f;
+            }
+        }
+        if (! $company->period_start || ! $company->period_end) {
+            $missing[] = 'period';
+        }
+        if (empty($company->profile['registration']['file'])) {
+            $missing[] = 'registration';
+        }
+        if (empty($company->profile['articles']['partners']) && $company->articlesRequired() !== false) {
+            $missing[] = 'articles';
+        }
+
+        return $missing;
+    }
+
+    /** The office lets one person prepare and review (BK-13: a small office); recorded on each such sign-off. */
+    public static function singlePerson(Company $company): bool
+    {
+        return (bool) (\App\Models\Office::find($company->office_id)?->profile['single_person_signoff'] ?? false);
+    }
+
+    /**
+     * The report's own stops on the statements' and the zakat's sign-off (BK-17): errors, missing inputs and figures, and
+     * what still waits for the user (movement suggestions, mappings). Warnings don't stop a sign-off (a final version needs
+     * them acknowledged). Empty without a report.
+     *
+     * @return list<array{reason: string, count: int}>
+     */
+    public function reportStops(Company $company, int $year): array
+    {
+        $report = \App\Services\Audit\Materiality::report($company, $year);
+        if ($report === null || $report->run === null) {
+            return [];
+        }
+        $blocking = app(\App\Services\Statements\ReportStatements::class)->build($report)['blocking'];
+
+        return array_values(array_map(fn ($b) => ['reason' => $b['reason'], 'count' => $b['count']],
+            array_filter($blocking, fn ($b) => $b['reason'] !== 'warnings_unacknowledged')));
+    }
+
     public function sign(Company $company, int $year, string $key, string $role, User $user, bool $off = false): ?string
     {
+        $this->refusal = [];
         $s = $this->step($company, $year, $key);
         $existing = EngagementSignoff::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $year)->where('step_key', $key);
         if ($off) {
@@ -350,9 +428,21 @@ final class Engagement
             return 'locked';
         }
         $preparer = $s['signoffs']['prepared'] ?? null;
+        $samePerson = false;
         if ($role === 'prepared') {
             if (! $s['complete']) {
+                if ($key === 'acceptance' && ($missing = self::acceptanceMissing($company)) !== []) {
+                    $this->refusal = ['fields' => $missing];
+
+                    return 'not_complete_fields';
+                }
+
                 return 'not_complete';
+            }
+            if (in_array($key, ['statements', 'zakat'], true) && ($stops = $this->reportStops($company, $year)) !== []) {
+                $this->refusal = ['reasons' => $stops];
+
+                return 'report_blocked';
             }
             // The step's own blockers (what it rests on is the lock's, checked above).
             $hard = array_filter($this->blockersOf($company, $year, $key), fn ($b) => ! $b['soft']
@@ -365,7 +455,10 @@ final class Engagement
                 return 'not_prepared';
             }
             if ((int) $preparer['user_id'] === (int) $user->id) {
-                return 'same_person';
+                if (! self::singlePerson($company)) {
+                    return 'same_person';
+                }
+                $samePerson = true;   // allowed by the office, and said so in the log
             }
             if ($s['open_notes'] > 0) {
                 return 'notes_open';
@@ -381,7 +474,7 @@ final class Engagement
         }
         EngagementSignoff::withoutGlobalScopes()->updateOrCreate(['company_id' => $company->id, 'year' => $year, 'step_key' => $key, 'role' => $role],
             ['office_id' => $company->office_id, 'user_id' => $user->id, 'user_name' => $user->name, 'content_hash' => $s['hash'], 'signed_at' => now()]);
-        \App\Models\AuditLog::record($company, $year, 'sign', 'step', $key, null, ['role' => $role, 'hash' => $s['hash']]);
+        \App\Models\AuditLog::record($company, $year, 'sign', 'step', $key, null, ['role' => $role, 'hash' => $s['hash']] + ($samePerson ? ['same_person' => true] : []));
         $this->forget($company, $year);
 
         return null;

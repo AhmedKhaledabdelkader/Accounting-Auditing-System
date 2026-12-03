@@ -250,7 +250,10 @@ final class CurrentYearStatements
         $base    = $start ?? $cmpSofp;
         // A line that kept its own amount under the approved openings (a sub-riyal difference left on retained earnings,
         // ApprovedOpening): the cash flow moves it from its actual opening, so the cash flow closes on the bank's cash.
-        foreach ($base !== null && $opening !== null ? array_keys($plan['kept'] ?? []) : [] as $line) {
+        // An account on another line than last year (ApprovedOpening::moves) is a reclassification, not cash: the cash flow
+        // moves both lines from their openings as the accounts sit now (the moved account's opening on its current line), so
+        // the move shows on neither (otherwise one line falls by the account and the other rises by it, millions apart).
+        foreach ($base !== null && $opening !== null ? array_unique([...array_keys($plan['kept'] ?? []), ...array_keys($plan['shift'] ?? [])]) : [] as $line) {
             $base[$line] = $opening[$line] ?? $base[$line];
         }
         $equity  = $this->equity->build($context, $suggester, $sofp['figures'], $is['figures'], $start ?? $opening ?? $cmpSofp, $partnersInEquity,
@@ -306,7 +309,7 @@ final class CurrentYearStatements
 
         $checks = [
             ...($ociDerived ? [ReportChecks::make('oci_derived', 'info', null, null, null, ReportChecks::msg('oci_derived'), ['line_key' => 'is.oci_total'])] : []),
-            ...$this->checks->run($tbRows, $profile, $tbMapping, $tbAggregated, $figures, $entries, $zakatCharge),
+            ...$this->checks->run($tbRows, $profile, $tbMapping, $tbAggregated, $figures, $entries, $zakatCharge, $taxCharge),
             ...$this->checks->inputs($fields, $figures, $adjusted['unmapped']),
             ...$this->checks->rounding($settled['financial_position']['current'], $sofp['rows'], 'current', $limit),
             ...$this->checks->rounding($settled['comprehensive_income']['current'], $is['rows'], 'current', $limit),
@@ -318,7 +321,8 @@ final class CurrentYearStatements
         // The retained earnings' movement nobody named yet (P3: not a dividend by guess), with its accounts.
         if ($unexplained) {
             $checks[] = ReportChecks::make('retained_unexplained', 'warning', null, $retained['amount']->amount, null,
-                ReportChecks::msg('retained_unexplained', ['amount' => ReportChecks::money(abs($retained['amount']->amount))]),
+                ReportChecks::msg('retained_unexplained', ['amount' => ReportChecks::money(abs($retained['amount']->amount)),
+                    'direction' => ReportChecks::msg('retained_direction.'.($retained['amount']->amount > 0 ? 'down' : 'up'))]),
                 ['line_key' => 'sofp.retained_earnings', 'rows' => $retained['rows'], 'amount' => $retained['amount']->amount, 'input_key' => 'soce.retained_movement']);
         }
         // Named a prior-year adjustment: kept as a current-year line, but Section 10 would restate the comparatives, which

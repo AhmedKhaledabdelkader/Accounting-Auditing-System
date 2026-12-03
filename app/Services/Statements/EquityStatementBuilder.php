@@ -249,6 +249,16 @@ final class EquityStatementBuilder
                 ? $s->suggest($key('transfer_to_partners_current'), $toPartners ? $cleared : 0.0, $basis('retained_to_partners', $rowsText($re)), $re['refs'], $where('transfer_to_partners_current'))
                 : $none();
             $out['dividends'] = $s->suggest($key('dividends'), $toPartners ? 0.0 : $cleared, $basis('retained_dividends', $rowsText($re)), $re['refs'], $where('dividends'));
+            // Nothing debited to retained earnings, but the balance moved besides the result (a credit: a prior-year
+            // adjustment booked this year, say): that movement, from the balances, so the statement adds up and shows it
+            // apart (unexplained until the user names it) instead of losing it.
+            if (! $toPartners && abs($cleared) < 0.005 && $opening !== null && ! $sofp['sofp.retained_earnings']->isMissing() && ! $is['is.net_profit']->isMissing()
+                && ! ($opening['sofp.retained_earnings'] ?? Figure::missing())->isMissing()) {
+                $residual = round($opening['sofp.retained_earnings']->amount + $is['is.net_profit']->amount - $transfer - $sofp['sofp.retained_earnings']->amount, 2);
+                if (abs($residual) >= 0.005) {
+                    $out['dividends'] = $s->suggest($key('dividends'), $residual, $basis('retained_residual'), $re['refs'], $where('dividends'));
+                }
+            }
             $out['partners_current_movements'] = $partnersInEquity
                 ? $s->suggest($key('partners_current_movements'), $pc['increase'] - $pc['decrease'] - ($toPartners ? $cleared : 0.0), $basis('partners_current_movement', $rowsText($pc)), $pc['refs'], $where('partners_current_movements'))
                 : $none();

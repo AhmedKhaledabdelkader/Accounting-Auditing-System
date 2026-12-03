@@ -89,7 +89,7 @@ class AdjustmentsController extends Controller
 
     public function storeMisstatement(Request $request, Company $company): RedirectResponse
     {
-        $data = $this->misstatement($request);
+        $data = self::misstatementFields($request);
         $m = Misstatement::create($data + ['office_id' => $company->office_id, 'company_id' => $company->id, 'source' => 'manual', 'created_by' => $request->user()->id]);
         AuditLog::record($company, $m->year, 'create', 'misstatement', $m->id, null, $m->only(['kind', 'description', 'amount']));
 
@@ -104,7 +104,7 @@ class AdjustmentsController extends Controller
             $misstatement->update(['corrected' => $request->boolean('corrected')]);
         } else {
             abort_unless($misstatement->source === 'manual', 403);
-            $misstatement->update($this->misstatement($request));
+            $misstatement->update(self::misstatementFields($request));
         }
         AuditLog::record($company, $misstatement->year, 'update', 'misstatement', $misstatement->id, $before, $misstatement->only(array_keys($before)));
 
@@ -120,7 +120,8 @@ class AdjustmentsController extends Controller
         return $this->back($company, $misstatement->year)->with('status', __('audit_plan.saved'));
     }
 
-    private function misstatement(Request $request): array
+    /** A misstatement's fields, validated (the page's and the API's). */
+    public static function misstatementFields(Request $request): array
     {
         $d = $request->validate(['year' => ['required', 'integer', 'between:2000,2100'], 'kind' => ['required', Rule::in(Misstatement::KINDS)],
             'description' => ['required', 'string', 'max:1000'], 'amount' => ['required', 'numeric'], 'effect_assets' => ['nullable', 'numeric'],

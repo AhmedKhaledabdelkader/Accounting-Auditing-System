@@ -50,6 +50,9 @@
           @if ($r->status === App\Models\DocumentRequest::RETURNED && $r->note)
             <div class="note-return"><b>{{ __('portal.returned_note') }}</b>{{ $r->note }}</div>
           @endif
+          @if ($r->letter && config("letters.letters.{$r->letter}"))
+            <p class="letter-dl" data-request-letter="{{ $r->letter }}" style="margin:6px 0"><a class="btn ghost small" href="{{ $office ? route('clients.requests.letter', [$company, $r]) : route('portal.requests.letter', $r) }}">⬇ {{ __('letters.download_request') }}</a></p>
+          @endif
           @if ($r->instructions)
             <details class="paper-help"><summary>{{ __('portal.paper.instructions_title') }}</summary><p style="white-space:pre-line;margin:6px 0">{{ $r->instructions }}</p></details>
           @endif
