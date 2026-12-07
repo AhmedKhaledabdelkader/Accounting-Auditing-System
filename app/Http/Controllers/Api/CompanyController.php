@@ -34,13 +34,14 @@ class CompanyController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $request->merge(array_filter(['client_email' => $this->lowerEmail($request)], fn ($v) => $v !== null));
         $data = $request->validate($this->rules(false));
         $company = new Company($data);
         $this->chosenLegalForm($company, $data);
         if ($taken = $this->registrationTaken($company, null)) {
             return $taken;
         }
-        if ($error = $this->badYearEnd($company)) {
+        if ($error = $this->period($company) ?? $this->badYearEnd($company)) {
             return $error;
         }
         $company->save();
@@ -58,6 +59,7 @@ class CompanyController extends Controller
     /** Partial update: only the fields sent change. */
     public function update(Request $request, string $id): JsonResponse
     {
+        $request->merge(array_filter(['client_email' => $this->lowerEmail($request)], fn ($v) => $v !== null));
         $data    = $request->validate($this->rules(true));
         $company = Company::find($id);
         if (! $company) {
@@ -68,10 +70,16 @@ class CompanyController extends Controller
         if ($company->isDirty(['cr_number', 'unified_number']) && ($taken = $this->registrationTaken($company, $company->id))) {
             return $taken;
         }
-        if ($error = $this->badYearEnd($company)) {
+        if ($error = $this->period($company) ?? $this->badYearEnd($company)) {
             return $error;
         }
+        $contactChanged = $company->isDirty(['client_name', 'client_email']);
         $company->save();
+        if ($contactChanged && ($login = \App\Models\User::where('company_id', $company->id)->first())) {
+            // The portal login carries the client's name, and their email where no other login has it (as the client's page does).
+            $email = $company->client_email && ! \App\Models\User::withoutGlobalScopes()->where('email', $company->client_email)->where('id', '<>', $login->id)->exists() ? $company->client_email : null;
+            $login->update(['name' => $company->clientName(), 'email' => $email]);
+        }
         \App\Services\Portal\Workspace::articlesNotNeeded($company);
 
         return response()->json(self::present($company->fresh()));
@@ -88,6 +96,8 @@ class CompanyController extends Controller
             'head_office' => $c->head_office, 'activity' => $c->activity, 'branches' => array_values($c->branches ?? []),
             'fiscal_year_end_month' => $c->fiscal_year_end_month, 'fiscal_year_end_day' => $c->fiscal_year_end_day,
             'period_start' => $c->period_start?->format('Y-m-d'), 'period_end' => $c->period_end?->format('Y-m-d'),
+            // The client's contact (the acceptance step needs both, FE-22), and the name the portal shows (the company's until given).
+            'client_name' => $c->client_name, 'client_email' => $c->client_email, 'display_name' => $c->clientName(),
             'currency' => $c->currency, 'profile' => (object) array_diff_key($c->profile ?? [], ['articles' => 1]),
             'articles' => self::articles($c),
             'created_at' => $c->created_at?->toIso8601String(), 'updated_at' => $c->updated_at?->toIso8601String(),
@@ -201,7 +211,7 @@ class CompanyController extends Controller
         if ($c->fiscal_year_end_day <= self::DAYS_IN_MONTH[$c->fiscal_year_end_month]) {
             return null;
         }
-        $message = "الشهر {$c->fiscal_year_end_month} لا يحتوي على اليوم {$c->fiscal_year_end_day}.";
+        $message = __('validation.no_such_day', ['month' => $c->fiscal_year_end_month, 'day' => $c->fiscal_year_end_day]);
 
         return response()->json(['message' => $message, 'errors' => ['fiscal_year_end_day' => [$message]]], 422);
     }
@@ -218,7 +228,8 @@ class CompanyController extends Controller
             'legal_form'            => [...$some, 'string', 'in:'.implode(',', array_keys(Company::LEGAL_FORMS))],
             'country'               => [...$some, 'string', 'in:SA'],
             'framework'             => [...$some, 'string', 'in:ifrs_for_smes'],
-            'currency'              => [...$some, 'string', 'in:SAR'],
+            // The presentation currency (2026-12-08): the notes' and exports' wording follows it (App\Support\Currency).
+            'currency'              => [...$some, 'string', 'in:'.implode(',', \App\Support\Currency::CODES)],
             'cr_number'             => $text(50),
             'cr_date_hijri'         => $text(50),
             'cr_date'               => [...$some, 'nullable', 'date_format:Y-m-d'],
@@ -230,11 +241,50 @@ class CompanyController extends Controller
             'branches.*'            => ['string', 'max:255'],
             'fiscal_year_end_month' => [...$some, 'integer', 'between:1,12'],
             'fiscal_year_end_day'   => [...$some, 'integer', 'between:1,31'],
+            // The client's contact and the period of the statements (the client's page asks the same; FE-22's acceptance).
+            'client_name'           => $text(255),
+            'client_email'          => [...$some, 'nullable', 'email:rfc', 'max:255'],
+            'period_start'          => [...$some, 'nullable', 'date_format:Y-m-d'],
+            'period_end'            => [...$some, 'nullable', 'date_format:Y-m-d'],
         ];
+    }
+
+    private function lowerEmail(Request $request): ?string
+    {
+        return $request->has('client_email') && is_string($request->input('client_email')) ? (mb_strtolower(trim($request->input('client_email'))) ?: null) : null;
+    }
+
+    /**
+     * The period, when given: both dates, the end after the start and about a year (as the client's page: no more than 400
+     * days). It sets the recurring year too (the start's and the end's day and month), so the fiscal year-end follows it.
+     */
+    private function period(Company $c): ?JsonResponse
+    {
+        if (! $c->isDirty(['period_start', 'period_end'])) {
+            return null;
+        }
+        $start = $c->period_start;
+        $end = $c->period_end;
+        if (! $start && ! $end) {
+            return null;
+        }
+        $fail = fn (string $field, string $message) => response()->json(['message' => $message, 'errors' => [$field => [$message]]], 422);
+        if (! $start || ! $end) {
+            return $fail($start ? 'period_end' : 'period_start', __('validation.required', ['attribute' => __('validation.attributes.'.($start ? 'period_end' : 'period_start'))]));
+        }
+        if ($end->lte($start)) {
+            return $fail('period_end', __('validation.after', ['attribute' => __('validation.attributes.period_end'), 'date' => __('validation.attributes.period_start')]));
+        }
+        if ($start->diffInDays($end) > 400) {
+            return $fail('period_end', __('portal.form.period_invalid'));
+        }
+        $c->fill(['fiscal_year_start_month' => $start->month, 'fiscal_year_start_day' => $start->day, 'fiscal_year_end_month' => $end->month, 'fiscal_year_end_day' => $end->day]);
+
+        return null;
     }
 
     private function notFound(): JsonResponse
     {
-        return response()->json(['message' => 'الشركة غير موجودة.'], 404);
+        return response()->json(['message' => __('api_engagement.not_found.company')], 404);
     }
 }

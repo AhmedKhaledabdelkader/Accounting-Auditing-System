@@ -73,7 +73,10 @@ trait DocxFiles
     {
         $payload = $this->getJson("/api/v1/financial-reports/{$id}/versions/{$version}")->assertOk()->json('payload');
         $titles = $paragraphs = $printed = $tables = $sequence = [];
-        foreach ($payload['notes'] as $n) {
+        // In their numbers' order (the accountant's own notes come last in the list, numbered where they go).
+        $notes = $payload['notes'];
+        usort($notes, fn ($a, $b) => ($a['number'] ?? PHP_INT_MAX) <=> ($b['number'] ?? PHP_INT_MAX));
+        foreach ($notes as $n) {
             if (! $n['visible']) {
                 continue;
             }

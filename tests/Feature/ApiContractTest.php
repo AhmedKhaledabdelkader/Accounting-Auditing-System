@@ -22,6 +22,7 @@ use Tests\Support\FakeAi;
 use Tests\Support\FrontendApiContract;
 use Tests\Support\OpenApiContract;
 use Tests\Support\PdfFiles;
+use Tests\Support\PortalApiContract;
 use Tests\Support\TrialBalanceFiles;
 use Tests\TestCase;
 
@@ -38,7 +39,7 @@ use Tests\TestCase;
 class ApiContractTest extends TestCase
 {
     // ContractCoverage last: its test runs after every other (PHPUnit takes the class's methods, then each trait's in order).
-    use ClassifiedRows, EngagementApiContract, FrontendApiContract, PdfFiles, TrialBalanceFiles, ContractCoverage {
+    use ClassifiedRows, EngagementApiContract, FrontendApiContract, PortalApiContract, PdfFiles, TrialBalanceFiles, ContractCoverage {
         ClassifiedRows::account insteadof TrialBalanceFiles;
     }
 
@@ -327,13 +328,24 @@ class ApiContractTest extends TestCase
 
     public function test_cache_explain_entries_and_delete(): void
     {
-        $this->doneRun();   // AI answers at 95 are stored
+        $run = $this->doneRun();   // AI answers at 95, kept back by the run until approved (B4)
         $this->expect('GET /api/v1/classification-cache/explain', 200, 'GET', '/api/v1/classification-cache/explain');
 
         $op = 'GET /api/v1/classification-cache/entries';
+        $this->assertSame(0, $this->expect($op, 200, 'GET', '/api/v1/classification-cache/entries?source=ai')['total']);
+        $mem = 'POST /api/v1/classify/jobs/{id}/memory';
+        $this->expect($mem, 422, 'POST', "/api/v1/classify/jobs/{$run}/memory", ['rows' => 'all']);
+        $this->expect($mem, 404, 'POST', '/api/v1/classify/jobs/'.\Illuminate\Support\Str::uuid().'/memory', []);
+        $this->expect($mem, 409, 'POST', '/api/v1/classify/jobs/'.$this->waitingRun().'/memory', []);
+        $approved = $this->expect($mem, 200, 'POST', "/api/v1/classify/jobs/{$run}/memory", []);
+        $this->assertGreaterThan(0, $approved['stored']);
+
         $page = $this->expect($op, 200, 'GET', '/api/v1/classification-cache/entries?per_page=1&source=ai&q=1101');
         $this->assertSame(1, $page['total']);
+        $this->assertSame([true, false, $run], [$page['data'][0]['approved'], $page['data'][0]['in_use'], $page['data'][0]['run_id']]);   // approved, never used yet
+        $this->expect($op, 200, 'GET', '/api/v1/classification-cache/entries?status=approved');
         $this->expect($op, 200, 'GET', '/api/v1/classification-cache/entries');
+        $this->expect($op, 422, 'GET', '/api/v1/classification-cache/entries?status=other');
         $this->expect($op, 422, 'GET', '/api/v1/classification-cache/entries?per_page=0');
         $this->expect($op, 422, 'GET', '/api/v1/classification-cache/entries?source=other');
         $this->expect($op, 422, 'GET', '/api/v1/classification-cache/entries?per_page=abc');
@@ -496,7 +508,8 @@ class ApiContractTest extends TestCase
 
     public function test_financial_reports(): void
     {
-        $company = $this->expect('POST /api/v1/companies', 201, 'POST', '/api/v1/companies', ['name_ar' => 'شركة المثال']);
+        // A sole proprietorship: its owners' share is the one chosen by hand (FE-04: a company's comes from its articles).
+        $company = $this->expect('POST /api/v1/companies', 201, 'POST', '/api/v1/companies', ['name_ar' => 'مؤسسة المثال', 'legal_form' => 'sole_proprietorship']);
         $run     = $this->doneRun();
 
         $op = 'POST /api/v1/financial-reports';
@@ -527,6 +540,15 @@ class ApiContractTest extends TestCase
         $id   = $report['id'];
         $base = "/api/v1/financial-reports/{$id}";
         $row  = ClassificationRun::find($run)->result['data'][0]['row'];
+
+        // FE-26 «مصدر الرقم»: a line's accounts add up to its figure; a total opens on its lines.
+        $op = 'GET /api/v1/financial-reports/{id}/lines/{key}/sources';
+        $cash = $this->expect($op, 200, 'GET', "{$base}/lines/sofp.cash/sources");
+        $this->assertNotEmpty($cash['accounts']);
+        $this->assertEqualsWithDelta($cash['amount'], $cash['accounts_total'] + array_sum(array_column($cash['postings'], 'amount')) + ($cash['other'] ?? 0), 0.01);
+        $this->assertStringContainsString("/upload?run={$run}&row=", $cash['accounts'][0]['trial_balance_url']);
+        $this->assertNotEmpty($this->expect($op, 200, 'GET', "{$base}/lines/sofp.total_assets/sources")['parts']);
+        $this->expect($op, 404, 'GET', "{$base}/lines/sofp.nope/sources");
 
         $op = 'GET /api/v1/financial-reports/{id}/intake';
         $this->assertContains('oci.has_items', array_column($this->expect($op, 200, 'GET', "{$base}/intake")['fields'], 'key'));
@@ -669,8 +691,23 @@ class ApiContractTest extends TestCase
         $state = $this->expect($op, 200, 'PATCH', "{$base}/notes", ['visibility' => ['investment_property' => 'on'], 'texts' => ['incorporation.4' => 'المركز الرئيسي للشركة في مدينة الاختبار.']]);
         $this->assertSame('forced_on', collect($state['notes'])->firstWhere('key', 'investment_property')['visibility']);
         $this->assertTrue(collect(collect($state['notes'])->firstWhere('key', 'incorporation')['blocks'])->firstWhere('key', 'incorporation.4')['edited']);
-        $this->expect($op, 422, 'PATCH', "{$base}/notes", ['visibility' => ['capital' => 'off']]);
+        $this->expect($op, 422, 'PATCH', "{$base}/notes", ['visibility' => ['no_such_note' => 'off']]);
         $this->expect($op, 404, 'PATCH', '/api/v1/financial-reports/'.Str::uuid().'/notes', ['visibility' => ['ppe' => 'on']]);
+
+        $op = 'POST /api/v1/financial-reports/{id}/ai-review';
+        $review = $this->expect($op, 200, 'POST', "{$base}/ai-review")['ai_review'];
+        $this->assertSame(['ok', false, 'info'], [$review['verdict'], $review['stale'], $review['findings'][0]['severity']]);
+        $this->expect($op, 404, 'POST', '/api/v1/financial-reports/'.Str::uuid().'/ai-review');
+        $driver = $this->app->make(\App\Support\Llm\ClassifierDriver::class);
+        $this->app->instance(\App\Support\Llm\ClassifierDriver::class, new class implements \App\Support\Llm\ClassifierDriver
+        {
+            public function classify(\App\Support\Llm\ToolCall $call): \GuzzleHttp\Promise\PromiseInterface
+            {
+                return \GuzzleHttp\Promise\Create::rejectionFor(new \RuntimeException('down'));
+            }
+        });
+        $this->expect($op, 502, 'POST', "{$base}/ai-review");
+        $this->app->instance(\App\Support\Llm\ClassifierDriver::class, $driver);
 
         $op = 'PUT /api/v1/financial-reports/{id}/acknowledgements';
         // A warning that is acknowledged (a suggested answer, `input_to_confirm`, is confirmed by saving it instead).
@@ -680,6 +717,14 @@ class ApiContractTest extends TestCase
         $this->assertCount(count($acks), $state['acknowledgements']);
         $this->expect($op, 422, 'PUT', "{$base}/acknowledgements", ['acknowledgements' => [['key' => 'nope:0']]]);
         $this->expect($op, 404, 'PUT', '/api/v1/financial-reports/'.Str::uuid().'/acknowledgements', ['acknowledgements' => []]);
+
+        $op = 'PUT /api/v1/financial-reports/{id}/comparative-statuses';
+        // Each gap now (a comparative cell, a cash flow year) marked: missing, with its reason.
+        $statuses = array_map(fn ($g) => ['key' => $g['key'], 'status' => 'missing', 'reason' => 'لم تُقدَّم قوائم السنة السابقة بعد'], $state['comparative_gaps']);
+        $state = $this->expect($op, 200, 'PUT', "{$base}/comparative-statuses", ['statuses' => $statuses]);
+        $this->assertSame(array_fill(0, count($statuses), 'missing'), array_column($state['comparative_gaps'], 'status'));
+        $this->expect($op, 422, 'PUT', "{$base}/comparative-statuses", ['statuses' => [['key' => 'financial_position:nope', 'status' => 'not_applicable']]]);
+        $this->expect($op, 404, 'PUT', '/api/v1/financial-reports/'.Str::uuid().'/comparative-statuses', ['statuses' => []]);
 
         $op = 'POST /api/v1/financial-reports/{id}/versions';
         $this->assertFalse($state['can_finalize']);

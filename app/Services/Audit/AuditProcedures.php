@@ -100,7 +100,7 @@ final class AuditProcedures
         $saved = $plan->procedures['areas'] ?? [];
         // The approved materiality in force, else the working paper's draft.
         $pm = $m['approved']['performance'] ?? $m['performance'];
-        $revenueSamples = count(array_filter(RevenueSampling::samples($plan->sampling), fn ($x) => ! str_starts_with((string) ($x['account'] ?? ''), 'tb:')));
+        $revenueSamples = count(array_filter(RevenueSampling::samples($plan->sampling), fn ($x) => ! RevenueSampling::fromTrialBalance($x)));
         $allSamples = count(RevenueSampling::samples($plan->sampling));
         $totals = ['areas' => 0, 'procedures' => 0, 'done' => 0, 'exception' => 0, 'na' => 0, 'pending' => 0, 'prepared' => 0, 'reviewed' => 0, 'areas_na' => 0,
             'requirements' => 0, 'awaited' => 0];

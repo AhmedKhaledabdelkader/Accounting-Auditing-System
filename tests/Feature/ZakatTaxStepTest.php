@@ -15,6 +15,15 @@ class ZakatTaxStepTest extends TestCase
 
     private const URL = '/api/v1/financial-reports';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // A saved user: a share chosen by hand is logged with who chose it (FE-04).
+        $role = \App\Models\Role::create(['name_ar' => 'مدير', 'is_admin' => true]);
+        $this->actingAs(\App\Models\User::create(['name' => 'مدير الاختبار', 'username' => 'zakat.admin', 'password' => 'secret123', 'role_id' => $role->id,
+            'status' => \App\Models\User::ACTIVE]));
+    }
+
     /** Cash 1,150 = capital 100 + partners 400 + suppliers 50 + profit 600 (sales 1,000 − rent 400): a profit, no zakat charge. */
     private function report(array $extra = []): string
     {
@@ -28,8 +37,11 @@ class ZakatTaxStepTest extends TestCase
             ...$extra,
         ];
         $run = ClassificationRun::forceCreate(['id' => (string) Str::uuid(), 'status' => 'done', 'original_name' => 'tb.xlsx', 'result' => $this->runResult($rows, ['closing'])]);
+        // FE-04: the owners decide zakat or tax. A sole proprietorship (its share chosen by hand) unless a test gives another client.
+        $company = \App\Models\Company::forceCreate(['name_ar' => 'مؤسسة الاختبار', 'legal_form' => 'sole_proprietorship', 'profile' => ['legal_form_source' => 'user']]);
 
-        return $this->postJson(self::URL, ['classification_run_id' => $run->id, 'period_start' => '2025-01-01', 'period_end' => '2025-12-31'])->assertCreated()->json('id');
+        return $this->postJson(self::URL, ['classification_run_id' => $run->id, 'company_id' => $company->id, 'period_start' => '2025-01-01', 'period_end' => '2025-12-31'])
+            ->assertCreated()->json('id');
     }
 
     private function figure(array $state, string $statement, string $key): float
@@ -176,9 +188,39 @@ class ZakatTaxStepTest extends TestCase
         $partners = collect($this->getJson(self::URL."/{$id}/intake")->json('fields'))->firstWhere('key', 'partners');
         $this->assertSame(['أحمد السالم', 'جون سميث'], array_column($partners['default'], 'name'));
 
-        // The accountant's own answer wins.
-        $z = $this->putJson(self::URL."/{$id}/zakat-tax", ['inputs' => ['saudi_share' => 100]])->assertOk()->json('zakat_tax');
-        $this->assertEquals([100.0, 'user'], [$z['inputs']['saudi_share'], $z['saudi_share_from']]);
+        // FE-04: a company's share is its articles'; chosen by hand only for a sole proprietorship.
+        $this->putJson(self::URL."/{$id}/zakat-tax", ['inputs' => ['saudi_share' => 100]], ['Accept-Language' => 'ar'])->assertStatus(422)
+            ->assertJsonValidationErrors(['inputs.saudi_share' => __('report_messages.errors.zakat_share_from_articles', [], 'ar')]);
+    }
+
+    public function test_without_the_articles_nothing_is_charged_and_the_zakat_step_waits(): void
+    {
+        $id = $this->report();
+        $company = \App\Models\Company::forceCreate(['name_ar' => 'شركة بلا عقد', 'cr_number' => '1010999999', 'period_start' => '2025-01-01', 'period_end' => '2025-12-31']);
+        $this->patchJson(self::URL."/{$id}", ['company_id' => $company->id])->assertOk();
+
+        $z = $this->getJson(self::URL."/{$id}")->assertOk()->json('zakat_tax');
+        $this->assertTrue($z['articles_missing']);
+        $this->assertContains('articles_missing', $z['warnings']);
+        $this->assertSame(['zakat' => false, 'income_tax' => false], $z['can_apply']);
+        $state = $this->getJson(self::URL."/{$id}")->json();
+        $this->assertEquals(0.0, $this->figure($state, 'comprehensive_income', 'is.zakat'), 'not charged by itself');
+        $this->putJson(self::URL."/{$id}/zakat-tax", ['apply' => ['zakat' => true]])->assertStatus(422);
+
+        // The engagement: the zakat step names what is missing and links to the acceptance (the articles).
+        $blocker = collect($this->getJson("/api/v1/clients/{$company->id}/engagement?year=2025")->assertOk()->json('blockers'))->firstWhere('code', 'ZAKAT_ARTICLES_MISSING');
+        $this->assertSame('zakat', $blocker['step_key']);
+        $this->assertStringContainsString('acceptance', (string) $blocker['link']);
+    }
+
+    public function test_a_sole_proprietorships_share_by_hand_is_kept_with_who_and_when(): void
+    {
+        $id = $this->report();
+        $z = $this->putJson(self::URL."/{$id}/zakat-tax", ['inputs' => ['saudi_share' => 75]])->assertOk()->json('zakat_tax');
+        $this->assertEquals([75.0, 'user'], [$z['inputs']['saudi_share'], $z['saudi_share_from']]);
+        $this->assertSame('مدير الاختبار', $z['saudi_share_by']['name']);
+        $this->assertNotEmpty($z['saudi_share_by']['at']);
+        $this->assertSame(1, \App\Models\AuditLog::where('action', 'zakat_share')->count());
     }
 
     public function test_a_sole_proprietorship_is_a_saudis_zakat_on_all_of_it(): void

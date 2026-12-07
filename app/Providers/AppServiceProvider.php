@@ -52,8 +52,9 @@ class AppServiceProvider extends ServiceProvider
           $this->app->scoped(\App\Services\Statements\PriorPdf\Llm::class);
           // The only place that knows which AI provider runs (CLASSIFIER_PROVIDER): each driver gets its own config only.
           $this->app->bind(ClassifierDriver::class, function ($app) {
-              $provider = config('classification.provider');
-              $config   = config("classification.providers.{$provider}", []);
+              // Provider::name()/model(): the classifier's, or the PDF reading's own while it runs (Provider::during).
+              $provider = \App\Support\Llm\Provider::name();
+              $config   = array_filter(['model' => \App\Support\Llm\Provider::model()]) + config("classification.providers.{$provider}", []);
 
               // Metered: every call checked against the user's monthly limit and recorded (MeteredDriver, AiBudget).
               return new \App\Support\Llm\MeteredDriver(match ($provider) {

@@ -138,10 +138,12 @@ class MovementSchedulesTest extends TestCase
         $id    = $this->report($this->assetRows());
         $state = $this->overrides($id, [['row' => 3, 'category' => 'vehicles']])->assertOk()->json();
 
-        // Check 18: disposals and no proceeds; the intake asks for them.
+        // Check 18: the proceeds from the trial balance (the accountant's rule, 2026-12-06): net book value disposed 6 + the
+        // loss of 3 recorded = 3, proposed and not required; the cash flow takes them.
         $field = collect($this->getJson(self::URL."/{$id}/intake")->json('fields'))->firstWhere('key', 'ppe.disposal_proceeds');
-        $this->assertSame([true, 'disposal_without_proceeds'], [$field['required'], $field['check']]);
-        $this->assertSame([['error', 'ppe.disposal_proceeds']], array_map(fn ($c) => [$c['severity'], $c['input_key']], $this->checks($state, 'disposal_without_proceeds')));
+        $this->assertSame([false, 'disposal_without_proceeds', 3.0], [$field['required'], $field['check'], (float) $field['default']]);
+        $this->assertSame([], $this->checks($state, 'disposal_without_proceeds'));
+        $this->assertEquals(3, collect($state['statements']['cash_flows'])->firstWhere('key', 'cf.ppe_disposal_proceeds')['current']['amount']);
 
         // Proceeds 3 − net book value 6 = a loss of 3, as in the trial balance.
         $state = $this->patchJson(self::URL."/{$id}/inputs", ['inputs' => ['ppe.disposal_proceeds' => 3]])->assertOk()->json();

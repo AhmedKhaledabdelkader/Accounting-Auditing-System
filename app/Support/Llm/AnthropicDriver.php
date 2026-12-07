@@ -47,10 +47,35 @@ class AnthropicDriver implements ClassifierDriver
             'messages'    => [['role' => 'user', 'content' => $call->pdf === null ? $call->content : [
                 ($call->mime ?? 'application/pdf') === 'application/pdf'
                     ? ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($call->pdf)]]
-                    : ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $call->mime, 'data' => base64_encode($call->pdf)]],
+                    : ['type' => 'image', 'source' => ['type' => 'base64'] + self::image($call->pdf, (string) $call->mime)],
                 ['type' => 'text', 'text' => $call->content],
             ]]],
         ];
+    }
+
+    /** Claude refuses an image over 5 MB: a larger one (a phone's photo) is sent smaller, as a JPEG. */
+    public const IMAGE_MAX_BYTES = 3_700_000;   // 5 MB once in base64, with room
+
+    /** @return array{media_type: string, data: string} */
+    public static function image(string $bytes, string $mime): array
+    {
+        if (strlen($bytes) <= self::IMAGE_MAX_BYTES || ! function_exists('imagecreatefromstring') || ! ($img = @imagecreatefromstring($bytes))) {
+            return ['media_type' => $mime, 'data' => base64_encode($bytes)];
+        }
+        $out = $bytes;
+        for ($scale = 1.0, $quality = 85; $scale > 0.2; $scale *= 0.75) {
+            $w = max(1, (int) (imagesx($img) * $scale));
+            $h = max(1, (int) (imagesy($img) * $scale));
+            $small = imagescale($img, $w, $h);
+            ob_start();
+            imagejpeg($small, null, $quality);
+            $out = (string) ob_get_clean();
+            if (strlen($out) <= self::IMAGE_MAX_BYTES) {
+                break;
+            }
+        }
+
+        return ['media_type' => 'image/jpeg', 'data' => base64_encode($out)];
     }
 
     /** Strict tool use: every object closed (additionalProperties: false), numeric/length bounds dropped (unsupported). */

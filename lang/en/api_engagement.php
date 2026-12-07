@@ -3,6 +3,8 @@
 // The messages of the engagement file's API (app/Http/Controllers/Api): what was not found, and the refusals the pages show otherwise.
 return [
     'not_found' => [
+        'company' => 'No such company.',
+        'code_group' => 'No such code-group mark.',
         'risk' => 'No such risk for this client.',
         'sample' => 'No such sample for this year.',
         'area' => 'Unknown area of the audit program.',

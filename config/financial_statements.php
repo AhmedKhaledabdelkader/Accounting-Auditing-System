@@ -77,6 +77,21 @@ return [
         ],
         'other' => 5,
     ],
+    // What is usual for each kind of asset, [min, max] years (2026-12-08): a life outside is said to the auditor (check
+    // useful_life_unreasonable), with the life it would be had a depreciation rate been written as years.
+    'useful_life_bounds' => [
+        'categories' => ['buildings' => [10, 50], 'machinery' => [3, 25], 'furniture' => [3, 15], 'computers' => [2, 10], 'vehicles' => [3, 10]],
+        'words' => [
+            '/مبان|مباني|إنشاءات|انشاءات/u' => [10, 50],
+            '/حاسب|كمبيوتر|كومبيوتر|برامج|أجهزة\s*إلكترون|اجهزة\s*الكترون/u' => [2, 10],
+            '/سيار|مركب|نقل|شاحن/u' => [3, 10],
+            '/أثاث|اثاث|مفروشات|ديكور|تركيبات/u' => [3, 15],
+            '/مكيف|تكييف|كهربائ/u' => [3, 15],
+            '/آلات|الات|معدات|عدد|أدوات|ادوات/u' => [2, 25],
+            '/تحسين|تحسينات|مأجور/u' => [2, 30],
+        ],
+        'other' => [1, 50],
+    ],
     'opening_tolerance' => (float) env('FS_OPENING_TOLERANCE', 3),
     // The calculated zakat and income tax are charged into the statements by themselves (the zakat step can take one out). Tests of the
     // older flows switch it off (phpunit.xml); the auto-charge tests switch it on.
@@ -95,6 +110,11 @@ return [
         'max_pages' => (int) env('PRIOR_PDF_MAX_PAGES', 150),
         // The AI's answers, kept by the file's content (PriorPdf\Llm): reading the same file again pays only for what is new.
         'cache'     => env('PRIOR_PDF_CACHE', storage_path('app/private/prior-statements/cache')),
+        // The AI that reads the PDF, when not the classifier's (CLASSIFIER_PROVIDER and its model): a dense notes page (a
+        // wide PPE table) needs a strong model; a «lite» one drops rows. Empty = the classifier's. The provider's own key
+        // (classification.providers) is used. E.g. PRIOR_PDF_PROVIDER=anthropic, PRIOR_PDF_MODEL=claude-sonnet-5.
+        'provider'  => env('PRIOR_PDF_PROVIDER'),
+        'model'     => env('PRIOR_PDF_MODEL'),
     ],
 
     'templates' => [

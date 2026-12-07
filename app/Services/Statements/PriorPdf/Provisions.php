@@ -40,7 +40,7 @@ final class Provisions
             if (($cfg['kind'] ?? null) !== 'provision' || ! isset($cfg['line'])) {
                 continue;
             }
-            $section = PriorNoteItems::section($doc, $file, $fileRows, [$cfg['line']]);
+            $section = PriorNoteItems::section($doc, $file, $fileRows, [$cfg['line']]) ?? self::titled($doc, $file, $fileRows, $cfg['line']);
             if ($section === null) {
                 continue;
             }
@@ -56,6 +56,26 @@ final class Provisions
         }
 
         return $out;
+    }
+
+    /**
+     * The note of a line printed without its note's number (2026-12-06, مصنع الجزيرة: «مخصص الزكاة» with no number, its
+     * note 16 «مخصص الزكاة»): the one top note titled as the file's row placed on the line, else none.
+     */
+    private static function titled(array $doc, array $file, array $fileRows, string $line): ?int
+    {
+        $wordings = [];
+        foreach ($file['blocks'] ?? [] as $b => $block) {
+            foreach ($block['rows'] as $r) {
+                if (\App\Services\Statements\PriorYearResolver::rowLine(['rows' => $fileRows], $b, $r) === $line && trim((string) $r['label']) !== '') {
+                    $wordings[\App\Services\Statements\StatementSynonyms::wording((string) $r['label'])] = true;
+                }
+            }
+        }
+        $found = array_values(array_filter($doc['sections'] ?? [], fn ($s) => $s['parent'] === null && ! ($s['slip'] ?? false)
+            && isset($wordings[\App\Services\Statements\StatementSynonyms::wording((string) $s['title'])])));
+
+        return count($found) === 1 ? $found[0]['id'] : null;
     }
 
     /** A movement table's rows on the schedule's rows; null when it is no movement table (no opening and closing rows). */

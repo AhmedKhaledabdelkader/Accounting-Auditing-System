@@ -70,6 +70,48 @@ final class Engagement
         return config('engagement.enforce_locks') && ($this->step($company, $year, $key)['locked'] ?? false);
     }
 
+    /**
+     * What a locked step waits on, step by step (2026-12-07: «ليه مش عارف يكمل قائمة الإكمال»): each required step not done,
+     * its status, what it still needs — the preparer's signature only (its work done), the materiality approved, or its work
+     * (said per step, with the audit program's areas counted) — and its own blockers, each with its link.
+     *
+     * @return list<array{step_key: string, status: string, complete: bool, locked: bool, needs: string, message_ar: string, message_en: string, blockers: list<array>, link: string}>
+     */
+    public function waitingOn(Company $company, int $year, string $key): array
+    {
+        $s = $this->status($company, $year);
+        $steps = collect($s['steps'])->keyBy('step_key');
+        $out = [];
+        foreach ((array) (self::steps()[$key]['requires'] ?? []) as $dep) {
+            $d = $steps[$dep];
+            $done = $dep === 'materiality' ? $d['status'] === 'approved' : in_array($d['status'], ['ready_for_review', 'approved'], true);
+            if ($done) {
+                continue;
+            }
+            $signed = in_array($dep, (array) config('engagement.signed'), true);
+            $needs = match (true) {
+                $dep === 'materiality' => 'approve_materiality',
+                $d['complete'] && $signed => 'preparer_sign',
+                default => 'work',
+            };
+            $params = [];
+            if ($needs === 'work' && $dep === 'procedures') {
+                $areas = (array) (AuditPlan::of($company, $year)->procedures['areas'] ?? []);
+                $catalogue = array_keys(AuditProcedures::catalogue());
+                $params = ['done' => count(array_filter($catalogue, fn ($a) => ! empty($areas[$a]['na']) || ! empty($areas[$a]['prepared']))), 'total' => count($catalogue)];
+            }
+            $text = fn (string $lang) => $needs === 'work' && \Illuminate\Support\Facades\Lang::has("engagement.needs.{$dep}", $lang)
+                ? __("engagement.needs.{$dep}", $params, $lang) : __("engagement.needs.{$needs}", [], $lang);
+            $out[] = ['step_key' => $dep, 'status' => $d['status'], 'complete' => $d['complete'], 'locked' => $d['locked'], 'needs' => $needs,
+                'message_ar' => $text('ar'), 'message_en' => $text('en'),
+                'blockers' => array_values(array_map(fn ($b) => array_intersect_key($b, array_flip(['code', 'soft', 'message_ar', 'message_en', 'link'])),
+                    array_filter($s['blockers'], fn ($b) => $b['step_key'] === $dep && $b['code'] !== 'STEP_BEFORE_NOT_DONE'))),
+                'link' => $d['link']];
+        }
+
+        return $out;
+    }
+
     /** The blockers of one step (the hard ones first). */
     public function blockersOf(Company $company, int $year, string $key): array
     {
@@ -142,13 +184,22 @@ final class Engagement
         }
 
         // The step's own blockers.
-        foreach ($f['blockers'] as [$code, $step, $params, $soft]) {
-            $add($code, $step, $params, $soft);
+        foreach ($f['blockers'] as $b) {
+            $add($b[0], $b[1], $b[2], $b[3], $b[4] ?? null);   // a fifth: the step it links to (what to finish first)
         }
         // The release: nothing open anywhere, the misstatements within the materiality for an unmodified opinion.
         $allNotes = array_sum($notes);
         if ($allNotes > 0) {
             $add('NOTES_BLOCK_RELEASE', 'release', ['count' => $allNotes]);
+        }
+
+        // The release's gates (2026-12-08): the team's independence, the journal entries, the partner's review.
+        if (config('engagement.release_gates')) {
+            foreach ((array) config('engagement.gate_steps') as $g) {
+                if (! $done($g)) {
+                    $add('RELEASE_NEEDS_STEP', 'release', ['step' => $g], false, $g);
+                }
+            }
         }
 
         // The current phase: the first with a step not done; the next step: the first not done and not locked.
@@ -248,8 +299,12 @@ final class Engagement
             $blockers[] = ['ENTRIES_UNDECIDED', 'statements', ['count' => $undecided], true];
         }
 
-        // 11–12. Zakat and the statements.
+        // 11–12. Zakat and the statements. FE-04: the owners decide zakat or tax; a company without its articles can't finish it.
         $zakat = ! empty($report?->zakat_tax['applied']) || ! empty($report?->zakat_tax['inputs']);
+        $ownersUnknown = $report !== null && $company->ownersSource() === null && empty($report->zakat_tax['inputs']['saudi_share']);
+        if ($ownersUnknown) {
+            $blockers[] = ['ZAKAT_ARTICLES_MISSING', 'zakat', [], false, 'acceptance'];
+        }
         $stale = $report !== null && $run !== null && $report->run_result_hash !== null && $report->run_result_hash !== app(\App\Services\Statements\ReportSource::class)->hash($run);
         if ($stale) {
             $blockers[] = ['STATEMENTS_STALE', 'statements', [], false];
@@ -274,13 +329,57 @@ final class Engagement
             $blockers[] = ['NO_STATEMENTS', 'release', [], false];
         }
 
+        // 5a. The planning papers (2026-12-07): each complete as PlanningPapers says (what the data gives isn't counted until saved).
+        // Read from what was saved only (cheap: the status is built on every request, the home page for every file).
+        $understanding = PlanningPapers::understandingDone((array) ($plan->understanding ?? []));
+        $controls = PlanningPapers::controlsDone((array) ($plan->controls ?? []));
+        $memo = PlanningPapers::memoDone((array) ($plan->memo ?? []), $version !== null);
+        if ($understanding['unexplained'] > 0) {
+            $blockers[] = ['FLUCTUATIONS_UNEXPLAINED', 'understanding', ['count' => $understanding['unexplained']], true];
+        }
+        if (in_array('dates_order', $memo['missing'], true)) {
+            $blockers[] = ['MEMO_DATES_ORDER', 'planning_memo', [], false];
+        }
+
+        // 1a, 10a, 14a, 15 (2026-12-08): the acceptance and independence, the journal entries, the partner's review, the closure.
+        $members = app(\App\Services\Access\Team::class)->present($company);
+        $acc = AcceptanceReview::done((array) ($plan->acceptance_review ?? []), $members);
+        if ($acc['declined']) {
+            $blockers[] = ['ACCEPTANCE_DECLINED', 'independence', [], false];
+        }
+        if ($acc['not_independent'] !== []) {
+            $blockers[] = ['MEMBER_NOT_INDEPENDENT', 'independence', ['names' => implode('، ', $acc['not_independent'])], false];
+        }
+        $jr = JournalTesting::done((array) ($plan->journals ?? []));
+        if ($jr['untested'] > 0) {
+            $blockers[] = ['JOURNALS_UNTESTED', 'journals', ['count' => $jr['untested']], false];
+        }
+        if ($jr['started'] && ($plan->journals['completeness']['complete'] ?? null) === false) {
+            $blockers[] = ['JOURNAL_NOT_COMPLETE', 'journals', [], true];
+        }
+        $pr = PartnerReview::done((array) ($plan->partner_review ?? []), $acc['eqr_user']);
+        if ($pr['open_questions'] > 0) {
+            $blockers[] = ['PARTNER_QUESTIONS_OPEN', 'partner_review', ['count' => $pr['open_questions']], false];
+        }
+        if (in_array('eqr', $pr['missing'], true)) {
+            $blockers[] = ['EQR_NOT_CLEARED', 'partner_review', [], false];
+        }
+        $closed = ! empty($plan->closure['closed_at']);
+
         $work = [
             'acceptance' => $acceptance,
+            'independence' => [$acc['started'], $acc['complete'], false],
+            'journals' => [$jr['started'], $jr['complete'], false],
+            'partner_review' => [$pr['started'], $pr['complete'], false],
+            'archive' => [$closed, $closed, false],
             'trial_balance' => [$run !== null, $run !== null, false],
             'prior' => $prior,
             'classification' => [$run !== null, $run !== null && $unclassified === 0, false],
+            'understanding' => [$understanding['started'], $understanding['complete'], false],
+            'controls' => [$controls['started'], $controls['complete'], false],
             'risks' => [$risks->isNotEmpty(), $risks->isNotEmpty() && $suggested === 0, false],
             'materiality' => [! empty($plan->materiality), $version !== null, false],
+            'planning_memo' => [$memo['started'], $memo['complete'], false],
             'procedures' => $procedures,
             'requirements' => [$requests->isNotEmpty(), $requests->isNotEmpty() && $closed === $requests->count(), $awaited > 0],
             'papers' => [$papers->isNotEmpty(), $papers->isNotEmpty(), false],
@@ -288,7 +387,7 @@ final class Engagement
             'sampling' => [$samples !== [], $samples !== [] && $untested === 0 && $reassess === 0, false],
             'findings' => [$findings->isNotEmpty(), $findings->isNotEmpty() && $openFindings === 0, false],
             'adjustments' => [$entries->isNotEmpty() || $summary['count'] > 0, $undecided === 0, false],
-            'zakat' => [$zakat, $zakat && $undecided === 0, false],
+            'zakat' => [$zakat, $zakat && $undecided === 0 && ! $ownersUnknown, false],
             'statements' => [$report !== null, $report !== null && ! $stale, false],
             'completion' => [$completion !== [], $answered === 3, false],
             // The release's work: the opinion chosen (the preparer signs it, the partner approves it, then it is issued).
@@ -297,9 +396,16 @@ final class Engagement
         $j = fn ($v) => sha1(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
         $hash = [
             'acceptance' => $j([$company->name_ar, $company->name_en, $company->client_name, $company->period_start, $company->period_end, $company->profile['registration'] ?? null, $company->profile['articles'] ?? null]),
+            'independence' => $j($plan->acceptance_review),
+            'journals' => $j(array_diff_key((array) ($plan->journals ?? []), array_flip(['read_at', 'read_by']))),
+            'partner_review' => $j($plan->partner_review),
+            'archive' => $j($plan->closure),
             'trial_balance' => $j($run?->id),
             'prior' => $j([$report?->id, $report?->prior_figures]),
             'classification' => $j([$run?->id, $run?->updated_at?->toIso8601String()]),
+            'understanding' => $j($plan->understanding),
+            'controls' => $j($plan->controls),
+            'planning_memo' => $j([$plan->memo, $version?->id]),
             'risks' => $j($risks->map(fn ($r) => [$r->id, $r->status, $r->updated_at?->toIso8601String()])->values()),
             'materiality' => $j([$version?->id, $plan->materiality]),
             'procedures' => $j([$plan->procedures, $accepted->map(fn ($r) => [$r->id, $r->procedures])->values()]),
@@ -317,16 +423,47 @@ final class Engagement
 
         return ['work' => $work, 'hash' => $hash, 'blockers' => $blockers, 'version' => $version,
             'summary' => ['report_id' => $report?->id, 'run_id' => $run?->id, 'materiality_version' => $version?->version, 'overall' => $version?->overall,
-                'performance' => $version?->performance, 'trivial' => $version?->trivial, 'misstatements' => $summary,
+                'performance' => $version?->performance, 'misstatements' => $summary,
                 'risks' => ['total' => $risks->count(), 'suggested' => $suggested, 'significant' => $accepted->where('is_significant', true)->count()],
                 'entries' => ['total' => $entries->count(), 'undecided' => $undecided], 'requests_awaited' => $awaited, 'unclassified' => $unclassified]];
     }
 
+    /** Each step's tab in the front end's audit file (/files/{id}?phase=…&tab=…), as its features/files/phases.ts has them. */
+    public const APP_TABS = [
+        'acceptance' => ['acceptance', 'client'], 'trial_balance' => ['data_intake', 'trial_balance'], 'prior' => ['data_intake', 'prior'],
+        'classification' => ['data_intake', 'classification'], 'materiality' => ['planning', 'materiality'], 'risks' => ['planning', 'risks'],
+        'procedures' => ['planning', 'program'], 'sampling' => ['planning', 'sampling'],
+        'understanding' => ['planning', 'understanding'], 'controls' => ['planning', 'controls'], 'planning_memo' => ['planning', 'memo'], 'requirements' => ['fieldwork', 'requests'],
+        'papers' => ['fieldwork', 'papers'], 'recalc' => ['fieldwork', 'papers'], 'findings' => ['fieldwork', 'findings'],
+        'adjustments' => ['completion', 'misstatements'], 'zakat' => ['completion', 'zakat'], 'statements' => ['completion', 'statements'],
+        'completion' => ['completion', 'checklist'], 'release' => ['reporting', 'opinion'],
+        'independence' => ['acceptance', 'acceptance'], 'journals' => ['fieldwork', 'journals'], 'partner_review' => ['reporting', 'partner'],
+        'archive' => ['reporting', 'archive'],
+    ];
+
+    /**
+     * A step's page: over the API the front end's tab (B6: the pages' links sent it to its home page), else the Blade page.
+     * (The status is kept per request, so an API request and a page never share one.)
+     */
     private function link(Company $company, int $year, string $key): string
     {
+        if (request()->is('api/*')) {
+            return self::appLink($company->id, $year, $key);
+        }
         $route = self::steps()[$key]['route'];
 
         return route($route, ['company' => $company, 'year' => $year]);
+    }
+
+    /** The front end's audit file at a step: {FRONTEND_URL}/files/{id}?year=…&phase=…&tab=… */
+    public static function appLink(string $companyId, int $year, ?string $key = null): string
+    {
+        $q = ['year' => $year];
+        if ($key !== null && isset(self::APP_TABS[$key])) {
+            [$q['phase'], $q['tab']] = self::APP_TABS[$key];
+        }
+
+        return rtrim((string) config('app.frontend_url'), '/').'/files/'.$companyId.'?'.http_build_query($q);
     }
 
     /**
@@ -424,6 +561,10 @@ final class Engagement
         if (! in_array($role, EngagementSignoff::ROLES, true)) {
             return 'unknown_role';
         }
+        // B3: the user's role caps the sign-off; a file with a team is signed by its members, each up to their team role.
+        if (($refused = app(\App\Services\Access\Team::class)->refusal($company, $role, $user)) !== null) {
+            return $refused;
+        }
         if ($s['locked'] && config('engagement.enforce_locks')) {
             return 'locked';
         }
@@ -475,6 +616,11 @@ final class Engagement
         EngagementSignoff::withoutGlobalScopes()->updateOrCreate(['company_id' => $company->id, 'year' => $year, 'step_key' => $key, 'role' => $role],
             ['office_id' => $company->office_id, 'user_id' => $user->id, 'user_name' => $user->name, 'content_hash' => $s['hash'], 'signed_at' => now()]);
         \App\Models\AuditLog::record($company, $year, 'sign', 'step', $key, null, ['role' => $role, 'hash' => $s['hash']] + ($samePerson ? ['same_person' => true] : []));
+        // The preparer signing the classification approves it for the memory too (B4): its AI answers are remembered.
+        if ($key === 'classification' && $role === 'prepared' && ($runId = $this->status($company, $year)['facts']['run_id'] ?? null)
+            && ($run = \App\Models\ClassificationRun::find($runId)) && $run->memory_candidates) {
+            app(\App\Services\ClassificationCache::class)->approveRun($run);
+        }
         $this->forget($company, $year);
 
         return null;

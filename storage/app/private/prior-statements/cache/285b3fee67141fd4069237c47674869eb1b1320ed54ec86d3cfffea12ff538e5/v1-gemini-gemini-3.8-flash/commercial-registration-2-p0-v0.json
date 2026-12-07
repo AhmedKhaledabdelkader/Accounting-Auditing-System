@@ -1,0 +1,22 @@
+{
+    "input": {
+        "legal_form": "ذات مسئولية محدودة",
+        "registration_number": "٥٨٥٠١٢٣٦٣٧",
+        "expiry_date": null,
+        "company_name": "شركة تأهيل المسكن للأجهزة الالكترونية",
+        "owner_name": null,
+        "readable": true,
+        "unified_number": "٧٠٠٨٧٥١٢٩٤",
+        "activity": "للاطلاع على بيانات الأنشطة الرجاء مسح الرمز التجاري",
+        "issue_date_hijri": "١٤٤٠\/٠٨\/١١ هـ",
+        "issue_date": null,
+        "city": "ابها",
+        "is_commercial_registration": true
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1613
+    }
+}

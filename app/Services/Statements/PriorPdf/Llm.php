@@ -37,19 +37,25 @@ class Llm
     }
 
     /** One call, from the cache when it was asked before. */
-    public function ask(string $path, string $kind, int $page, int $variant, callable $call): ToolAnswer
+    public function ask(string $path, string $kind, int $page, int $variant, callable $call, ?array $use = null): ToolAnswer
     {
-        return $this->askMany($path, [[$kind, $page, $variant, $call]])[0];
+        return $this->askMany($path, [[$kind, $page, $variant, $call]], $use)[0];
     }
 
     /**
      * Several calls at once (sent together); each from the cache when it was asked before.
      *
      * @param list<array{0: string, 1: int, 2: int, 3: callable(): ToolCall}> $calls [kind, page, variant (rotation and attempt), the call]
+     * @param ?array{0: string, 1: ?string} $use the provider and model to ask, when not the classifier's
      * @return list<ToolAnswer> in the same order
      */
-    public function askMany(string $path, array $calls): array
+    public function askMany(string $path, array $calls, ?array $use = null): array
     {
+        // Another provider or model than the classifier's (last year's statements: Provider::statementsPdf()): its driver,
+        // its cache folder, its budget record and cost.
+        if ($use !== null && $use !== [Provider::name(), Provider::model()]) {
+            return Provider::during($use, fn () => (new self(app(ClassifierDriver::class)))->cacheIn($this->dir)->askMany($path, $calls));
+        }
         $hash = hash_file('sha256', $path);
         $out = [];
         $pending = [];

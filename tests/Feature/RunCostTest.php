@@ -33,6 +33,8 @@ class RunCostTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // What is remembered and reused, as before B4 (answers kept at once): the approval is ClassificationMemoryApprovalTest's.
+        config(['classification.cache.require_approval' => false]);
         Http::preventStrayRequests();
         Storage::fake('local');
         $this->useProvider('anthropic');

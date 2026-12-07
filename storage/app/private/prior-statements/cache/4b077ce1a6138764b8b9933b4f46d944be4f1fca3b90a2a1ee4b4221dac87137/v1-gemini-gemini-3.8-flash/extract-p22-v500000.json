@@ -1,0 +1,263 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "number": null,
+                "columns": [],
+                "type": "heading",
+                "rows": [],
+                "text": "شركة إعادة الشباب الطبية"
+            },
+            {
+                "text": "(شركة شخص واحد ذات مسؤولية محدودة)",
+                "number": null,
+                "rows": [],
+                "type": "heading",
+                "columns": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "rows": [],
+                "columns": [],
+                "text": "إيضاحات حول القوائم المالية (تتمة)"
+            },
+            {
+                "rows": [],
+                "text": "للسنة المنتهية في ٣١ ديسمبر ٢٠٢٤م",
+                "type": "heading",
+                "columns": [],
+                "number": null
+            },
+            {
+                "columns": [],
+                "type": "heading",
+                "text": "(جميع المبالغ بالريال السعودي مالم يذكر خلاف ذلك)",
+                "number": null,
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "columns": [],
+                "rows": [],
+                "number": "۱۳",
+                "text": "معاملات وارصدة مع أطراف ذات علاقة"
+            },
+            {
+                "number": "۱-۱۳",
+                "columns": [],
+                "rows": [],
+                "text": "مستحق إلى أطراف ذات علاقة",
+                "type": "heading"
+            },
+            {
+                "rows": [
+                    {
+                        "cells": [
+                            "٣٣,٩٢٢,٤٦٧",
+                            "٣٥,٧٩٠,٣٢٨"
+                        ],
+                        "label": "لؤي عبدالله احمد السالمي",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "٣٣,٩٢٢,٤٦٧",
+                            "٣٥,٧٩٠,٣٢٨"
+                        ],
+                        "note": null,
+                        "label": "الإجمالي"
+                    }
+                ],
+                "number": null,
+                "text": null,
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٤م"
+                    },
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٣م"
+                    }
+                ],
+                "type": "table"
+            },
+            {
+                "type": "heading",
+                "rows": [],
+                "text": "مخصص مكافأة نهاية الخدمة",
+                "columns": [],
+                "number": "١٤"
+            },
+            {
+                "number": null,
+                "text": "إن حركة مخصص مكافأة نهاية الخدمة خلال العام هي كما يلي:",
+                "rows": [],
+                "columns": [],
+                "type": "paragraph"
+            },
+            {
+                "rows": [
+                    {
+                        "cells": [
+                            "٣١,٦٨٥",
+                            "-"
+                        ],
+                        "note": null,
+                        "label": "الرصيد بداية السنة"
+                    },
+                    {
+                        "cells": [
+                            "٥٣,٣٥٨",
+                            "٣١,٦٨٥"
+                        ],
+                        "note": null,
+                        "label": "المكون خلال السنة"
+                    },
+                    {
+                        "note": null,
+                        "label": "المسدد خلال السنة",
+                        "cells": [
+                            "(٢٥,٤٩٠)",
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "الرصيد نهاية السنة",
+                        "note": null,
+                        "cells": [
+                            "٥٩,٥٥٣",
+                            "٣١,٦٨٥"
+                        ]
+                    }
+                ],
+                "text": null,
+                "type": "table",
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٤م"
+                    },
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٣م"
+                    }
+                ]
+            },
+            {
+                "type": "heading",
+                "number": "١٥",
+                "rows": [],
+                "text": "رأس المال",
+                "columns": []
+            },
+            {
+                "columns": [],
+                "rows": [],
+                "text": "حُدد رأس مال الشركة بمبلغ (٢٥,٠٠٠) ريال سعودي مقسم إلى (٢٥) حصة، قيمة كل حصة (١,٠٠٠) ريال سعودي تم توزيعها على النحو التالي:",
+                "type": "paragraph",
+                "number": null
+            },
+            {
+                "columns": [
+                    {
+                        "header": "عدد الحصص"
+                    },
+                    {
+                        "header": "قيمة الحصة"
+                    },
+                    {
+                        "header": "الإجمالي"
+                    },
+                    {
+                        "header": "النسبة"
+                    }
+                ],
+                "type": "table",
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "لؤي عبدالله احمد السالمي",
+                        "cells": [
+                            "٢٥",
+                            "١,٠٠٠",
+                            "٢٥,٠٠٠",
+                            "%١٠٠"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "٢٥",
+                            "-",
+                            "٢٥,٠٠٠",
+                            "%١٠٠"
+                        ],
+                        "label": "الإجمالي",
+                        "note": null
+                    }
+                ],
+                "number": null,
+                "text": null
+            },
+            {
+                "columns": [],
+                "type": "paragraph",
+                "text": "وبتاريخ ۲۹ مايو ۲۰۲۳م الموافق ۰۹ ذو القعدة ١٤٤٤هـ تم تعديل رأس مال الشركة ليصبح (۱۰۰,۰۰۰) ريال سعودي مقسم إلى (۱۰۰) حصة، قيمة كل حصة (۱,۰۰۰) ريال سعودي تم توزيعها على النحو التالي:",
+                "rows": [],
+                "number": null
+            },
+            {
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "لؤي عبدالله احمد السالمي",
+                        "cells": [
+                            "۱۰۰",
+                            "۱,۰۰۰",
+                            "۱۰۰,۰۰۰",
+                            "%١٠٠"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "۱۰۰",
+                            "-",
+                            "۱۰۰,۰۰۰",
+                            "%١٠٠"
+                        ],
+                        "label": "الإجمالي",
+                        "note": null
+                    }
+                ],
+                "text": null,
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "عدد الحصص"
+                    },
+                    {
+                        "header": "قيمة الحصة"
+                    },
+                    {
+                        "header": "الإجمالي"
+                    },
+                    {
+                        "header": "النسبة"
+                    }
+                ],
+                "number": null
+            },
+            {
+                "number": null,
+                "columns": [],
+                "type": "paragraph",
+                "text": "۲۰",
+                "rows": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 14150,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 3248
+    }
+}

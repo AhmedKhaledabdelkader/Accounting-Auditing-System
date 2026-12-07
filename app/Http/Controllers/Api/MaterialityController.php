@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * 6. The materiality of a client's year over the API (ISA 320): the working paper (the measures, each basis's percentage and
- * materiality, the choice, the performance and trivial levels, the significant lines), the accountant's choice saved, and
+ * materiality, the choice, the performance level, the significant lines), the accountant's choice saved, and
  * its approval as a new version — never changed after, a change is the next version with its reason.
  */
 class MaterialityController extends Controller
@@ -79,8 +79,8 @@ class MaterialityController extends Controller
     public static function version(MaterialityVersion $v): array
     {
         return ['id' => $v->id, 'version' => $v->version, 'stage' => $v->stage, 'status' => $v->status, 'benchmark' => $v->benchmark, 'benchmark_amount' => $v->benchmark_amount,
-            'pct' => $v->pct, 'overall' => $v->overall, 'performance_pct' => $v->performance_pct, 'performance' => $v->performance, 'trivial_pct' => $v->trivial_pct,
-            'trivial' => $v->trivial, 'rationale' => $v->rationale, 'change_reason' => $v->change_reason, 'specific' => array_values((array) ($v->specific ?? [])),
+            'pct' => $v->pct, 'overall' => $v->overall, 'performance_pct' => $v->performance_pct, 'performance' => $v->performance,
+            'rationale' => $v->rationale, 'change_reason' => $v->change_reason, 'specific' => array_values((array) ($v->specific ?? [])),
             'choice' => $v->choice, 'approved_name' => $v->approved_name, 'approved_at' => $v->approved_at?->toIso8601String()];
     }
 }

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "unified_number": "7010990617",
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "issue_date": "2010-06-14",
+        "issue_date_hijri": null,
+        "is_commercial_registration": true,
+        "activity": null,
+        "company_name": "شركة افايو الشرق الأوسط المحدودة",
+        "readable": true,
+        "owner_name": null,
+        "expiry_date": null,
+        "registration_number": null,
+        "city": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 407
+    }
+}

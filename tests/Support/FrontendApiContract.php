@@ -13,6 +13,52 @@ use Illuminate\Support\Str;
  */
 trait FrontendApiContract
 {
+    /** B3: the office's users, the invite, the permission table, the log and a file's team. */
+    public function test_users_roles_teams_and_the_access_log(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved office: kernel only.');
+        }
+        [$user, $company] = $this->officeClient();
+        $none = (string) Str::uuid();
+        $auditor = \App\Models\Role::where('sign_level', 'prepared')->sole();
+        $new = \App\Models\User::create(['office_id' => $user->office_id, 'name' => 'علي', 'username' => 'ali', 'password' => 'secret123',
+            'requested_role_id' => $auditor->id, 'status' => \App\Models\User::PENDING]);
+
+        $op = 'GET /api/v1/office/users';
+        $this->assertSame(1, $this->expect($op, 200, 'GET', '/api/v1/office/users')['counts']['pending']);
+        $this->expect($op, 422, 'GET', '/api/v1/office/users?status=gone');
+        $op = 'PATCH /api/v1/office/users/{id}';
+        $this->expect($op, 422, 'PATCH', "/api/v1/office/users/{$new->id}", ['status' => 'active']);
+        $this->expect($op, 404, 'PATCH', '/api/v1/office/users/999999', ['status' => 'active']);
+        $this->expect($op, 200, 'PATCH', "/api/v1/office/users/{$new->id}", ['status' => 'active', 'role_id' => $auditor->id]);
+        $this->expect('GET /api/v1/office/invite', 200, 'GET', '/api/v1/office/invite');
+        $roles = $this->expect('GET /api/v1/office/roles', 200, 'GET', '/api/v1/office/roles');
+        $this->assertFalse($roles['can_edit']);
+
+        $op = 'PUT /api/v1/office/roles/{id}';
+        \App\Models\Office::whereKey($user->office_id)->update(['is_platform' => true]);
+        $user->unsetRelation('office');
+        $this->expect($op, 404, 'PUT', '/api/v1/office/roles/999999', ['permissions' => []]);
+        $this->expect($op, 422, 'PUT', "/api/v1/office/roles/{$auditor->id}", ['permissions' => ['no.such']]);
+        $this->expect($op, 200, 'PUT', "/api/v1/office/roles/{$auditor->id}", ['permissions' => ['reports.view'], 'sign_level' => 'prepared']);
+
+        $op = 'GET /api/v1/clients/{id}/team';
+        $this->assertFalse($this->expect($op, 200, 'GET', "/api/v1/clients/{$company->id}/team")['enforced']);
+        $this->expect($op, 404, 'GET', "/api/v1/clients/{$none}/team");
+        $op = 'PUT /api/v1/clients/{id}/team';
+        $this->expect($op, 422, 'PUT', "/api/v1/clients/{$company->id}/team", ['members' => [['user_id' => $new->id, 'team_role' => 'partner']]]);
+        $this->expect($op, 404, 'PUT', "/api/v1/clients/{$none}/team", ['members' => []]);
+        $team = $this->expect($op, 200, 'PUT', "/api/v1/clients/{$company->id}/team", ['members' => [['user_id' => $new->id, 'team_role' => 'preparer'],
+            ['user_id' => $user->id, 'team_role' => 'partner']]]);
+        $this->assertTrue($team['enforced']);
+
+        $op = 'GET /api/v1/office/access-log';
+        $this->assertSame(['team_changed', 'role_changed', 'user_changed'], array_column($this->expect($op, 200, 'GET', '/api/v1/office/access-log')['data'], 'action'));
+        $this->expect($op, 422, 'GET', '/api/v1/office/access-log?subject=other');
+        $this->expect('GET /api/v1/clients', 200, 'GET', '/api/v1/clients?mine=1');
+    }
+
     public function test_me_and_a_clients_requests(): void
     {
         if ($this->live) {

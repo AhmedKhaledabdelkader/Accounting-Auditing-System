@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "city": null,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "readable": true,
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "activity": null,
+        "issue_date": "2024-12-17",
+        "registration_number": null,
+        "company_name": "مصنع سنا المشرق الحديثة",
+        "unified_number": "7043007371",
+        "owner_name": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 648
+    }
+}

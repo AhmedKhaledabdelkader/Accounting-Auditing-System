@@ -143,6 +143,15 @@ final class Checks
      */
     public static function cashEnd(array $rows): ?int
     {
+        // The row naming the cash at the year's end («النقدية وما في حكمها نهاية السنة») is the end, whether it rolls or not:
+        // a misread amount then fails the cash roll. Without it, a subtotal equal to the two rows above it (the operating
+        // cash after the end of service benefits paid) would pass for the end, and the rest of the statement go unchecked.
+        for ($i = count($rows) - 1; $i >= 2; $i--) {
+            $label = (string) ($rows[$i]['label'] ?? '');
+            if (preg_match('/نقد|cash/iu', $label) && preg_match('/نهاية|آخر|اخر|ختام|end\s+of/iu', $label)) {
+                return $i;
+            }
+        }
         for ($i = count($rows) - 1; $i >= 2; $i--) {
             $ok = false;
             foreach ($rows[$i]['cells'] as $c => $cell) {

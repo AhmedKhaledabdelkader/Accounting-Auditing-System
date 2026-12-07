@@ -23,7 +23,7 @@ trait EngagementApiContract
     /** The operations of this part: checked through the kernel only. */
     private static function engagementKernelOnly(string $operation): bool
     {
-        return (bool) preg_match('#/clients/\{id\}/(risks|materiality|procedures|program|files|sampling|adjustments|misstatements|completion|release|review-notes|letters|requests|engagement/steps)|/office/|/api/v1/me$|/financial-reports/\{id\}/(status|trial-balance)|/classify/jobs/\{id\}/status#', $operation);
+        return (bool) preg_match('#/clients/\{id\}/(risks|materiality|procedures|program|files|sampling|adjustments|misstatements|completion|release|review-notes|letters|requests|engagement/steps|understanding|controls|planning-memo|acceptance-review|journals|partner-review|closure|audit-trail)|/office/|/api/v1/dashboard/|/api/v1/me$|/financial-reports/\{id\}/(status|trial-balance)|/classify/jobs/\{id\}/status#', $operation);
     }
 
     /** A client of the office with its 2025 trial balance, statements and a materiality saved (revenue 1,000,000 × 1%; performance 5,000). */
@@ -183,6 +183,13 @@ trait EngagementApiContract
         $this->assertSame('s1', $sample['id']);
         $this->expect('POST /api/v1/clients/{id}/sampling/samples', 404, 'POST', "{$unknown}/sampling/samples", $draw);
         $this->expect('POST /api/v1/clients/{id}/sampling/samples', 422, 'POST', "{$base}/sampling/samples", ['method' => 'guess'] + $draw);
+        // Targeted testing, the rest left untested: refused without a justification, kept with it.
+        $targeted = ['year' => 2025, 'account' => $state['accounts'][0]['key'], 'method' => 'targeted', 'assurance' => 'moderate',
+            'threshold_type' => 'amount', 'threshold_value' => 1500, 'remainder' => 'none'];
+        $this->expect('POST /api/v1/clients/{id}/sampling/samples', 422, 'POST', "{$base}/sampling/samples", $targeted);
+        $t = $this->expect('POST /api/v1/clients/{id}/sampling/samples', 201, 'POST', "{$base}/sampling/samples", $targeted + ['remainder_justification' => 'الباقي بنود صغيرة متجانسة ومخاطرها منخفضة']);
+        $this->assertSame(['none', 'الباقي بنود صغيرة متجانسة ومخاطرها منخفضة'], [$t['targeted']['remainder'], $t['targeted']['justification']]);
+        $this->deleteJson("{$base}/sampling/samples/{$t['id']}?year=2025")->assertNoContent();
         $index = (string) $sample['selected'][0]['index'];
         $done = $this->expect('PUT /api/v1/clients/{id}/sampling/samples/{sample}/results', 200, 'PUT', "{$base}/sampling/samples/s1/results", ['year' => 2025, 'audited' => [$index => 0], 'note' => [$index => 'لا فاتورة']]);
         $this->assertArrayHasKey($index, $done['results']);
@@ -242,6 +249,166 @@ trait EngagementApiContract
             $this->assertSame($status, $r['status']);
             $this->assertSame([], OpenApiContract::get()->problems('DELETE /api/v1/clients/{id}/misstatements/{misstatement}', $status, $r['type'], $r['body']));
         }
+    }
+
+    /** 2026-12-07: the planning papers and the manager's and partner's home. */
+    public function test_planning_papers_and_dashboards(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved office: kernel only.');
+        }
+        [, $company] = $this->engagementClient();
+        config(['engagement.enforce_locks' => true]);
+        $base = "/api/v1/clients/{$company->id}";
+        $unknown = '/api/v1/clients/'.Str::uuid();
+
+        $u = $this->expect('GET /api/v1/clients/{id}/understanding', 200, 'GET', "{$base}/understanding?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/understanding', 404, 'GET', "{$unknown}/understanding");
+        $this->expect('GET /api/v1/clients/{id}/understanding', 422, 'GET', "{$base}/understanding?year=1");
+        $body = ['year' => 2025, 'nature' => $u['fields']['nature']['value'], 'policies_assessment' => 'appropriate'];
+        $this->assertTrue($this->expect('PUT /api/v1/clients/{id}/understanding', 200, 'PUT', "{$base}/understanding", $body)['fields']['nature']['saved']);
+        $this->expect('PUT /api/v1/clients/{id}/understanding', 404, 'PUT', "{$unknown}/understanding", $body);
+        $this->expect('PUT /api/v1/clients/{id}/understanding', 422, 'PUT', "{$base}/understanding", ['policies_assessment' => 'maybe'] + $body);
+
+        $c = $this->expect('GET /api/v1/clients/{id}/controls', 200, 'GET', "{$base}/controls?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/controls', 404, 'GET', "{$unknown}/controls");
+        $this->expect('GET /api/v1/clients/{id}/controls', 422, 'GET', "{$base}/controls?year=1");
+        $controls = ['year' => 2025, 'answers' => ['E1' => ['answer' => 'no', 'how' => 'استفسار']], 'approach' => 'substantive',
+            'weaknesses' => [['source' => 'E1', 'component' => 'environment', 'text' => $c['components'][0]['questions'][0]['weakness'], 'severity' => 'other', 'in_letter' => true]]];
+        $this->assertSame('w1', $this->expect('PUT /api/v1/clients/{id}/controls', 200, 'PUT', "{$base}/controls", $controls)['weaknesses'][0]['id']);
+        $this->expect('PUT /api/v1/clients/{id}/controls', 404, 'PUT', "{$unknown}/controls", $controls);
+        $this->expect('PUT /api/v1/clients/{id}/controls', 422, 'PUT', "{$base}/controls", ['approach' => 'trust'] + $controls);
+        $this->expect('GET /api/v1/clients/{id}/controls/letter', 200, 'GET', "{$base}/controls/letter?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/controls/letter', 404, 'GET', "{$unknown}/controls/letter");
+
+        // The memo waits for the materiality approved.
+        $memo = ['year' => 2025, 'strategy' => 'منهج أساسي.', 'dates' => ['fieldwork_start' => '2026-02-01', 'fieldwork_end' => '2026-03-15', 'report_deadline' => '2026-04-30']];
+        $this->expect('GET /api/v1/clients/{id}/planning-memo', 423, 'GET', "{$base}/planning-memo?year=2025");
+        $this->expect('PUT /api/v1/clients/{id}/planning-memo', 423, 'PUT', "{$base}/planning-memo", $memo);
+        $this->expect('GET /api/v1/clients/{id}/planning-memo/export', 423, 'GET', "{$base}/planning-memo/export?year=2025");
+        $this->expect('PUT /api/v1/clients/{id}/materiality', 200, 'PUT', "{$base}/materiality", $this->materialityChoice());
+        $this->expect('POST /api/v1/clients/{id}/materiality/approve', 201, 'POST', "{$base}/materiality/approve", ['year' => 2025, 'rationale' => 'الإيرادات']);
+        $this->assertEquals(10000, $this->expect('GET /api/v1/clients/{id}/planning-memo', 200, 'GET', "{$base}/planning-memo?year=2025")['materiality']['overall']);
+        $this->expect('GET /api/v1/clients/{id}/planning-memo', 404, 'GET', "{$unknown}/planning-memo");
+        $this->expect('GET /api/v1/clients/{id}/planning-memo', 422, 'GET', "{$base}/planning-memo?year=1");
+        $this->assertTrue($this->expect('PUT /api/v1/clients/{id}/planning-memo', 200, 'PUT', "{$base}/planning-memo", $memo)['complete']);
+        $this->expect('PUT /api/v1/clients/{id}/planning-memo', 404, 'PUT', "{$unknown}/planning-memo", $memo);
+        $this->expect('PUT /api/v1/clients/{id}/planning-memo', 422, 'PUT', "{$base}/planning-memo", ['dates' => ['fieldwork_start' => '1 Feb']] + $memo);
+        $this->expect('GET /api/v1/clients/{id}/planning-memo/export', 200, 'GET', "{$base}/planning-memo/export?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/planning-memo/export', 404, 'GET', "{$unknown}/planning-memo/export");
+
+        $this->expect('POST /api/v1/clients/{id}/engagement/steps/{step}/sign', 200, 'POST', "{$base}/engagement/steps/planning_memo/sign", ['year' => 2025, 'role' => 'prepared']);
+        $this->assertSame('planning_memo', $this->expect('GET /api/v1/dashboard/{view}', 200, 'GET', '/api/v1/dashboard/manager')['to_review'][0]['steps'][0]['step_key']);
+        $this->assertSame(1, array_sum(array_column($this->expect('GET /api/v1/dashboard/{view}', 200, 'GET', '/api/v1/dashboard/partner?mine=0')['by_phase'], 'files')));
+        $this->expect('GET /api/v1/dashboard/{view}', 404, 'GET', '/api/v1/dashboard/boss');
+    }
+
+    /** 2026-12-08: the acceptance and independence, the journal entries, the partner's review, the closure and the audit trail. */
+    public function test_closing_papers(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved office: kernel only.');
+        }
+        [$user, $company] = $this->engagementClient();
+        config(['engagement.enforce_locks' => true]);
+        $base = "/api/v1/clients/{$company->id}";
+        $unknown = '/api/v1/clients/'.Str::uuid();
+        $level = fn (string $l) => tap(\App\Models\Role::where('sign_level', $l)->sole(), fn ($r) => $r->syncPermissions(\App\Models\Role::catalogue()));
+        $auditor = \App\Models\User::create(['office_id' => $company->office_id, 'name' => 'علي', 'username' => 'ali', 'password' => 'secret123',
+            'role_id' => $level('prepared')->id, 'status' => \App\Models\User::ACTIVE]);
+
+        // The acceptance: the declaration is the team's (none yet), then the signed-in user's own.
+        $this->expect('GET /api/v1/clients/{id}/acceptance-review', 200, 'GET', "{$base}/acceptance-review?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/acceptance-review', 404, 'GET', "{$unknown}/acceptance-review");
+        $this->expect('GET /api/v1/clients/{id}/acceptance-review', 422, 'GET', "{$base}/acceptance-review?year=1");
+        $acc = ['year' => 2025, 'answers' => ['Q1' => ['answer' => 'no']], 'decision' => 'accept', 'eqr' => ['required' => false]];
+        $this->assertSame('low', $this->expect('PUT /api/v1/clients/{id}/acceptance-review', 200, 'PUT', "{$base}/acceptance-review", $acc)['risk']);
+        $this->expect('PUT /api/v1/clients/{id}/acceptance-review', 404, 'PUT', "{$unknown}/acceptance-review", $acc);
+        $this->expect('PUT /api/v1/clients/{id}/acceptance-review', 422, 'PUT', "{$base}/acceptance-review", ['decision' => 'maybe'] + $acc);
+        $this->expect('POST /api/v1/clients/{id}/acceptance-review/declaration', 422, 'POST', "{$base}/acceptance-review/declaration", ['year' => 2025, 'independent' => true]);
+        $this->expect('PUT /api/v1/clients/{id}/team', 200, 'PUT', "{$base}/team", ['members' => [['user_id' => $user->id, 'team_role' => 'preparer']]]);
+        $this->assertTrue($this->expect('POST /api/v1/clients/{id}/acceptance-review/declaration', 200, 'POST', "{$base}/acceptance-review/declaration",
+            ['year' => 2025, 'independent' => true])['declarations'][0]['declared']);
+        $this->expect('POST /api/v1/clients/{id}/acceptance-review/declaration', 404, 'POST', "{$unknown}/acceptance-review/declaration", ['year' => 2025, 'independent' => true]);
+
+        // The journal entries.
+        $this->expect('GET /api/v1/clients/{id}/journals', 200, 'GET', "{$base}/journals?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/journals', 404, 'GET', "{$unknown}/journals");
+        $this->expect('GET /api/v1/clients/{id}/journals', 422, 'GET', "{$base}/journals?year=1");
+        $this->expect('POST /api/v1/clients/{id}/journals', 422, 'POST', "{$base}/journals", null, [], ['year' => 2025, 'source' => 'statements']);
+        $journal = $this->book([['التاريخ', 'رقم القيد', 'رقم الحساب', 'البيان', 'مدين', 'دائن'], ['2025-12-31', '7', '2', 'تسوية', 50000, 0], ['2025-12-31', '7', '5', 'تسوية', 0, 50000]], 'journal.xlsx');
+        $j = $this->expect('POST /api/v1/clients/{id}/journals', 201, 'POST', "{$base}/journals", null, ['file' => $journal], ['year' => 2025, 'source' => 'file']);
+        $this->expect('POST /api/v1/clients/{id}/journals', 404, 'POST', "{$unknown}/journals", null, ['file' => $journal], ['year' => 2025, 'source' => 'file']);
+        $key = $j['selected'][0]['key'];
+        $save = ['year' => 2025, 'results' => [$key => ['result' => 'ok', 'note' => 'مؤيد']], 'conclusion' => 'لا مؤشرات.'];
+        $this->assertTrue($this->expect('PUT /api/v1/clients/{id}/journals', 200, 'PUT', "{$base}/journals", $save)['status']['complete']);
+        $this->expect('PUT /api/v1/clients/{id}/journals', 404, 'PUT', "{$unknown}/journals", $save);
+        $this->expect('PUT /api/v1/clients/{id}/journals', 422, 'PUT', "{$base}/journals", ['results' => [$key => ['result' => 'maybe']]] + $save);
+        $this->assertCount(1, $this->expect('GET /api/v1/clients/{id}/journals/search', 200, 'GET', "{$base}/journals/search?year=2025&q=7")['entries']);
+        $this->expect('GET /api/v1/clients/{id}/journals/search', 404, 'GET', "{$unknown}/journals/search?q=7");
+        $this->expect('GET /api/v1/clients/{id}/journals/search', 422, 'GET', "{$base}/journals/search?year=2025");
+
+        // The partner's review: locked until the completion is done.
+        $this->expect('GET /api/v1/clients/{id}/partner-review', 423, 'GET', "{$base}/partner-review?year=2025");
+        $this->expect('POST /api/v1/clients/{id}/partner-review/conclude', 423, 'POST', "{$base}/partner-review/conclude", ['year' => 2025]);
+        config(['engagement.enforce_locks' => false]);
+        $p = $this->expect('GET /api/v1/clients/{id}/partner-review', 200, 'GET', "{$base}/partner-review?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/partner-review', 404, 'GET', "{$unknown}/partner-review");
+        $this->expect('GET /api/v1/clients/{id}/partner-review', 422, 'GET', "{$base}/partner-review?year=1");
+        $seen = ['year' => 2025, 'matters' => array_fill_keys(array_column($p['matters'], 'key'), ['seen' => true])];
+        $this->expect('PUT /api/v1/clients/{id}/partner-review', 200, 'PUT', "{$base}/partner-review", $seen);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review', 404, 'PUT', "{$unknown}/partner-review", $seen);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review', 422, 'PUT', "{$base}/partner-review", ['year' => 2025]);
+        $ask = ['year' => 2025, 'text' => 'هل تم تأكيد رصيد البنك؟'];
+        $qid = $this->expect('POST /api/v1/clients/{id}/partner-review/questions', 201, 'POST', "{$base}/partner-review/questions", $ask)['questions'][0]['id'];
+        $this->expect('POST /api/v1/clients/{id}/partner-review/questions', 404, 'POST', "{$unknown}/partner-review/questions", $ask);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/questions', 422, 'POST', "{$base}/partner-review/questions", ['year' => 2025]);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review/questions/{question}', 422, 'PUT', "{$base}/partner-review/questions/{$qid}", ['year' => 2025, 'status' => 'closed']);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review/questions/{question}', 200, 'PUT', "{$base}/partner-review/questions/{$qid}", ['year' => 2025, 'answer' => 'نعم']);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review/questions/{question}', 404, 'PUT', "{$base}/partner-review/questions/99", ['year' => 2025, 'answer' => 'نعم']);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/conclude', 422, 'POST', "{$base}/partner-review/conclude", ['year' => 2025]);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review/questions/{question}', 200, 'PUT', "{$base}/partner-review/questions/{$qid}", ['year' => 2025, 'status' => 'closed']);
+        $this->assertTrue($this->expect('POST /api/v1/clients/{id}/partner-review/conclude', 200, 'POST', "{$base}/partner-review/conclude", ['year' => 2025])['status']['complete']);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/conclude', 404, 'POST', "{$unknown}/partner-review/conclude", ['year' => 2025]);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/eqr', 403, 'POST', "{$base}/partner-review/eqr", ['year' => 2025, 'cleared' => true]);   // no quality review on this file
+        $this->expect('POST /api/v1/clients/{id}/partner-review/eqr', 404, 'POST', "{$unknown}/partner-review/eqr", ['year' => 2025, 'cleared' => true]);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/eqr', 422, 'POST', "{$base}/partner-review/eqr", ['year' => 2025]);
+        // With a quality reviewer: the administrator may clear it.
+        $partner = \App\Models\User::create(['office_id' => $company->office_id, 'name' => 'عمر', 'username' => 'omar', 'password' => 'secret123',
+            'role_id' => $level('approved')->id, 'status' => \App\Models\User::ACTIVE]);
+        $this->expect('PUT /api/v1/clients/{id}/acceptance-review', 200, 'PUT', "{$base}/acceptance-review", ['eqr' => ['required' => true, 'user_id' => $partner->id]] + $acc);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/eqr', 200, 'POST', "{$base}/partner-review/eqr", ['year' => 2025, 'cleared' => true]);
+
+        // The closure, and the audit trail.
+        $c = $this->expect('GET /api/v1/clients/{id}/closure', 200, 'GET', "{$base}/closure?year=2025");
+        $this->assertFalse($c['ready']);
+        $this->expect('GET /api/v1/clients/{id}/closure', 404, 'GET', "{$unknown}/closure");
+        $this->expect('GET /api/v1/clients/{id}/closure', 422, 'GET', "{$base}/closure?year=1");
+        $this->expect('POST /api/v1/clients/{id}/closure', 422, 'POST', "{$base}/closure", ['year' => 2025]);
+        $this->expect('POST /api/v1/clients/{id}/closure', 404, 'POST', "{$unknown}/closure", ['year' => 2025]);
+        $amend = ['year' => 2025, 'reason' => 'مستند لاحق', 'description' => 'مصادقة البنك'];
+        $this->expect('POST /api/v1/clients/{id}/closure/amendments', 422, 'POST', "{$base}/closure/amendments", $amend);   // not closed
+        $this->expect('POST /api/v1/clients/{id}/closure/amendments', 404, 'POST', "{$unknown}/closure/amendments", $amend);
+        $this->actingAs($auditor);
+        $this->expect('PUT /api/v1/clients/{id}/partner-review', 403, 'PUT', "{$base}/partner-review", $seen);
+        $this->expect('POST /api/v1/clients/{id}/partner-review/questions', 403, 'POST', "{$base}/partner-review/questions", $ask);
+        $this->expect('POST /api/v1/clients/{id}/closure', 403, 'POST', "{$base}/closure", ['year' => 2025]);
+        $this->actingAs($user);
+        $plan = \App\Models\AuditPlan::of($company, 2025);
+        $plan->closure = ['closed_at' => now()->toIso8601String(), 'closed_name' => 'سارة', 'amendments' => []];
+        $plan->save();
+        $this->expect('POST /api/v1/clients/{id}/closure', 200, 'POST', "{$base}/closure", ['year' => 2025]);   // closed already: answered as it is
+        $this->assertCount(1, $this->expect('POST /api/v1/clients/{id}/closure/amendments', 201, 'POST', "{$base}/closure/amendments", $amend)['amendments']);
+        $this->assertNotEmpty($this->expect('GET /api/v1/clients/{id}/audit-trail', 200, 'GET', "{$base}/audit-trail?year=2025")['data']);
+        $this->expect('GET /api/v1/clients/{id}/audit-trail', 404, 'GET', "{$unknown}/audit-trail");
+        $this->expect('GET /api/v1/clients/{id}/audit-trail', 422, 'GET', "{$base}/audit-trail?year=1");
+        $this->expect('GET /api/v1/clients/{id}/audit-trail/export', 200, 'GET', "{$base}/audit-trail/export?year=2025");
+        $this->expect('GET /api/v1/clients/{id}/audit-trail/export', 404, 'GET', "{$unknown}/audit-trail/export");
+
+        // Not the file's partner: refused (after the closure, only the amendments are open).
+        $this->actingAs($auditor);
+        $this->expect('POST /api/v1/clients/{id}/closure/amendments', 403, 'POST', "{$base}/closure/amendments", $amend);
+        $this->actingAs($user);
     }
 
     public function test_completion_release_sign_offs_and_review_notes(): void

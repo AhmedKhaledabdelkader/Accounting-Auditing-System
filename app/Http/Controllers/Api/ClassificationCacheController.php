@@ -26,11 +26,17 @@ class ClassificationCacheController extends Controller
         return response()->json($this->cache->explain());
     }
 
-    /** Paginated entries, most recently changed first; optional source and text filters. */
+    /**
+     * Paginated entries, most recently changed first. Filters (FE-19): the source, the state (`used`: answered a row at
+     * least once; `unused`; `approved`; `pending`: an AI answer no one approved, never used), the client (by the run the
+     * entry came from), the sub-class, and text.
+     */
     public function entries(Request $request): JsonResponse
     {
         $request->validate([
             'source'   => ['nullable', Rule::in([ClassificationCache::AI, ClassificationCache::MANUAL, ClassificationCache::IMPORTED])],
+            'status'   => ['nullable', Rule::in(['used', 'unused', 'approved', 'pending'])],
+            'company_id' => ['nullable', 'uuid'],
             'q'        => ['nullable', 'string', 'max:200'],
             'sub_class' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
@@ -38,6 +44,14 @@ class ClassificationCacheController extends Controller
 
         $page = ClassificationCacheEntry::query()
             ->when($request->input('source'), fn ($q, $source) => $q->where('source', $source))
+            ->when($request->input('status'), fn ($q, $status) => match ($status) {
+                'used' => $q->where('hit_count', '>', 0),
+                'unused' => $q->where('hit_count', 0),
+                'approved' => $q->whereNotNull('approved_at'),
+                'pending' => $q->whereNull('approved_at'),
+            })
+            // The office's own runs only (the run's scope): another office's client finds nothing.
+            ->when($request->input('company_id'), fn ($q, $company) => $q->whereIn('run_id', ClassificationRun::where('company_id', $company)->select('id')))
             ->when($request->input('sub_class'), fn ($q, $sub) => $q->where('sub_class', $sub))
             // Substring search (a full scan: ~17 ms at 50k entries). The key is matched normalized, so «إدارية» finds «اداريه».
             ->when($request->input('q'), fn ($q, $text) => $q->where(fn ($q) => $q
@@ -49,6 +63,25 @@ class ClassificationCacheController extends Controller
             ->through(fn (ClassificationCacheEntry $e) => $this->entry($e));
 
         return response()->json($page);
+    }
+
+    /**
+     * Approves a run's classification for the memory (B4): the AI's answers it kept back (all, or `rows`) are remembered
+     * as approved by the user. Until then the memory never answers from them.
+     */
+    public function approveRun(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate(['rows' => ['nullable', 'array', 'max:5000'], 'rows.*' => ['integer']]);
+        $run = ClassificationRun::find($id);
+        if (! $run) {
+            return response()->json(['message' => __('classification_messages.errors.job_not_found')], 404);
+        }
+        if ($run->status !== 'done') {
+            return response()->json(['message' => __('classification_messages.errors.only_done')], 409);
+        }
+        $out = $this->cache->approveRun($run, isset($data['rows']) ? array_map('intval', $data['rows']) : null);
+
+        return response()->json(['message' => __('classification_messages.memory_approved', ['count' => $out['stored']])] + $out);
     }
 
     /** Removes a wrong entry (AI answer or manual correction): the row goes back to the AI next time. */
@@ -173,6 +206,7 @@ class ClassificationCacheController extends Controller
                 return response()->json(['message' => __('classification_messages.errors.only_done')], 409);
             }
             $result  = $run->result;
+            $this->cache->forRun($run->id, $run->original_name);   // a correction says which file it was made on (B4)
             $indexes = [];
             foreach ($result['data'] ?? [] as $i => $r) {
                 $indexes[$r['row'] ?? null] = $i;
@@ -231,8 +265,16 @@ class ClassificationCacheController extends Controller
             'side_locked'      => (bool) $e->side_locked,
             'confidence'       => $e->confidence,
             'taxonomy_version' => $e->taxonomy_version,
-            'in_use'           => $this->cache->usable($e),   // false: kept, but ignored by the lookup (old version, low confidence, removed sub-class)
-            'hit_count'        => $e->hit_count,
+            // Used: it answered a row at least once (B4: «مستخدم» only then). Usable: the lookup would use it today (not an
+            // old version, a low confidence, a removed sub-class, or an AI answer no one approved).
+            'in_use'           => (int) $e->hit_count > 0 && $this->cache->usable($e),
+            'usable'           => $this->cache->usable($e),
+            'hit_count'        => (int) $e->hit_count,   // a new entry (not read back) has none yet
+            'approved'         => $e->approved_at !== null,
+            'approved_name'    => $e->approved_name,
+            'approved_at'      => $e->approved_at?->toIso8601String(),
+            'run_id'           => $e->run_id,
+            'source_file'      => $e->source_file,
             'created_at'       => $e->created_at?->toIso8601String(),
             'updated_at'       => $e->updated_at?->toIso8601String(),
         ];

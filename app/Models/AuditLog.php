@@ -17,8 +17,9 @@ class AuditLog extends Model
     {
         $user = auth()->user();
 
+        // An unsaved user (a test's) is kept by name only: no id to point at.
         return self::create(['office_id' => $company?->office_id ?? $user?->office_id, 'company_id' => $company?->id, 'year' => $year,
-            'user_id' => $user?->id, 'user_name' => $user?->name, 'action' => $action, 'target_type' => $targetType,
+            'user_id' => $user?->exists ? $user->id : null, 'user_name' => $user?->name, 'action' => $action, 'target_type' => $targetType,
             'target_id' => $targetId === null ? null : (string) $targetId,
             'before' => $before === null ? null : (array) $before, 'after' => $after === null ? null : (array) $after]);
     }

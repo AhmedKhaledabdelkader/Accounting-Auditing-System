@@ -23,7 +23,7 @@ trait ClientYear
 
     protected function notFound(?string $message = null): JsonResponse
     {
-        return response()->json(['message' => $message ?? 'الشركة غير موجودة.'], 404);
+        return response()->json(['message' => $message ?? __('api_engagement.not_found.company')], 404);
     }
 
     /** The year of the query or the body: validated when given, else the client's period's. */
@@ -43,7 +43,9 @@ trait ClientYear
         }
 
         return response()->json(['message' => __('engagement.sign_errors.locked'), 'step_key' => $step,
-            'blockers' => array_values(array_filter($e->blockersOf($company, $year, $step), fn ($b) => ! $b['soft']))], 423);
+            'blockers' => array_values(array_filter($e->blockersOf($company, $year, $step), fn ($b) => ! $b['soft'])),
+            // Each step it waits on, with what that step still needs (2026-12-07).
+            'waiting_on' => $e->waitingOn($company, $year, $step)], 423);
     }
 
     /** A refusal of the service (not the form's rules) as a validation error on $field. */

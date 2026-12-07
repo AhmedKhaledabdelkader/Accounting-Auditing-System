@@ -1,0 +1,26 @@
+{
+    "input": {
+        "pages": [
+            {
+                "notes": [],
+                "rotation": 0,
+                "page": 1,
+                "printed_page": null,
+                "kind": "financial_position"
+            },
+            {
+                "printed_page": null,
+                "rotation": 0,
+                "kind": "other",
+                "notes": [],
+                "page": 2
+            }
+        ]
+    },
+    "usage": {
+        "input": 1651,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 443
+    }
+}

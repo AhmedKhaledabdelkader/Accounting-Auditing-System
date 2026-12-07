@@ -104,9 +104,6 @@
           <tr><td>{{ __('audit_plan.materiality.performance') }}<div class="note">{{ __('audit_plan.materiality.performance_hint') }}</div></td>
             <td class="num"><input name="performance_percent" inputmode="decimal" dir="ltr" value="{{ old('performance_percent', $c['performance_percent']) }}" style="width:80px" @disabled($ro)> %</td>
             <td class="num"><b data-performance>{{ $money($m['performance']) }}</b></td></tr>
-          <tr><td>{{ __('audit_plan.materiality.trivial') }}<div class="note">{{ __('audit_plan.materiality.trivial_hint') }}</div></td>
-            <td class="num"><input name="trivial_percent" inputmode="decimal" dir="ltr" value="{{ old('trivial_percent', $c['trivial_percent']) }}" style="width:80px" @disabled($ro)> %</td>
-            <td class="num"><b data-trivial>{{ $money($m['trivial']) }}</b></td></tr>
         </table>
         <div class="field" style="margin-top:14px"><label for="mreason">{{ __('audit_plan.materiality.reason') }}</label>
           <textarea id="mreason" name="reason" rows="3" placeholder="{{ __('audit_plan.materiality.reason_placeholder') }}" @disabled($ro)>{{ old('reason', $c['reason']) }}</textarea></div>
@@ -124,12 +121,12 @@
       @else
         <table>
           <tr><th>#</th><th>{{ __('engagement.materiality.col.benchmark') }}</th><th class="num">{{ __('audit_plan.materiality.overall') }}</th><th class="num">{{ __('audit_plan.materiality.performance') }}</th>
-            <th class="num">{{ __('audit_plan.materiality.trivial') }}</th><th>{{ __('engagement.materiality.col.rationale') }}</th><th>{{ __('engagement.materiality.col.approved') }}</th></tr>
+            <th>{{ __('engagement.materiality.col.rationale') }}</th><th>{{ __('engagement.materiality.col.approved') }}</th></tr>
           @foreach ($versions as $v)
             <tr data-version="{{ $v->version }}" @class(['on' => $loop->first])>
               <td>{{ $v->version }}@if ($loop->first) <span class="pill ok">{{ __('engagement.materiality.in_force') }}</span>@endif</td>
               <td>{{ __("audit_plan.benchmarks.{$v->benchmark}") }} {{ rtrim(rtrim(number_format($v->pct, 2), '0'), '.') }}% × {{ $money($v->benchmark_amount) }}</td>
-              <td class="num">{{ $money($v->overall) }}</td><td class="num">{{ $money($v->performance) }}</td><td class="num">{{ $money($v->trivial) }}</td>
+              <td class="num">{{ $money($v->overall) }}</td><td class="num">{{ $money($v->performance) }}</td>
               <td>{{ $v->rationale }}@if ($v->change_reason)<br><small>{{ __('engagement.materiality.change_reason') }}: {{ $v->change_reason }}</small>@endif
                 @foreach ($v->specific ?? [] as $sp)<br><small>{{ __('engagement.materiality.specific') }}: {{ config("audit_procedures.areas.{$sp['area']}.title") }} {{ $money($sp['amount']) }}@if ($sp['reason']) — {{ $sp['reason'] }}@endif</small>@endforeach</td>
               <td>{{ $v->approved_name }}<br><small>{{ $v->approved_at?->toDateString() }} · {{ __("engagement.materiality.stages.{$v->stage}") }}</small></td>

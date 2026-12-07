@@ -42,6 +42,9 @@ return [
         'إطفاء الأصول غير الملموسة' => 'الإهلاك والإطفاء',
         'إيرادات أخرى' => 'إيرادات ومكاسب أخرى',
     ],
+    // Seconds one AI request may take before it is retried (LlmTransport). A dense PDF page copied by Claude can take two
+    // minutes or more: under 240 such pages time out and are asked again for nothing.
+    'request_timeout'  => (int) env('CLASSIFIER_REQUEST_TIMEOUT', 240),
     'batch_size'       => (int) env('CLASSIFIER_BATCH_SIZE', 100),   // data rows per classification call
     // A trial balance (full or partial) whose opening, movement or closing debits and credits differ by this or more is
     // refused (ClassificationService::fileChecks): only rounding below it passes.
@@ -77,6 +80,9 @@ return [
         // Bump when the taxonomy or the classification prompt changes: older AI answers are then ignored (manual corrections are kept).
         // 2: periodic opening/closing stock in cost of sales, «مخصصات أخرى», note_reference column.
         'taxonomy_version' => (string) env('CLASSIFIER_TAXONOMY_VERSION', '3'),
+        // B4 (2026-12-04): the AI's answers are remembered only once someone approves the run's classification (POST
+        // /classify/jobs/{id}/memory, or the preparer signing the classification step); until then the run keeps them.
+        'require_approval' => (bool) env('CLASSIFIER_CACHE_REQUIRE_APPROVAL', true),
     ],
 
     // Category names in the rules below (side_pairs, import) are the taxonomy's config names: after a rename on the taxonomy

@@ -23,7 +23,7 @@ class PreparedPaperController extends Controller
     {
         $company = $this->company($id);
         if ($company === null) {
-            return $this->notFound('الشركة غير موجودة.');
+            return $this->notFound(__('api_engagement.not_found.company'));
         }
         $data = $request->validate(['year' => ['nullable', 'integer', 'between:2000,2100'], 'kind' => ['nullable', Rule::in(['paper', 'recalc'])]]);
         $year = (int) ($data['year'] ?? 0) ?: ($company->periodYear() ?? now()->year - 1);
@@ -36,7 +36,7 @@ class PreparedPaperController extends Controller
     {
         $company = $this->company($id);
         if ($company === null) {
-            return $this->notFound('الشركة غير موجودة.');
+            return $this->notFound(__('api_engagement.not_found.company'));
         }
         $catalogue = collect(PaperMaker::catalogue());
         $data = $request->validate(['year' => ['required', 'integer', 'between:2000,2100'], 'kind' => ['required', Rule::in(['paper', 'recalc'])],

@@ -42,15 +42,16 @@ class CompaniesTest extends TestCase
     public function test_validation_and_scope(): void
     {
         $this->postJson(self::URL, [])->assertStatus(422)->assertJsonValidationErrors('name_ar');
-        // Saudi LLC under IFRS for SMEs in SAR only, for now (Q5).
-        $this->postJson(self::URL, ['name_ar' => 'أ', 'legal_form' => 'jsc', 'currency' => 'USD', 'framework' => 'ifrs', 'country' => 'EG'])
+        // Saudi LLC under IFRS for SMEs (Q5); the currency SAR, USD, AED or EGP (2026-12-08).
+        $this->postJson(self::URL, ['name_ar' => 'أ', 'legal_form' => 'jsc', 'currency' => 'GBP', 'framework' => 'ifrs', 'country' => 'EG'])
             ->assertStatus(422)->assertJsonValidationErrors(['legal_form', 'currency', 'framework', 'country']);
         $this->postJson(self::URL, ['name_ar' => 'أ', 'fiscal_year_end_month' => 4])->assertStatus(422)->assertJsonValidationErrors('fiscal_year_end_day');
         $this->postJson(self::URL, ['name_ar' => 'أ', 'cr_date' => '1440-05-12x', 'branches' => 'جدة'])->assertStatus(422)->assertJsonValidationErrors(['cr_date', 'branches']);
         // Validation runs before the lookup.
         $this->patchJson(self::URL.'/'.Str::uuid(), ['legal_form' => 'x'])->assertStatus(422);
         $this->patchJson(self::URL.'/'.Str::uuid(), [])->assertNotFound();
-        $this->getJson(self::URL.'/'.Str::uuid())->assertNotFound()->assertJson(['message' => 'الشركة غير موجودة.']);
+        $this->getJson(self::URL.'/'.Str::uuid())->assertNotFound()->assertJson(['message' => 'No such company.']);
+        $this->getJson(self::URL.'/'.Str::uuid(), ['Accept-Language' => 'ar'])->assertNotFound()->assertJson(['message' => 'الشركة غير موجودة.']);
     }
 
     public function test_search_and_pagination(): void

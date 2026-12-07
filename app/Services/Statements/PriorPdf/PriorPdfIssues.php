@@ -29,7 +29,18 @@ final class PriorPdfIssues
             return [];
         }
         $out = [];
-        foreach ($doc['checks'] ?? [] as $c) {
+        // The PPE note's tie worked out again from the reading as it is (no AI): a file read before a fix in PriorPpe
+        // (2026-12-06: a movement row without amounts read as a heading) is judged as the note is read now.
+        $checks = $doc['checks'] ?? [];
+        if (array_filter($checks, fn ($c) => $c['code'] === 'ppe_tie') !== []) {
+            try {
+                $fresh = array_values(array_filter(Checks::run($doc), fn ($c) => $c['code'] === 'ppe_tie'));
+                $checks = [...array_values(array_filter($checks, fn ($c) => $c['code'] !== 'ppe_tie')), ...$fresh];
+            } catch (\Throwable) {
+                // the stored checks stand
+            }
+        }
+        foreach ($checks as $c) {
             if (! $c['ok']) {
                 $out[] = ['code' => "check_{$c['code']}", 'severity' => 'error', 'pages' => $c['pages'],
                     'message' => __("report_messages.pdf_issues.check_{$c['code']}", ['pages' => implode('، ', $c['pages']),

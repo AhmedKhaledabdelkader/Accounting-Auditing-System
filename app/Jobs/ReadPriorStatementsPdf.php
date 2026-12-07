@@ -100,8 +100,9 @@ class ReadPriorStatementsPdf implements ShouldQueue
                 || $upload['status'] !== ($this->step === 'locate' ? 'locating' : 'reading')) {
                 return;
             }
-            $values += ['provider' => Provider::name(), 'model' => Provider::model(), 'step' => $this->step];
-            $values['cost_usd'] = isset($values['usage']) ? LlmCost::usd($values['usage'], Provider::model()) : ($upload['cost_usd'] ?? null);
+            [$provider, $model] = Provider::statementsPdf();
+            $values += ['provider' => $provider, 'model' => $model, 'step' => $this->step];
+            $values['cost_usd'] = isset($values['usage']) ? LlmCost::usd($values['usage'], $model) : ($upload['cost_usd'] ?? null);
             $report->update(['prior_upload' => array_merge(array_diff_key($upload, ['error' => 1, 'error_key' => 1]), $values)]);
         });
     }

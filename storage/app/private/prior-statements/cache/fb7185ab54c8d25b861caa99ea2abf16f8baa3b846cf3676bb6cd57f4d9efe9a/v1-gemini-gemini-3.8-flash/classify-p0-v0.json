@@ -2,108 +2,106 @@
     "input": {
         "pages": [
             {
-                "notes": [],
-                "printed_page": null,
                 "rotation": 0,
+                "kind": "cover",
                 "page": 1,
-                "kind": "cover"
+                "notes": [],
+                "printed_page": null
             },
             {
-                "notes": [],
-                "rotation": 0,
                 "printed_page": null,
+                "rotation": 0,
+                "kind": "contents",
                 "page": 2,
-                "kind": "contents"
-            },
-            {
-                "rotation": 0,
-                "notes": [],
-                "printed_page": null,
-                "kind": "auditor_report",
-                "page": 3
-            },
-            {
-                "page": 4,
-                "kind": "auditor_report",
-                "printed_page": null,
-                "notes": [],
-                "rotation": 0
-            },
-            {
-                "rotation": 0,
-                "printed_page": "۱",
-                "notes": [],
-                "page": 5,
-                "kind": "financial_position"
-            },
-            {
-                "printed_page": "۲",
-                "notes": [],
-                "kind": "comprehensive_income",
-                "page": 6,
-                "rotation": 0
-            },
-            {
-                "printed_page": "۳",
-                "kind": "changes_in_equity",
-                "page": 7,
-                "rotation": 0,
                 "notes": []
             },
             {
                 "notes": [],
+                "page": 3,
+                "kind": "auditor_report",
                 "rotation": 0,
-                "page": 8,
+                "printed_page": null
+            },
+            {
+                "kind": "auditor_report",
+                "printed_page": null,
+                "notes": [],
+                "rotation": 0,
+                "page": 4
+            },
+            {
+                "notes": [],
+                "page": 5,
+                "printed_page": "١",
+                "kind": "financial_position",
+                "rotation": 0
+            },
+            {
+                "rotation": 0,
+                "page": 6,
+                "notes": [],
+                "kind": "comprehensive_income",
+                "printed_page": "٢"
+            },
+            {
+                "page": 7,
+                "notes": [],
+                "rotation": 0,
+                "printed_page": "٣",
+                "kind": "changes_in_equity"
+            },
+            {
+                "notes": [],
+                "rotation": 0,
                 "kind": "cash_flows",
+                "page": 8,
                 "printed_page": "٤"
             },
             {
+                "rotation": 0,
+                "page": 9,
                 "notes": [
                     {
                         "title": "نبذه عن الشركة وأنشطتها",
-                        "number": "۱"
+                        "number": "١"
                     },
                     {
-                        "number": "۲",
+                        "number": "٢",
                         "title": "أسس اعداد القوائم المالية"
                     },
                     {
-                        "number": "۱ . ۲",
+                        "number": "٢.١",
                         "title": "المعايير المحاسبية المطبقة :"
                     },
                     {
-                        "title": "أسس القياس :",
-                        "number": "۲ . ۲"
+                        "number": "٢.٢",
+                        "title": "أسس القياس :"
                     },
                     {
-                        "number": "۳ . ۲",
+                        "number": "٢.٣",
                         "title": "العملة الوظيفية وعملة العرض :"
                     },
                     {
-                        "title": "مبدأ الاستمرارية :",
-                        "number": "٤ . ۲"
+                        "number": "٢.٤",
+                        "title": "مبدأ الاستمرارية :"
                     },
                     {
-                        "number": "۳",
+                        "number": "٣",
                         "title": "إستخدام التقديرات والإفتراضات والأحكام :"
                     },
                     {
-                        "number": "۱ . ۳",
-                        "title": "الأعمار الإنتاجية والقيمة المتبقية للمتلكات والآلات والمعدات :"
+                        "number": "٣.١",
+                        "title": "الأعمار الإنتاجية والقيمة المتبقية للمتلكات والألات والمعدات :"
                     }
                 ],
-                "kind": "notes",
-                "page": 9,
-                "rotation": 0,
-                "printed_page": "٥"
+                "printed_page": "٥",
+                "kind": "notes"
             },
             {
-                "rotation": 0,
-                "printed_page": "٦",
                 "notes": [
                     {
-                        "number": "۳.۲",
-                        "title": "الزكاة :"
+                        "title": "الزكاة :",
+                        "number": "٣.٢"
                     },
                     {
                         "title": "السياسات المحاسبية الهامة",
@@ -114,19 +112,19 @@
                         "title": "الممتلكات والالات والمعدات :"
                     },
                     {
-                        "number": "٤,١,١",
-                        "title": "الإعتراف والقياس الاولى"
+                        "title": "الإعتراف والقياس الاولى",
+                        "number": "٤,١,١"
                     },
                     {
-                        "number": "٤,١,٢",
-                        "title": "النفقات اللاحقة"
+                        "title": "النفقات اللاحقة",
+                        "number": "٤,١,٢"
                     },
                     {
                         "number": "٤,١,٣",
                         "title": "الاستهلاك"
                     },
                     {
-                        "title": "الغاء الاثبات",
+                        "title": "الغاء الأثبات",
                         "number": "٤,١,٤"
                     },
                     {
@@ -135,16 +133,16 @@
                     }
                 ],
                 "page": 10,
-                "kind": "notes"
+                "printed_page": "٦",
+                "kind": "notes",
+                "rotation": 0
             },
             {
-                "page": 11,
                 "kind": "notes",
-                "printed_page": "۷",
                 "notes": [
                     {
-                        "number": "٤.٣",
-                        "title": "المخصصات:"
+                        "title": "المخصصات:",
+                        "number": "٤.٣"
                     },
                     {
                         "title": "مكافأة نهاية الخدمة :",
@@ -155,12 +153,12 @@
                         "title": "النقد وما في حكمه:"
                     },
                     {
-                        "number": "٤.٦",
-                        "title": "المعاملات مع الأطراف ذات العلاقة:"
+                        "title": "المعاملات مع الأطراف ذات العلاقة:",
+                        "number": "٤.٦"
                     },
                     {
-                        "number": "٤.٧",
-                        "title": "الذمم الدائنة والأرصدة الدائنة الأخرى :"
+                        "title": "الذمم الدائنة والأرصدة الدائنة الأخرى :",
+                        "number": "٤.٧"
                     },
                     {
                         "number": "٤.٨",
@@ -171,127 +169,129 @@
                         "number": "٤.٩"
                     }
                 ],
-                "rotation": 0
+                "printed_page": "٧",
+                "rotation": 0,
+                "page": 11
             },
             {
-                "printed_page": "۸",
+                "printed_page": "٨",
+                "kind": "notes",
+                "page": 12,
+                "rotation": 0,
                 "notes": [
                     {
                         "title": "ممتلكات وآلات ومعدات (بالصافي) :",
-                        "number": "٥"
+                        "number": "٥-"
                     }
-                ],
-                "page": 12,
-                "kind": "notes",
-                "rotation": 0
+                ]
             },
             {
                 "rotation": 0,
+                "page": 13,
+                "printed_page": "٩",
+                "kind": "notes",
                 "notes": [
                     {
-                        "number": "٦",
-                        "title": "الذمم المدينة التجارية، بالصافي:"
+                        "title": "الذمم المدينة التجارية، بالصافي:",
+                        "number": "٦-"
                     },
                     {
-                        "number": "۷",
-                        "title": "مصاريف مقدمة وأرصدة مدينة أخرى :"
+                        "title": "مصاريف مقدمة وأرصدة مدينة أخرى :",
+                        "number": "٧-"
                     },
                     {
-                        "number": "۸",
+                        "number": "٨-",
                         "title": "نقدية وأرصدة لدى البنوك :"
                     },
                     {
-                        "number": "۹",
+                        "number": "٩-",
                         "title": "مخصص مكافأة نهاية الخدمة:"
                     },
                     {
-                        "number": "۱۰",
-                        "title": "الأطراف ذات العلاقة :"
+                        "title": "الأطراف ذات العلاقة :",
+                        "number": "١٠-"
                     }
-                ],
-                "page": 13,
-                "kind": "notes",
-                "printed_page": "۹"
+                ]
             },
             {
-                "printed_page": "۱۰",
+                "page": 14,
                 "notes": [
                     {
-                        "number": "۱۱",
+                        "number": "١١-",
                         "title": "مخصص الزكاة :"
                     },
                     {
-                        "number": "أ",
+                        "number": "أ-",
                         "title": "احتساب المخصص:-"
                     },
                     {
-                        "title": "وقد كانت حركة مخصص الزكاة كما يلي :-",
-                        "number": "ب"
+                        "number": "ب-",
+                        "title": "وقد كانت حركة مخصص الزكاة كما يلي :-"
                     },
                     {
-                        "number": "۱۲",
-                        "title": "المصروفات الإدارية والعمومية :"
+                        "title": "المصروفات الإدارية والعمومية :",
+                        "number": "١٢-"
                     },
                     {
-                        "number": "۱۳",
+                        "number": "١٣-",
                         "title": "الإلتزامات والإرتباطات المحتملة :"
                     },
                     {
-                        "title": "الأدوات المالية وإدارة المخاطر:",
-                        "number": "١٤"
+                        "number": "١٤-",
+                        "title": "الأدوات المالية وإدارة المخاطر:"
                     }
                 ],
-                "rotation": 0,
                 "kind": "notes",
-                "page": 14
+                "rotation": 0,
+                "printed_page": "١٠"
             },
             {
                 "page": 15,
-                "kind": "notes",
-                "printed_page": "۱۱",
-                "rotation": 0,
                 "notes": [
                     {
-                        "title": "مخاطر الائتمان:",
+                        "title": ": مخاطر الائتمان:",
                         "number": "١\/١٤"
                     },
                     {
                         "number": "٢\/١٤",
-                        "title": "مخاطر السيولة:"
+                        "title": ": مخاطر السيولة:"
                     },
                     {
-                        "title": "خطر السوق :",
-                        "number": "٣\/١٤"
+                        "number": "٣\/١٤",
+                        "title": ": خطر السوق :"
                     },
                     {
-                        "title": "مخاطر سعر الفائدة :",
-                        "number": "٤\/١٤"
+                        "number": "٤\/١٤",
+                        "title": ": مخاطر سعر الفائدة :"
                     },
                     {
-                        "number": "٥\/١٤",
-                        "title": "مخاطر العملات:"
+                        "title": ": مخاطر العملات:",
+                        "number": "٥\/١٤"
                     },
                     {
                         "number": "٦\/١٤",
-                        "title": "مخاطر الاسعار:"
+                        "title": ": مخاطر الاسعار:"
                     },
                     {
                         "number": "٧\/١٤",
-                        "title": "إدارة رأس المال:"
+                        "title": ": إدارة رأس المال:"
                     },
                     {
                         "title": "القيمة العادلة للأدوات المالية:",
-                        "number": "١٥"
+                        "number": "١٥ -"
                     },
                     {
                         "title": "أرقام المقارنة :",
-                        "number": "١٦"
+                        "number": "١٦ -"
                     },
                     {
-                        "number": "۱۷",
+                        "number": "١٧ -",
                         "title": "الموافقة واعتماد القوائم المالية:"
                     }
-                ]
+                ],
+                "printed_page": "١١",
+                "rotation": 0,
+                "kind": "notes"
             }
         ]
     },
@@ -299,6 +299,6 @@
         "input": 8601,
         "cache_write": 0,
         "cached": 0,
-        "output": 5537
+        "output": 3326
     }
 }

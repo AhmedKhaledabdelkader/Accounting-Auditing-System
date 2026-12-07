@@ -32,6 +32,7 @@ class ClassificationController extends Controller
         set_time_limit(300);
 
         try {
+            $this->service->memory()->forRun(null, $request->file('file')->getClientOriginalName(), $request->boolean('use_memory', true));
             $result = $this->service->classifyFile($request->file('file'), companyId: $request->input('company_id'));
         } catch (StructureNotDetected $e) {
             // `message` and `problems` Arabic as always; `problems_text` in the request's language.
@@ -60,6 +61,7 @@ class ClassificationController extends Controller
             'original_name' => $file->getClientOriginalName(),
             'company_id'    => $request->input('company_id'),
             'file_path'     => $path,
+            'use_memory'    => $request->boolean('use_memory', true),
         ]);
 
         ClassifyTrialBalance::dispatch($run->id);
@@ -250,6 +252,12 @@ class ClassificationController extends Controller
                 'estimated_savings_usd' => $run->estimated_savings_usd === null ? null : (float) $run->estimated_savings_usd,
                 'savings_is_estimate'   => true,
                 'savings_basis'         => $run->savings_basis,   // this_run | recent_runs | none (nothing from cache) | unknown
+            ] : null,
+            // B4: the AI's answers waiting for an approval before the memory keeps them (POST …/memory, or signing the step).
+            'memory'     => $run->status === 'done' ? [
+                'pending'     => count((array) ($run->memory_candidates ?? [])),
+                'approved_at' => $run->memory_approved_at?->toIso8601String(),
+                'use_memory'  => (bool) ($run->use_memory ?? true),
             ] : null,
             // What this run's AI calls actually cost, from the provider's usage (null cost_usd: no price for the model).
             'cost'       => in_array($run->status, ['done', 'failed'], true) && $run->llm_requests !== null ? [

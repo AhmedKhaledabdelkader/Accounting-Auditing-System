@@ -43,10 +43,73 @@ function ppeFromPdf(s, page) {
   const rows = ['cost_opening', 'additions', 'disposals', 'cost_closing', 'acc_opening', 'depreciation', 'acc_disposals', 'acc_closing', 'nbv_closing'];
   return el('div', { 'data-ppe-from-pdf': '' }, el('h3', {}, name('notes.ppe')),
     el('p', { class: 'note' }, ui('grid_ppe_from_pdf', { page: page ?? '' }), ' ', el('a', { href: '#notes' }, ui('go_notes'))),
-    el('div', { style: 'overflow-x:auto' }, el('table', { class: 'grid-table' },
-      el('tr', {}, el('th'), cats.map((c) => el('th', {}, c.label))),
-      rows.filter((r) => cats.some((c) => Math.abs(c.last?.[r] ?? 0) >= 0.005)).map((r) => el('tr', {}, el('td', {}, name(`ppe_rows.${r}`)),
-        cats.map((c) => el('td', { class: 'num' }, money(c.last?.[r] ?? 0))))))));
+    // Every row (a row of zeros shows «-»), each category's figure and the total of the categories; the closing rows bold.
+    el('div', { style: 'overflow-x:auto' }, el('table', { class: 'grid-table', 'data-ppe-total': '' },
+      el('tr', {}, el('th', {}, ui('grid_item')), cats.map((c) => el('th', {}, c.label)), el('th', {}, ui('grid_total'))),
+      rows.map((r) => {
+        const strong = ['cost_closing', 'acc_closing', 'nbv_closing'].includes(r) ? { style: 'font-weight:700' } : {};
+        return el('tr', strong, el('td', {}, name(`ppe_rows.${r}`)),
+          cats.map((c) => el('td', { class: 'num' }, money(c.last?.[r] ?? 0))),
+          el('td', { class: 'num', style: 'font-weight:700' }, money(cats.reduce((t, c) => t + (c.last?.[r] ?? 0), 0))));
+      }))));
+}
+
+/** Rows that take a provision down (its closing = opening + charge + adjustments − these). */
+const PROVISION_OUT = ['paid', 'used', 'written_off', 'reversal', 'declared'];
+
+/**
+ * The movement tables' cells to type, one table per movement table (its name as the heading, each row by its name): a
+ * provision's table ends with its closing balance worked out as typed, an asset's cells stay listed by category.
+ */
+function scheduleTables(s, schInputs) {
+  const groups = new Map();
+  for (const [k, input] of schInputs) {
+    const sk = k.split('.')[0];
+    if (!groups.has(sk)) groups.set(sk, []);
+    groups.get(sk).push([k, input]);
+  }
+  return el('div', {}, [...groups].map(([sk, cells]) => {
+    const sch = (s.schedules ?? []).find((x) => x.key === sk);
+    const rowName = (k) => {
+      const [, row, col] = k.split('.');
+      const r = sch?.rows.find((x) => x.key === row)?.label_ar ?? name(`schedule_rows.${row}`);
+      const c = col && sch?.kind !== 'provision' ? sch?.columns?.find((x) => x.key === col)?.label_ar : null;
+      return [r, c].filter(Boolean).join(' — ') || (cellLabel(s, k) ?? ui('unknown'));
+    };
+    const provision = sch?.kind === 'provision';
+    const table = el('table', { class: 'grid-table', 'data-schedule-table': sk }, el('tr', {}, el('th', {}, ui('grid_item')), el('th', {}, ui('grid_prior_amount'))),
+      cells.map(([k, input]) => el('tr', {}, el('td', {}, rowName(k)), el('td', {}, input))));
+    if (provision) {
+      table.append(liveTotal(cells.map(([, input]) => input), (i) => (PROVISION_OUT.includes(cells[i][0].split('.')[1]) ? -1 : 1), ui('grid_closing_computed')));
+    }
+    return el('div', {}, el('h3', {}, sch?.title_ar ?? cellLabel(s, cells[0][0]) ?? ui('unknown')), table);
+  }));
+}
+
+/** A table's total row, «الإجمالي» and the sum of the amounts given. */
+function totalRow(sum, cols = 1) {
+  return el('tr', { 'data-grid-total': '', style: 'font-weight:700;border-top:2px solid currentColor' }, el('td', {}, ui('grid_total')),
+    cols > 1 ? Array.from({ length: cols - 1 }, () => el('td')) : null, el('td', { class: 'num' }, money(sum)));
+}
+
+/**
+ * Typed amounts with a live total: «الإجمالي» under the inputs, worked out again at each keystroke from what's typed (a
+ * figure shown, not typed, counts too). Returns the total row; `inputs` are the amount inputs it adds up.
+ */
+function liveTotal(inputs, sign = () => 1, label = null) {
+  const cell = el('td', { class: 'num' });
+  const row = el('tr', { 'data-grid-total': '', style: 'font-weight:700;border-top:2px solid currentColor' }, el('td', {}, label ?? ui('grid_total')), cell);
+  const update = () => {
+    let t = 0;
+    for (const [i, input] of inputs.entries()) {
+      const v = numberOf(input);
+      if (v !== null && !Number.isNaN(v)) t += sign(i) * v;
+    }
+    cell.textContent = money(t);
+  };
+  inputs.forEach((input) => input.addEventListener('input', update));
+  update();
+  return row;
 }
 
 function linesGrid(rows, keys, values, prefix) {
@@ -579,9 +642,15 @@ export async function render(ctx) {
       const soce = s.statements.changes_in_equity;
       const soceInputs = [];
       const rowLabel = (k) => soce.current.find((r) => r.key === k)?.label_ar ?? ui('unknown');
-      const colLabel = (k) => soce.columns.find((c) => c.key === k)?.label_ar ?? ui('unknown');
-      const cols = entry.changes_in_equity.columns;
+      const colLabel = (k) => soce.columns.find((c) => c.key === k)?.label_ar ?? entry.changes_in_equity.column_labels?.[k] ?? ui('unknown');
       const fromPdf = source === 'statements' && cmp.upload?.equity && !(sameSource && Object.keys(cmp.changes_in_equity ?? {}).length);
+      // The columns of this report's statement, and any other with a figure typed or read (the partners' current account
+      // of a company without one is not shown empty).
+      const soceHas = (c) => entry.changes_in_equity.rows.some((r) => {
+        const v = (sameSource ? cmp.changes_in_equity?.[r]?.[c] : null) ?? (source === 'statements' ? cmp.upload?.equity?.rows?.[r]?.[c] : null);
+        return v != null && Number(v) !== 0;
+      });
+      const cols = entry.changes_in_equity.columns.filter((c) => soce.columns.some((x) => x.key === c) || soceHas(c));
       parts.push(el('details', { class: 'panel', open: !!fromPdf, 'data-equity-grid': '' }, el('summary', {}, ui('grid_changes_in_equity')),
         fromPdf ? el('p', { class: 'note', 'data-equity-from-pdf': '' }, ui('equity_from_pdf', { pages: cmp.upload.equity.pages.join('، ') })) : null,
         el('div', { style: 'overflow-x:auto' }, el('table', { class: 'grid-table' },
@@ -613,23 +682,27 @@ export async function render(ctx) {
           const inUse = entry.notes_prior?.[note] ?? { read_only: false, page: null, values: {} };
           if (inUse.read_only) {
             noteParts.push(el('h3', {}, name(`notes.${note}`)), el('p', { class: 'note', 'data-note-from-pdf': note }, ui('grid_note_from_pdf', { page: inUse.page ?? '' })),
-              el('table', { class: 'grid-table' }, classes.map((k) => el('tr', {}, el('td', {}, k), el('td', { 'data-note-value': '' }, k in inUse.values ? money(inUse.values[k]) : '')))));
+              el('table', { class: 'grid-table' }, el('tr', {}, el('th', {}, ui('grid_item')), el('th', {}, ui('grid_prior_amount'))),
+                classes.map((k) => el('tr', {}, el('td', {}, k), el('td', { class: 'num', 'data-note-value': '' }, k in inUse.values ? money(inUse.values[k]) : ''))),
+                totalRow(classes.reduce((t, k) => t + (Number(inUse.values[k]) || 0), 0))));
             continue;
           }
           const typed = (sameSource ? cmp.notes?.[note] : null) ?? {};
           const keys = [...new Set([...classes, ...Object.keys(typed)])];
-          const table = el('table', { class: 'grid-table' }, keys.map((k) => {
+          const amounts = [];
+          const table = el('table', { class: 'grid-table' }, el('tr', {}, el('th', {}, ui('grid_item')), el('th', {}, ui('grid_prior_amount'))), keys.map((k) => {
             const input = amount(`notes.${note}`, typed[k] ?? inUse.values[k] ?? null, `notes.${note}.${k}`);
             // A figure shown from what's in use (not typed) is saved only when the user changes it: it never becomes
             // «typed» by a save of the step, which would put it above last year's approved figures.
             if (!(k in typed) && k in inUse.values) input.dataset.prefill = String(inUse.values[k]);
             noteInputs.push([[note, k], input]);
+            amounts.push(input);
             return el('tr', {}, el('td', {}, k), el('td', {}, input));
           }));
           const extraName = el('input', { placeholder: ui('other_class_name'), 'data-draft': `notes.${note}.@name` });
           const extraAmount = amount(`notes.${note}`, null, `notes.${note}.@amount`);
           noteInputs.push([[note, () => extraName.value.trim()], extraAmount]);
-          table.append(el('tr', {}, el('td', {}, extraName), el('td', {}, extraAmount)));
+          table.append(el('tr', {}, el('td', {}, extraName), el('td', {}, extraAmount)), liveTotal([...amounts, extraAmount]));
           noteParts.push(el('h3', {}, name(`notes.${note}`)), table);
           if (note === 'cost_of_revenue') {
             const up = (sameSource ? cmp.notes?.cost_of_revenue_build_up : null) ?? {};
@@ -660,7 +733,7 @@ export async function render(ctx) {
         if (pdfPpe) kept.schedules = Object.fromEntries(Object.entries(typed).filter(([k]) => k.startsWith('ppe.')));
         parts.push(el('details', { class: 'panel', 'data-schedules-grid': '', open: !!pdfPpe }, el('summary', {}, ui('grid_schedules')), el('p', { class: 'note' }, ui('grid_schedules_hint')),
           pdfPpe ? ppeFromPdf(s, entry.ppe_from_pdf.page) : null,
-          schInputs.length ? el('table', { class: 'grid-table' }, schInputs.map(([k, input]) => el('tr', {}, el('td', {}, cellLabel(s, k) ?? ui('unknown')), el('td', {}, input)))) : null));
+          schInputs.length ? scheduleTables(s, schInputs) : null));
       }
 
       collect = (bad) => {

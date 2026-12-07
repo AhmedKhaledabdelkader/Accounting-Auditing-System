@@ -23,6 +23,10 @@ use App\Support\Access\Navigation;
 // The mail service posts a client's reply here (no session; the secret in X-Inbound-Secret is the way in): FollowUp::receive.
 Route::post('/mail/inbound', [FollowUpController::class, 'inbound'])->middleware('throttle:60,1');
 
+// The site's root opens the React front end (FRONTEND_URL, /app by default), for everyone: it has its own sign-in.
+// The server pages stay at their own paths (/portal, /clients…).
+Route::get('/', fn () => redirect()->away((string) config('app.frontend_url')))->name('root');
+
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:20,1');
@@ -34,7 +38,8 @@ Route::post('/locale', [AccountController::class, 'locale'])->name('locale');
 // Every other page needs an active account and the page's permission (config/permissions.php).
 Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
-    Route::get('/', fn () => redirect(Navigation::home(request()->user())))->name('home');
+    // The server pages' landing page for the user's role (after signing in on the server's own login page).
+    Route::get('/home', fn () => redirect(Navigation::home(request()->user())))->name('home');
     Route::get('/account', [AccountController::class, 'show'])->name('account');
     // Where a user whose monthly AI limit is used up is sent (EnsureAiBudget): every signed-in user may see their own.
     Route::get('/ai-limit', [\App\Http\Controllers\AiLimitController::class, 'show'])->name('ai-limit');

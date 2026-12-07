@@ -146,6 +146,7 @@ final class NotesDocx
         foreach ($remove as $node) {
             $node->parentNode->removeChild($node);
         }
+        $walked = $this->custom($dom, $xp, $walked, $notes);
         $this->reorder($xp, $walked, $notes);
 
         // The template's yellow marks (where its author was to fill or check) are not the statements' formatting.
@@ -160,8 +161,57 @@ final class NotesDocx
         if ($draft) {
             $this->draftPage($dom, $xp, $payload, $savedAt);
         }
+        // The company's currency (2026-12-08): the template's riyals, run by run in order (a name split across runs).
+        $currency = \App\Support\Currency::normalize($payload['company']['currency'] ?? null);
+        if ($currency !== 'SAR') {
+            $runs = iterator_to_array($xp->query('//w:t'));
+            foreach (\App\Support\Currency::localizeRuns(array_map(fn ($t) => $t->textContent, $runs), $currency) as $i => $text) {
+                if ($text !== $runs[$i]->textContent) {
+                    $runs[$i]->textContent = $text;
+                }
+            }
+        }
 
         return $dom->saveXML();
+    }
+
+    /**
+     * The accountant's own notes and policies (NotesBuilder `custom`, 2026-12-07): a note is a copy of a shown note's title
+     * (Word's numbering numbers it) with its own paragraphs, at the end of the notes (reorder() moves it to its number); a
+     * policy goes last in the policies note.
+     */
+    private function custom(DOMDocument $dom, DOMXPath $xp, array $walked, array $notes): array
+    {
+        $body = $xp->query('/w:document/w:body')->item(0);
+        $end = $xp->query('./w:sectPr', $body)->item(0);
+        $titles = array_values(array_filter($walked, fn ($n) => $n['kind'] === 'title' && $n['node']->parentNode !== null));
+        $policies = array_search('policies', array_column($notes, 'key'), true);
+        $inPolicies = array_values(array_filter($walked, fn ($n) => $n['note'] === $policies && $n['node']->parentNode === $body
+            && ! ($n['node']->localName === 'p' && $this->sectionBreak($xp, $n['node']))));
+        foreach ($notes as $i => $n) {
+            if (($n['custom'] ?? false) !== true || ! ($n['visible'] ?? false) || $titles === []) {
+                continue;
+            }
+            $title = $titles[0]['node']->cloneNode(true);
+            $this->replaceText($dom, $xp, $title, $n['title_ar']);
+            $end === null ? $body->appendChild($title) : $body->insertBefore($title, $end);
+            foreach ($n['blocks'] as $b) {
+                $p = $this->paragraph($dom, $b['text_ar'], 'text');
+                $end === null ? $body->appendChild($p) : $body->insertBefore($p, $end);
+            }
+            $walked[] = ['kind' => 'title', 'node' => $title, 'note' => $i, 'p' => null, 'blocks' => [], 'text' => '', 'numbered' => true, 'level' => 0, 'sub' => false];
+        }
+        if ($policies !== false && $inPolicies !== []) {
+            $after = end($inPolicies)['node'];
+            foreach ($notes[$policies]['blocks'] as $b) {
+                if (($b['custom'] ?? false) === true) {
+                    $p = $this->paragraph($dom, $b['text_ar'], $b['style'] === 'text' ? 'text' : 'heading');
+                    $after = $after->parentNode->insertBefore($p, $after->nextSibling);
+                }
+            }
+        }
+
+        return $walked;
     }
 
     /**

@@ -27,6 +27,8 @@ class ClassificationCacheTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // What is remembered and reused, as before B4 (answers kept at once): the approval is ClassificationMemoryApprovalTest's.
+        config(['classification.cache.require_approval' => false]);
         config(['classification.rules_enabled' => true]);   // the accountant's rules apply here, as in a run
         Http::preventStrayRequests();
         Storage::fake('local');
@@ -357,7 +359,7 @@ class ClassificationCacheTest extends TestCase
         $this->getJson('/api/v1/classification-cache/entries?q=1101')->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.sub_class', 'نقدية بالصندوق')
-            ->assertJsonPath('data.0.in_use', true);
+            ->assertJsonPath('data.0.usable', true);
     }
 
     public function test_entries_are_reclassified_and_deleted_from_the_memory_page(): void
@@ -371,7 +373,7 @@ class ClassificationCacheTest extends TestCase
         // Several at once: manual corrections from now on, the main class from the taxonomy.
         $this->postJson('/api/v1/classification-cache/entries/reclassify', ['ids' => [$cash], 'sub_class' => 'نقدية لدى البنوك'])->assertOk()
             ->assertJsonPath('data.0.sub_class', 'نقدية لدى البنوك')->assertJsonPath('data.0.source', 'manual_correction')
-            ->assertJsonPath('data.0.confidence', 100)->assertJsonPath('data.0.in_use', true);
+            ->assertJsonPath('data.0.confidence', 100)->assertJsonPath('data.0.usable', true);
         $this->getJson('/api/v1/classification-cache/entries?sub_class='.urlencode('نقدية لدى البنوك'))->assertJsonPath('total', 1);
         // A side-pair member is kept as the account's kind (its base side).
         $this->postJson('/api/v1/classification-cache/entries/reclassify', ['ids' => [$cash], 'sub_class' => 'موردون'])->assertOk();

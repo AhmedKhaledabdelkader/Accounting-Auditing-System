@@ -46,6 +46,11 @@ final class FakeAi
                 ['name' => 'جون سميث', 'nationality' => 'بريطاني', 'shares' => 40, 'share_value' => 1000, 'percentage' => null]],
                 'capital' => 100000, 'shares_total' => 100, 'share_value' => 1000])];
         }
+        // The AI's review of the statements: one remark.
+        if (FakeWire::toolName($request) === 'submit_review') {
+            return [200, FakeWire::answer($provider, 'submit_review', ['summary_ar' => 'القوائم المالية مترابطة حسابيًا.', 'findings' => [
+                ['statement' => 'cash_flows', 'severity' => 'info', 'title_ar' => 'ملاحظة للاختبار', 'detail_ar' => 'لا شيء.', 'lines' => ['cf.net_change'], 'difference' => null]]])];
+        }
         // The follow-up email: a subject, an intro, no special reason, one question.
         if (FakeWire::toolName($request) === 'submit_follow_up') {
             return [200, FakeWire::answer($provider, 'submit_follow_up', ['subject' => 'المستندات المطلوبة لمراجعة القوائم المالية', 'intro' => 'نرجو التكرم بإرسال المستندات الآتية.',

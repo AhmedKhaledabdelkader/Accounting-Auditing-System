@@ -39,13 +39,22 @@ class SamplingActions
         return ['year' => ['required', 'integer', 'between:2000,2100'],
             'assurance' => ['required', Rule::in(array_keys(config('audit.sampling.factors')))],
             'method' => ['required', Rule::in(RevenueSampling::METHODS)], 'strata' => ['nullable', 'integer', 'between:2,10'],
-            // `tb:<row>`: an account of the year's trial balance (any); else a population of the sales list (a revenue account, `all`).
-            'account' => ['required', 'string', 'max:40'],
+            // `main:<class>`: a main account of the year's trial balance (all its sub-accounts); `tb:<row>`: one account of it;
+            // else a population of the sales list (a revenue account, `all`).
+            'account' => ['required', 'string', 'max:200'],
             // That account's own statement, when the accounts' statements file doesn't hold it.
             'statement' => ['nullable', 'file', strtolower((string) $request->file('statement')?->getClientOriginalExtension()) === 'pdf' ? 'mimes:pdf' : SpreadsheetFile::rule(), 'max:30720', \App\Support\FileContent::rule()],
             // The brief's sample: the expected misstatement, the decision above the cap and its justification, a ledger of another year.
             'expected' => ['nullable', 'numeric', 'min:0'], 'cap_decision' => ['nullable', Rule::in(config('audit.sampling.cap_decisions'))],
-            'cap_justification' => ['nullable', 'string', 'max:1000'], 'year_override' => ['nullable', 'string', 'max:500']];
+            'cap_justification' => ['nullable', 'string', 'max:1000'], 'year_override' => ['nullable', 'string', 'max:500'],
+            // Targeted testing (the primary method): the threshold (an amount, or a % of the performance materiality), the
+            // basis of selection, and the rest: sampled by a method, or not, with a justification (mandatory then).
+            'threshold_type' => ['required_if:method,targeted', 'nullable', Rule::in(['amount', 'pm_percent'])],
+            'threshold_value' => ['required_if:method,targeted', 'nullable', 'numeric', 'gt:0',
+                ...($request->input('threshold_type') === 'pm_percent' ? ['max:100'] : [])],
+            'remainder' => ['required_if:method,targeted', 'nullable', Rule::in(RevenueSampling::REMAINDERS)],
+            'remainder_justification' => ['nullable', 'string', 'max:2000'],
+            'basis' => ['nullable', 'string', 'max:1000']];
     }
 
     public static function resultsRules(): array
@@ -66,7 +75,9 @@ class SamplingActions
 
         return ['m' => $m, 's' => $built, 'defaultAssurance' => RiskRegister::assurance($company, $year, 'revenue'),
             // Any account of the year's trial balance can be sampled (like the firm's working papers).
-            'tbAccounts' => RevenueSampling::trialBalanceAccounts(Materiality::run($company, $m['report']))];
+            'tbAccounts' => $tb = RevenueSampling::trialBalanceAccounts(Materiality::run($company, $m['report'])),
+            // The populations offered: the trial balance's main accounts (the accountant samples a main account, not a sub-account).
+            'mainAccounts' => array_map(fn ($a) => array_diff_key($a, ['accounts' => 1]), RevenueSampling::mainAccounts($tb))];
     }
 
     /**
@@ -120,6 +131,16 @@ class SamplingActions
         if (in_array($data['cap_decision'] ?? null, ['lower_assurance', 'capped_with_approval'], true) && trim((string) ($data['cap_justification'] ?? '')) === '') {
             return $refuse('cap_decision', __('engagement.sampling.errors.justification'));
         }
+        // The rest left untested after a targeted test: only with its justification, kept in the working paper (ISA 530).
+        $targeted = null;
+        if ($data['method'] === 'targeted') {
+            $why = trim((string) ($data['remainder_justification'] ?? ''));
+            if ($data['remainder'] === 'none' && mb_strlen($why) < 10) {
+                return $refuse('remainder_justification', __('engagement.sampling.errors.remainder_justification'));
+            }
+            $targeted = ['threshold_type' => $data['threshold_type'], 'threshold_value' => (float) $data['threshold_value'], 'remainder' => $data['remainder'],
+                'justification' => $why, 'basis' => $data['basis'] ?? null];
+        }
         $year = (int) $data['year'];
         $plan = AuditPlan::of($company, $year);
         // No sample without an approved materiality: its performance materiality, and its version kept on the sample.
@@ -129,10 +150,18 @@ class SamplingActions
         }
 
         $tb = null;
-        if (str_starts_with($data['account'], 'tb:')) {
-            // An account of the trial balance: its entries on its natural side, from its own statement or the accounts' file.
-            $tb = collect(RevenueSampling::trialBalanceAccounts(Materiality::run($company, Materiality::report($company, $year))))
-                ->firstWhere('row', (int) substr($data['account'], 3));
+        $main = null;
+        if (str_starts_with($data['account'], 'tb:') || str_starts_with($data['account'], 'main:')) {
+            // An account of the trial balance (`tb:<row>`), or a main account (`main:<class>`: all its sub-accounts): its
+            // entries on its natural side, from its own statement or the accounts' file.
+            $accounts = RevenueSampling::trialBalanceAccounts(Materiality::run($company, Materiality::report($company, $year)));
+            if (str_starts_with($data['account'], 'main:')) {
+                $main = collect(RevenueSampling::mainAccounts($accounts))->firstWhere('key', $data['account']);
+                $tb = $main === null ? null : ['number' => null, 'name' => $main['name'], 'side' => $main['side'], 'movement' => $main['movement'],
+                    'balance' => $main['balance'], 'main_class' => $main['name']];
+            } else {
+                $tb = collect($accounts)->firstWhere('row', (int) substr($data['account'], 3));
+            }
             if ($tb === null) {
                 return $refuse('account', __('audit_plan.sampling.errors.no_population'));
             }
@@ -149,14 +178,18 @@ class SamplingActions
                 if (($read['usage'] ?? null) !== null) {
                     AiBudget::record($user->id, 'sales_list', $read['usage']);
                 }
-                $rows = ($read['accounts'] ?? []) !== [] ? RevenueSampling::ledgerPopulation($read, $tb['number'], $tb['name'], $tb['side'])
-                    : RevenueSampling::onSide($read['rows'], $tb['side']);
+                $rows = match (true) {
+                    ($read['accounts'] ?? []) === [] => RevenueSampling::onSide($read['rows'], $tb['side']),
+                    $main !== null                   => RevenueSampling::mainPopulation($read, $main)['rows'],
+                    default                          => RevenueSampling::ledgerPopulation($read, $tb['number'], $tb['name'], $tb['side']),
+                };
                 $source = $statement->getClientOriginalName();
             } else {
                 if ($plan->sales === null) {
                     return $refuse('account', __('audit_plan.sampling.errors.no_list_for_account'));
                 }
-                $rows = RevenueSampling::ledgerPopulation($plan->sales, $tb['number'], $tb['name'], $tb['side']);
+                $rows = $main !== null ? RevenueSampling::mainPopulation($plan->sales, $main)['rows']
+                    : RevenueSampling::ledgerPopulation($plan->sales, $tb['number'], $tb['name'], $tb['side']);
                 $source = $plan->sales['name'] ?? null;
             }
             if ($rows === []) {
@@ -185,17 +218,25 @@ class SamplingActions
             return $refuse('year_override', __('engagement.sampling.errors.other_year', ['count' => $outside, 'total' => count($dates), 'from' => $from, 'to' => $to]));
         }
         $raw = RevenueSampling::draw($rows, $version->performance, $data['assurance'], null, $data['method'], (int) ($data['strata'] ?? 3),
-            (float) ($data['expected'] ?? 0), $data['cap_decision'] ?? null);
+            (float) ($data['expected'] ?? 0), $data['cap_decision'] ?? null, $targeted);
         if (! empty($raw['needs_decision'])) {
             return $refuse('cap_decision', __('engagement.sampling.errors.above_cap', ['n' => number_format($raw['calculated_size']), 'cap' => $raw['cap'],
                 'cf' => $raw['achieved_cf_at_cap'] ?? '—']));
+        }
+        // A targeted test's coverage: of the account's balance in the trial balance when it is one (else of the population).
+        if ($raw['targeted'] !== null) {
+            $balance = $tb === null ? null : abs((float) ($tb['balance'] ?? 0));
+            $base = $balance !== null && $balance > 0.005 ? $balance : (float) $raw['population']['total'];
+            $raw['targeted'] += ['coverage_of' => $balance !== null && $balance > 0.005 ? 'balance' : 'population', 'coverage_base' => round($base, 2)];
+            $raw['targeted']['coverage'] = $base > 0 ? round($raw['targeted']['total'] / $base * 100, 1) : null;
         }
         $drawn = RevenueSampling::keepRows($raw, $rows) + ['materiality_version_id' => $version->id, 'materiality_version' => $version->version,
             'cap_justification' => trim((string) ($data['cap_justification'] ?? '')) ?: null, 'decided_by' => $raw['cap_decision'] ? $user->name : null,
             'year_override' => trim((string) ($data['year_override'] ?? '')) ?: null];
         $samples[] = ['id' => $id, 'account' => $data['account'], 'account_name' => $name, 'source' => $source, 'results' => [],
             // The account in the trial balance: its side, the year's movement on it and its balance, against the population.
-            'tb' => $tb === null ? null : ['side' => $tb['side'], 'movement' => $tb['movement'], 'balance' => $tb['balance'], 'main_class' => $tb['main_class']]] + $drawn;
+            'tb' => $tb === null ? null : ['side' => $tb['side'], 'movement' => $tb['movement'], 'balance' => $tb['balance'], 'main_class' => $tb['main_class']]
+                + ($main === null ? [] : ['accounts' => $main['count']])] + $drawn;
         $plan->sampling = ['samples' => $samples];
         $plan->updated_by = $user->id;
         $plan->save();

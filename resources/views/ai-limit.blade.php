@@ -152,7 +152,7 @@
       </div>
       <div class="acts">
         <a class="btn ghost" href="javascript:history.length > 1 ? history.back() : location.assign('/')">{{ __('auth_pages.ai_limit.back') }}</a>
-        <a class="btn" href="/">{{ __('auth_pages.ai_limit.home') }}</a>
+        <a class="btn" href="/home">{{ __('auth_pages.ai_limit.home') }}</a>
       </div>
     </section>
   </div>

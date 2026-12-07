@@ -63,7 +63,7 @@ class ErrorHandlingTest extends TestCase
     {
         $this->getJson('/api/v1/does-not-exist')
             ->assertStatus(404)
-            ->assertExactJson(['status' => 'error', 'message' => 'Route not found']);
+            ->assertExactJson(['status' => 'error', 'code' => 'route_not_found', 'message' => 'Route not found']);
     }
 
     public function test_unexpected_exception_shows_its_message_only_while_debugging(): void

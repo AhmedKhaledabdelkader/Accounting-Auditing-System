@@ -103,6 +103,8 @@ final class CurrentYearStatements
         $partnersCurrent = in_array($inputs['partners_current'] ?? null, ['liability', 'equity'], true) ? $inputs['partners_current'] : $priorPartners;
         ['catalogue' => $catalogue, 'profile' => $profile, 'mapping' => $mapping, 'rows' => $rows] = $this->source->read($run, $templateVersion,
             ['overrides' => $report['overrides'] ?? [], 'excluded' => $report['excluded'] ?? [], 'tags' => $report['tags'] ?? [], 'partners_current' => $partnersCurrent]);
+        // Lines last year's statements show under the non-current liabilities (other provisions): there this year too.
+        $catalogue = $catalogue->withNonCurrent(PriorYearResolver::nonCurrentLines($report['prior']['file'] ?? null, $report['prior']['file_rows'] ?? []));
         // The approved openings' rows (Step B) count everywhere but where the trial balance itself is read: its checks,
         // the accounts step's totals (D1), whether it has opening balances, and its openings against last year's.
         $plan = $report['approved_opening'] ?? null;
@@ -277,7 +279,8 @@ final class CurrentYearStatements
         $overdraft = abs($sofp['figures']['sofp.bank_overdraft']->amount ?? 0.0) > 0.005 || abs(($base['sofp.bank_overdraft'] ?? null)?->amount ?? 0.0) > 0.005;
         $fields  = $this->intake->fields($profile, $mapping, $tbZakat, $adjusted['zakat'], $is['figures']['is.profit_before_zakat']->amount, $inputs, $catalogue,
             $notes['schedules'], ($aggregated['sofp.murabaha_loans_non_current']['closing'] ?? null)?->amount ?? 0.0, $overdraft,
-            $retained['amount']->isMissing() ? 0.0 : $retained['amount']->amount, $priorPartners);
+            $retained['amount']->isMissing() ? 0.0 : $retained['amount']->amount, $priorPartners,
+            CashFlowBuilder::proceedsFromTrialBalance($notes['schedules'], $disposalResult));
 
         // Whole riyals (Q27): each total's rounding difference on one line under it, the user's choice or the largest.
         $limit   = (float) config('financial_statements.rounding_limit', 5);
@@ -403,7 +406,14 @@ final class CurrentYearStatements
         $noteItems = [];
         if ($source === 'statements' && isset($prior['file']['document'])) {
             $accounts = array_map(fn ($b) => $this->breakdowns->accounts($context, $b['lines']), $breakdowns);
-            [$breakdowns, $noteItems] = PriorNoteItems::apply($breakdowns, $accounts, $prior['file'], $prior['file_rows'] ?? [], $report['notes']['items'] ?? []);
+            // The classifications offered for each note's accounts: every sub-class the trial balance has under their main classes.
+            // (Not the approved openings' difference rows: no classification of the client's.)
+            $classRows = array_filter($byRow, fn ($n) => ! ApprovedOpening::isRow($n), ARRAY_FILTER_USE_KEY);
+            $classes = array_map(function (array $on) use ($classRows) {
+                $mains = array_filter(array_column(array_filter($on, fn ($a) => ! (ctype_digit((string) $a['ref']) && ApprovedOpening::isRow((int) $a['ref']))), 'main'));
+                return array_values(array_unique(array_filter(array_map(fn ($r) => in_array(trim((string) ($r['main_class'] ?? '')), $mains, true) ? trim((string) ($r['sub_class'] ?? '')) : '', $classRows))));
+            }, $accounts);
+            [$breakdowns, $noteItems] = PriorNoteItems::apply($breakdowns, $accounts, $prior['file'], $prior['file_rows'] ?? [], $report['notes']['items'] ?? [], $classes);
             $breakdowns = PriorNoteItems::fromLines($breakdowns, ($cmpSofp ?? []) + ($cmpIs ?? []), $catalogue);
         }
         // With last year's statements from a PDF: the PPE note by last year's categories (R13); its movement is the note's

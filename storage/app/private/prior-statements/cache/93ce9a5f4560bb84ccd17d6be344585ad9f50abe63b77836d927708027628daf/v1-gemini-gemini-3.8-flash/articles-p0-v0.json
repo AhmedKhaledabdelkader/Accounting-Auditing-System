@@ -1,0 +1,43 @@
+{
+    "input": {
+        "capital": 550000,
+        "share_value": 10,
+        "partners": [
+            {
+                "name": "ريان عبدالله عامر القائدي",
+                "share_value": 10,
+                "nationality": "السعودية",
+                "shares": 13750,
+                "percentage": null
+            },
+            {
+                "share_value": 10,
+                "nationality": "السعودية",
+                "name": "وائل عبدالله عامر القائدي",
+                "percentage": null,
+                "shares": 13750
+            },
+            {
+                "percentage": null,
+                "shares": 13750,
+                "name": "لؤي عبدالله عامر القائدي",
+                "share_value": 10,
+                "nationality": "السعودية"
+            },
+            {
+                "nationality": "السعودية",
+                "share_value": 10,
+                "shares": 13750,
+                "percentage": null,
+                "name": "نادين عبدالله عامر القائدي"
+            }
+        ],
+        "shares_total": 55000
+    },
+    "usage": {
+        "input": 12648,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2536
+    }
+}

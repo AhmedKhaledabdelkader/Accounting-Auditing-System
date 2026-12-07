@@ -33,6 +33,50 @@ class EngagementController extends Controller
         return response()->json(Board::present($engagement->status($company, Engagement::year($request, $company))));
     }
 
+    /**
+     * Every audit file's status at once (B8: the home page asked one per client). A file is a client's year with statements
+     * (the latest report of each client and year), most recently changed first; or the files asked for (`files=id:year,…`).
+     */
+    public function index(Request $request, Engagement $engagement): JsonResponse
+    {
+        $request->validate(['files' => ['nullable', 'string', 'max:5000', 'regex:/^[0-9a-f-]{36}:\d{4}(,[0-9a-f-]{36}:\d{4})*$/i'],
+            'limit' => ['nullable', 'integer', 'between:1,100'], 'mine' => ['nullable', 'boolean']]);
+        $limit = (int) ($request->query('limit') ?? 50);
+        // B3 «ملفاتي»: only the files whose team the user is on.
+        $mine = $request->boolean('mine') ? array_flip(\App\Services\Access\Team::filesOf($request->user())) : null;
+
+        if ($request->filled('files')) {
+            $wanted = array_slice(array_unique(explode(',', strtolower((string) $request->query('files')))), 0, $limit);
+            $pairs = array_map(fn ($f) => [explode(':', $f)[0], (int) explode(':', $f)[1]], $wanted);
+        } else {
+            $pairs = [];
+            $reports = \App\Models\FinancialReport::whereNotNull('company_id')->orderByDesc('updated_at')->get(['company_id', 'period_end', 'updated_at']);
+            foreach ($reports as $r) {
+                if ($mine !== null && ! isset($mine[$r->company_id])) {
+                    continue;
+                }
+                $key = $r->company_id.':'.$r->period_end->format('Y');
+                $pairs[$key] ??= [$r->company_id, (int) $r->period_end->format('Y')];
+                if (count($pairs) >= $limit) {
+                    break;
+                }
+            }
+            $pairs = array_values($pairs);
+        }
+
+        // The office's own clients only (the model's scope): another office's id is left out, as if it did not exist.
+        $ids = array_unique(array_column($pairs, 0));
+        $companies = \App\Models\Company::whereIn('id', $mine === null ? $ids : array_values(array_filter($ids, fn ($id) => isset($mine[$id]))))->get()->keyBy('id');
+        $out = [];
+        foreach ($pairs as [$id, $year]) {
+            if (($company = $companies->get($id)) !== null && $year >= 2000 && $year <= 2100) {
+                $out[] = Board::present($engagement->status($company, $year));
+            }
+        }
+
+        return response()->json(['engagements' => $out]);
+    }
+
     /** Signs a step off in a role (or takes it back with `off`): refused when the step isn't done, is blocked, or the same person signs twice. */
     public function sign(Request $request, string $id, string $step, Engagement $engagement): JsonResponse
     {

@@ -243,7 +243,7 @@ final class SalesListReader
         return ['kind' => ($in['kind'] ?? 'invoices') === 'statement' ? 'statement' : 'invoices', 'columns' => [], 'accounts' => [], 'rows' => $rows, 'usage' => $answer->usage];
     }
 
-    private static function text(mixed $v): ?string
+    public static function text(mixed $v): ?string
     {
         $t = trim((string) $v);
 
@@ -251,7 +251,7 @@ final class SalesListReader
     }
 
     /** A date as Y-m-d where it reads as one (an Excel serial number too), else as written. */
-    private static function date(mixed $v): ?string
+    public static function date(mixed $v): ?string
     {
         if ($v === null || trim((string) $v) === '') {
             return null;

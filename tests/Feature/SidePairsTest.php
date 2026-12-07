@@ -29,6 +29,8 @@ class SidePairsTest extends TestCase
         Http::preventStrayRequests();
         Storage::fake('local');
         config(['classification.cache.enabled' => true]);
+        // What is remembered and reused, as before B4 (answers kept at once): the approval is ClassificationMemoryApprovalTest's.
+        config(['classification.cache.require_approval' => false]);
         $this->fakeLlm($this->standardStructure(), function ($call, array $requested) {
             array_push($this->asked, ...$requested);
 

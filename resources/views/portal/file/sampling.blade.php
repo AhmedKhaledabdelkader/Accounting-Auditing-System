@@ -8,7 +8,7 @@
     $sales = $s['sales'];
     $samples = $s['samples'];
     $open = collect($samples)->firstWhere('id', request('sample')) ?? (count($samples) ? end($samples) : null);
-    $conclusionClass = ['acceptable' => 'ok', 'above_trivial' => 'warn', 'material' => 'bad', 'partial' => 'warn', 'pending' => 'info'];
+    $conclusionClass = ['acceptable' => 'ok', 'misstated' => 'warn', 'material' => 'bad', 'partial' => 'warn', 'pending' => 'info'];
   @endphp
 
   {{-- The materiality the samples rest on, as fixed in step 12 (locked here). --}}
@@ -25,7 +25,6 @@
       <div class="lock" data-locked-materiality>
         <span>🔒 {{ __('audit_plan.materiality.overall') }}: <b>{{ $money($m['overall_rounded']) }}</b></span>
         <span>{{ __('audit_plan.materiality.performance') }}: <b>{{ $money($m['performance']) }}</b></span>
-        <span>{{ __('audit_plan.materiality.trivial') }}: <b>{{ $money($m['trivial']) }}</b></span>
         @unless ($m['saved'])<span class="pill warn">{{ __('audit_plan.materiality.not_saved') }}</span>@endunless
       </div>
     @endif
@@ -101,12 +100,8 @@
           <div class="field" style="flex:2 1 320px"><label for="sacc">{{ __('audit_plan.sampling.account_tb') }}</label>
             <select id="sacc" name="account" data-account-select>
               @if ($tbAccounts === [] && $s['accounts'] === [])<option value="">{{ __('audit_plan.sampling.no_accounts') }}</option>@endif
-              @foreach (collect($tbAccounts)->groupBy(fn ($a) => $a['main_class'] ?? '—') as $class => $accounts)
-                <optgroup label="{{ $class }}">
-                  @foreach ($accounts as $a)
-                    <option value="tb:{{ $a['row'] }}" @selected(old('account') === 'tb:'.$a['row'])>{{ $a['number'] ? $a['number'].' — ' : '' }}{{ $a['name'] }} ({{ __("audit_plan.sampling.sides.{$a['side']}") }} {{ $money($a['movement'] ?? $a['balance']) }})</option>
-                  @endforeach
-                </optgroup>
+              @foreach ($mainAccounts as $a)
+                <option value="{{ $a['key'] }}" @selected(old('account') === $a['key'])>{{ $a['name'] }} ({{ __('audit_plan.sampling.sub_accounts', ['count' => $a['count']]) }}، {{ __("audit_plan.sampling.sides.{$a['side']}") }} {{ $money($a['movement'] ?? $a['balance']) }})</option>
               @endforeach
               @if ($tbAccounts === [] && $s['accounts'] !== [])
                 <optgroup label="{{ __('audit_plan.sampling.file_populations') }}">
@@ -122,6 +117,15 @@
             <span class="note">{{ __('audit_plan.sampling.statement_hint') }}</span></div>
           <div class="field"><label for="smethod">{{ __('audit_plan.sampling.method') }}</label>
             <select id="smethod" name="method">@foreach (\App\Services\Audit\RevenueSampling::METHODS as $k)<option value="{{ $k }}">{{ __("audit_plan.sampling.methods.{$k}") }}</option>@endforeach</select></div>
+          {{-- Targeted testing (the primary method): the threshold, the rest sampled or not (then a justification). --}}
+          <div class="field" style="max-width:200px"><label for="stt">{{ __('audit_plan.sampling.targeted.threshold') }}</label>
+            <select id="stt" name="threshold_type"><option value="pm_percent" @selected(old('threshold_type', 'pm_percent') === 'pm_percent')>{{ __('audit_plan.sampling.targeted.threshold_pm') }}</option><option value="amount" @selected(old('threshold_type') === 'amount')>{{ __('audit_plan.sampling.targeted.threshold_amount') }}</option></select>
+            <input name="threshold_value" type="number" step="0.01" min="0.01" value="{{ old('threshold_value', 50) }}" dir="ltr"></div>
+          <div class="field"><label for="srem">{{ __('audit_plan.sampling.targeted.remainder_method') }}</label>
+            <select id="srem" name="remainder">@foreach (\App\Services\Audit\RevenueSampling::REMAINDERS as $k)<option value="{{ $k }}" @selected(old('remainder', 'mus') === $k)>{{ __("audit_plan.sampling.targeted.remainders.{$k}") }}</option>@endforeach</select></div>
+          <div class="field" style="flex:2 1 320px"><label for="srj">{{ __('audit_plan.sampling.targeted.justification') }}</label>
+            <input id="srj" name="remainder_justification" maxlength="2000" value="{{ old('remainder_justification') }}">
+            @error('remainder_justification')<span class="msg bad">{{ $message }}</span>@enderror</div>
           <div class="field" style="max-width:140px"><label for="sstrata">{{ __('audit_plan.sampling.strata') }}</label>
             <input id="sstrata" name="strata" type="number" min="2" max="10" value="3" dir="ltr"></div>
           <div class="field"><label for="sa">{{ __('audit_plan.sampling.assurance') }}</label>
@@ -227,7 +231,7 @@
           <span>{{ __('audit_plan.sampling.tested', ['tested' => $open['tested'], 'count' => count($open['items'])]) }}</span>
           <span class="pill {{ $conclusionClass[$open['conclusion']] }}">{{ __("audit_plan.sampling.conclusions.{$open['conclusion']}") }}</span>
         </div>
-        <p class="note">{{ __("audit_plan.sampling.conclusion_text.{$open['conclusion']}", ['pm' => $money($m['performance']), 'trivial' => $money($m['trivial']), 'projected' => $money($open['projected'])]) }}</p>
+        <p class="note">{{ __("audit_plan.sampling.conclusion_text.{$open['conclusion']}", ['pm' => $money($m['performance']), 'projected' => $money($open['projected'])]) }}</p>
         <p><a class="btn small" href="{{ route('clients.sampling.export', [$company, 'year' => $year, 'sample' => $open['id']]) }}" download>{{ __('audit_plan.sampling.export') }}</a></p>
 
         <form method="POST" action="{{ route('clients.sampling.results', [$company, $open['id']]) }}" data-sample-results>@csrf

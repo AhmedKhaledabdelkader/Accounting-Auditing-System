@@ -36,8 +36,7 @@ final class ProceduresExport
         $sum->setCellValue('A1', $t('title').' — '.$company->name_ar);
         $sum->setCellValue('A2', Workspace::periodText($company, $year));
         $sum->getStyle('A1')->getFont()->setBold(true)->setSize(14);
-        $sum->setCellValue('A3', __('audit_plan.materiality.overall').': '.self::money($m['overall_rounded']).'   —   '.__('audit_plan.materiality.performance').': '.self::money($m['performance'])
-            .'   —   '.__('audit_plan.materiality.trivial').': '.self::money($m['trivial']));
+        $sum->setCellValue('A3', __('audit_plan.materiality.overall').': '.self::money($m['overall_rounded']).'   —   '.__('audit_plan.materiality.performance').': '.self::money($m['performance']));
         $cols = [$t('col.code'), $t('col.area'), $t('col.balance'), $t('col.significant'), $t('col.procedures'), $t('col.done'), $t('col.exception'), $t('col.na'), $t('col.pending'),
             $t('col.status'), $t('col.prepared'), $t('col.reviewed')];
         $sum->fromArray($cols, null, 'A5');

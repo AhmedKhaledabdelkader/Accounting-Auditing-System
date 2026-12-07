@@ -21,12 +21,21 @@ use App\Models\Company;
  * - `strata_amount` / `strata_date` (non-statistical, stratified): the rest split into strata by amount (bands of equal value)
  *   or by month; the same size, shared out by the strata's value (one at least in each), picked at random in each. Projected:
  *   each stratum's misstatement as a share of the entries tested × the stratum's value.
+ * - `targeted` (targeted testing, ISA 500 A53, the primary method): every entry at or above a threshold the reviewer sets (an
+ *   amount, or a share of the performance materiality; never above it, the key items stay) is tested in full, its coverage
+ *   of the population shown. The entries selected are out of the rest before anything else is drawn; the rest is then
+ *   sampled by one of the methods above, or left untested with a written justification kept in the working paper (the
+ *   untested remainder is said, never projected).
  * The key items' misstatements count as found, never projected. The accountant gives each entry's audited amount; the
  * misstatement is the book amount less it (an overstatement of revenue positive). Config: audit.sampling.
  */
 final class RevenueSampling
 {
-    public const METHODS = ['mus', 'strata_amount', 'strata_date'];
+    /** `targeted` first: the primary method (2026-12-08, ISA 530 A11 / ISA 500 A53 — selecting specific items). */
+    public const METHODS = ['targeted', 'mus', 'strata_amount', 'strata_date'];
+
+    /** What follows a targeted test on the rest of the population: nothing (justified), or a sample by one of the methods. */
+    public const REMAINDERS = ['none', 'mus', 'strata_amount', 'strata_date'];
 
     /**
      * @param array $materiality Materiality::build()
@@ -51,7 +60,7 @@ final class RevenueSampling
             'returns' => round($returned, 2), 'net' => round($sold - $returned, 2)];
         $reconciliation = $revenue === null ? null : ['revenue' => $revenue, 'list' => $population['net'], 'list_gross' => $population['sales'],
             'difference' => round($population['net'] - $revenue, 2), 'difference_gross' => round($population['sales'] - $revenue, 2),
-            'agrees' => $materiality['trivial'] !== null && min(abs($population['net'] - $revenue), abs($population['sales'] - $revenue)) <= $materiality['trivial']];
+            'agrees' => min(abs($population['net'] - $revenue), abs($population['sales'] - $revenue)) <= (float) config('financial_statements.rounding_limit', 5)];   // within rounding (B7: no trivial threshold)
 
         // The file's dates against the year's period: a list of another year (a 2024 statement for a 2023 sample) is said plainly.
         $dates = array_values(array_filter(array_map(fn ($r) => $r['kind'] === 'sale' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $r['date']) ? $r['date'] : null, $rows)));
@@ -66,7 +75,7 @@ final class RevenueSampling
             $accounts[] = ['key' => $key, 'name' => $p['name'], 'role' => $p['role'], 'count' => count($p['rows']), 'total' => round(array_sum(array_column($p['rows'], 'amount')), 2)];
         }
 
-        $samples = array_map(fn ($s) => self::evaluate($s, $sales, $performance, $materiality['trivial']), self::samples($plan->sampling));
+        $samples = array_map(fn ($s) => self::evaluate($s, $sales, $performance), self::samples($plan->sampling));
 
         return ['sales' => $sales, 'population' => $population, 'accounts' => $accounts, 'reconciliation' => $reconciliation, 'samples' => $samples,
             'sample' => $samples[0] ?? null, 'performance' => $performance];
@@ -140,6 +149,78 @@ final class RevenueSampling
         return $out;
     }
 
+    /** Whether a sample was drawn on the trial balance (an account `tb:<row>`, a main account `main:<class>`), not on the sales list. */
+    public static function fromTrialBalance(array $sample): bool
+    {
+        $account = (string) ($sample['account'] ?? '');
+
+        return str_starts_with($account, 'tb:') || str_starts_with($account, 'main:');
+    }
+
+    /**
+     * The main accounts of the trial balance (its main classes), the populations the accountant samples (2026-12-07: «المجتمع
+     * بيكون للحسابات الرئيسية بس مش الفرعية»): each with its sub-accounts, its natural side (the side most of its movement is
+     * on), the year's movement on that side and its balance. In the trial balance's order.
+     *
+     * @param list<array> $accounts trialBalanceAccounts()
+     * @return list<array{key: string, name: string, accounts: list<array>, count: int, side: string, movement: ?float, balance: float}>
+     */
+    public static function mainAccounts(array $accounts): array
+    {
+        $groups = [];
+        foreach ($accounts as $a) {
+            $class = trim((string) ($a['main_class'] ?? ''));
+            if ($class !== '') {
+                $groups[$class][] = $a;
+            }
+        }
+        $out = [];
+        foreach ($groups as $class => $list) {
+            $weight = ['debit' => 0.0, 'credit' => 0.0];
+            foreach ($list as $a) {
+                $weight[$a['side']] += abs((float) ($a['movement'] ?? $a['balance']));
+            }
+            $side = $weight['credit'] > $weight['debit'] ? 'credit' : 'debit';
+            $movement = null;
+            $balance = 0.0;
+            foreach ($list as $a) {
+                if ($a['movement'] !== null && $a['side'] === $side) {
+                    $movement = round(($movement ?? 0) + $a['movement'], 2);
+                }
+                $balance += $a['side'] === $side ? $a['balance'] : -$a['balance'];
+            }
+            $out[] = ['key' => 'main:'.$class, 'name' => $class, 'accounts' => $list, 'count' => count($list), 'side' => $side, 'movement' => $movement,
+                'balance' => round($balance, 2)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * A main account's population in the accounts' statements file: the entries of each of its sub-accounts on that account's
+     * natural side; else the main account's own statement (by its name). Each entry keeps its index in the file.
+     *
+     * @return array{rows: array<int, array>, found: int}
+     */
+    public static function mainPopulation(array $sales, array $main): array
+    {
+        $rows = [];
+        $found = 0;
+        foreach ($main['accounts'] as $a) {
+            $own = self::ledgerPopulation($sales, $a['number'], $a['name'], $a['side']);
+            if ($own !== []) {
+                $found++;
+                $rows += $own;
+            }
+        }
+        if ($rows === []) {
+            $rows = self::ledgerPopulation($sales, null, $main['name'], $main['side']);
+        }
+        ksort($rows);
+
+        return ['rows' => $rows, 'found' => $found];
+    }
+
     /**
      * An account's population in the accounts' statements file: its entries on its natural side (the debits of an expense or a
      * receivable, the credits of revenue or a payable), found by the account's number, else its name. Each entry with its index
@@ -199,8 +280,16 @@ final class RevenueSampling
      * @param array<int, array> $rows the population's entries, by their index in the list
      * @return array the sample (without its id, account and results)
      */
-    public static function draw(array $rows, float $performance, string $assurance, ?int $seed = null, string $method = 'mus', int $strata = 3, float $expected = 0.0, ?string $capDecision = null): array
+    public static function draw(array $rows, float $performance, string $assurance, ?int $seed = null, string $method = 'mus', int $strata = 3, float $expected = 0.0, ?string $capDecision = null,
+        ?array $targeted = null): array
     {
+        // Targeted testing: the threshold (never above the performance materiality), and the method of the rest (or none).
+        $threshold = $performance;
+        $restMethod = $method;
+        if ($method === 'targeted') {
+            $threshold = min(self::threshold($targeted ?? [], $performance), $performance);
+            $restMethod = $targeted['remainder'] ?? 'none';
+        }
         $cfg = (array) config('audit.sampling');
         $factor = (float) ($cfg['factors'][$assurance] ?? $cfg['factors'][$cfg['default_assurance']]);
         $expansion = (float) ($cfg['expansion'][$assurance] ?? 1.6);
@@ -211,9 +300,12 @@ final class RevenueSampling
             if (($r['kind'] ?? 'sale') !== 'sale') {
                 continue;
             }
-            // A key item (at or above the performance materiality): tested in full, outside the cap.
+            // A key item (at or above the performance materiality): tested in full, outside the cap. Under a targeted test,
+            // every entry at or above its threshold too.
             if ($r['amount'] >= $performance) {
                 $selected[$i] = ['reason' => 'key'];
+            } elseif ($r['amount'] >= $threshold) {
+                $selected[$i] = ['reason' => 'targeted'];
             } else {
                 $rest[$i] = $r;
             }
@@ -223,7 +315,7 @@ final class RevenueSampling
         $restTotal = array_sum(array_column($rest, 'amount'));
         // n = ceil(remainder × CF ÷ (PM − expected × expansion)): the representative part, over the rest only.
         $tolerable = $performance - max(0.0, $expected) * $expansion;
-        $asked = $rest === [] || $restTotal <= 0 ? 0 : ($tolerable <= 0 ? count($rest) : (int) ceil($restTotal * $factor / $tolerable));
+        $asked = $rest === [] || $restTotal <= 0 || $restMethod === 'none' ? 0 : ($tolerable <= 0 ? count($rest) : (int) ceil($restTotal * $factor / $tolerable));
         // The office's cap and floor (audit.sampling.limits) on n only: a share of the rest's invoices, never more than 50 nor fewer than 5.
         $limits = self::limits(count($rest));
         $decision = null;
@@ -235,7 +327,7 @@ final class RevenueSampling
             $decision = $capDecision;
             $size = $decision === 'full' ? $asked : $limits['max'];
         } else {
-            $size = max($limits['min'], $asked);
+            $size = $restMethod === 'none' ? 0 : max($limits['min'], $asked);
         }
         $size = (int) min(count($rest), $size);
         $interval = null;
@@ -244,7 +336,7 @@ final class RevenueSampling
             foreach (array_keys($rest) as $i) {
                 $selected[$i] = ['reason' => 'all'];
             }
-        } elseif ($size > 0 && $method === 'mus') {
+        } elseif ($size > 0 && $restMethod === 'mus') {
             $interval = $restTotal / $size;
             mt_srand($seed);
             $point = mt_rand() / mt_getrandmax() * $interval;
@@ -273,7 +365,7 @@ final class RevenueSampling
             }
             mt_srand();
         } elseif ($size > 0) {
-            $groups = $method === 'strata_date' ? self::byMonth($rest) : self::byAmount($rest, max(2, min(10, $strata)));
+            $groups = $restMethod === 'strata_date' ? self::byMonth($rest) : self::byAmount($rest, max(2, min(10, $strata)));
             $sizes = self::share($groups, $size);
             mt_srand($seed);
             foreach ($groups as $g => $members) {
@@ -294,7 +386,23 @@ final class RevenueSampling
         ksort($selected);
         $executed = count($selected) - $keysCount;
         // The confidence the sample really gives: executed n × PM ÷ remainder (3 or more: high assurance).
-        $achieved = $restTotal > 0 ? round($executed * $performance / $restTotal, 2) : null;
+        $achieved = $restTotal > 0 && $restMethod !== 'none' ? round($executed * $performance / $restTotal, 2) : null;
+        $populationTotal = round(array_sum(array_column($rows, 'amount')), 2);
+        // The targeted test as the working paper documents it: the threshold and its basis, the entries selected (count,
+        // value), their coverage of the population, what was done with the rest and why.
+        $target = null;
+        if ($method === 'targeted') {
+            $picked = array_keys(array_filter($selected, fn ($x) => in_array($x['reason'], ['key', 'targeted'], true)));
+            $value = array_sum(array_map(fn ($i) => (float) $rows[$i]['amount'], $picked));
+            $target = ['threshold_type' => $targeted['threshold_type'] ?? 'amount', 'threshold_value' => (float) ($targeted['threshold_value'] ?? 0),
+                'threshold' => round($threshold, 2), 'capped_at_pm' => self::threshold($targeted ?? [], $performance) > $performance,
+                'count' => count($picked), 'total' => round($value, 2),
+                'coverage' => $populationTotal > 0 ? round($value / $populationTotal * 100, 1) : null,
+                'remainder' => $restMethod, 'remainder_count' => count($rest), 'remainder_total' => round($restTotal, 2),
+                'remainder_tested' => $restMethod === 'none' ? 0 : $executed,
+                'justification' => $restMethod === 'none' ? (trim((string) ($targeted['justification'] ?? '')) ?: null) : null,
+                'basis' => trim((string) ($targeted['basis'] ?? '')) ?: null];
+        }
 
         return ['method' => $method, 'assurance' => $assurance, 'factor' => $factor, 'expansion' => $expansion, 'expected' => round(max(0.0, $expected), 2),
             'seed' => $seed, 'performance' => $performance,
@@ -304,9 +412,17 @@ final class RevenueSampling
             'achieved_cf' => $achieved, 'achieved_level' => self::level($achieved),
             // What the method asked for (key items + n) and the office's limits n was brought into.
             'asked' => $keysCount + $asked, 'limits' => $limits,
-            'strata' => array_values($bands), 'drawn_at' => now()->toIso8601String(),
-            'population' => ['count' => count(array_filter($rows, fn ($r) => ($r['kind'] ?? 'sale') === 'sale')), 'total' => round(array_sum(array_column($rows, 'amount')), 2)],
+            'strata' => array_values($bands), 'drawn_at' => now()->toIso8601String(), 'remainder_method' => $restMethod, 'targeted' => $target,
+            'population' => ['count' => count(array_filter($rows, fn ($r) => ($r['kind'] ?? 'sale') === 'sale')), 'total' => $populationTotal],
             'selected' => array_map(fn ($i, $s) => ['index' => $i] + $s, array_keys($selected), $selected)];
+    }
+
+    /** A targeted test's threshold: the amount, or the share of the performance materiality. */
+    public static function threshold(array $targeted, float $performance): float
+    {
+        $value = (float) ($targeted['threshold_value'] ?? 0);
+
+        return round(($targeted['threshold_type'] ?? 'amount') === 'pm_percent' ? $performance * $value / 100 : $value, 2);
     }
 
     /** The assurance a confidence factor gives: high at 3 or more, moderate at 2.3, low at 1.6, else below. */
@@ -404,7 +520,7 @@ final class RevenueSampling
      * A sample with its entries, its results and what they come to: tested value and coverage, the misstatement found (book
      * less audited, the entries given), the projection on the population, and the conclusion against the materiality.
      */
-    public static function evaluate(array $s, array $sales, ?float $performance, ?float $trivial): array
+    public static function evaluate(array $s, array $sales, ?float $performance): array
     {
         $rows = $sales['rows'] ?? [];
         $results = (array) ($s['results'] ?? []);
@@ -420,15 +536,16 @@ final class RevenueSampling
         $tested = array_filter($items, fn ($i) => $i['audited'] !== null);
         $found = round(array_sum(array_map(fn ($i) => $i['misstatement'], $tested)), 2);
         $projected = 0.0;
-        $method = $s['method'] ?? 'mus';
+        // The method the rest was sampled by (a targeted test's remainder, or the sample's own method).
+        $method = $s['remainder_method'] ?? ($s['method'] ?? 'mus');
         foreach ($tested as $i) {
-            if (in_array($i['reason'], ['key', 'all'], true)) {
+            if (in_array($i['reason'], ['key', 'targeted', 'all'], true)) {
                 $projected += $i['misstatement'];   // tested in full: as found
             } elseif ($method === 'mus' && ($s['interval'] ?? null) && $i['amount'] > 0) {
                 $projected += $i['amount'] >= $s['interval'] ? $i['misstatement'] : $i['misstatement'] / $i['amount'] * $s['interval'];
             }
         }
-        if ($method !== 'mus') {
+        if (! in_array($method, ['mus', 'none'], true)) {
             foreach ($s['strata'] ?? [] as $band) {
                 $in = array_filter($tested, fn ($i) => ($i['stratum'] ?? null) === $band['label']);
                 $value = array_sum(array_column($in, 'amount'));
@@ -444,7 +561,7 @@ final class RevenueSampling
             $tested === [] => 'pending',
             count($tested) < count($items) => 'partial',
             $performance !== null && abs($projected) >= $performance => 'material',
-            $trivial !== null && abs($projected) > $trivial => 'above_trivial',
+            abs($projected) > 0.005 => 'misstated',   // under the performance materiality, accumulated in the misstatements' summary
             default => 'acceptable',
         };
 

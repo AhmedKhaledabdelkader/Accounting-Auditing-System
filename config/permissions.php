@@ -8,7 +8,7 @@
 return [
     'reports' => ['reports.view', 'reports.create', 'reports.edit', 'reports.finalize', 'reports.export'],
     'companies' => ['companies.view', 'companies.manage'],
-    'clients' => ['clients.view', 'clients.manage', 'clients.delete'],
+    'clients' => ['clients.view', 'clients.manage', 'clients.delete', 'clients.team'],
     'portal' => ['portal.use'],
     'classifier' => ['classify.view', 'classify.run', 'classify.correct'],
     'cache' => ['cache.view', 'cache.import', 'cache.review', 'cache.delete', 'cache.transfer'],

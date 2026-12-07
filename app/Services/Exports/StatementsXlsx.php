@@ -69,6 +69,20 @@ final class StatementsXlsx
             $sheet->setComments([]);
         }
 
+        // The company's currency (2026-12-08): the template's riyals («جميع المبالغ بالريال السعودي…») in it.
+        $currency = \App\Support\Currency::normalize(((array) ($payload['company'] ?? []))['currency'] ?? null);
+        if ($currency !== 'SAR') {
+            foreach ($book->getAllSheets() as $sheet) {
+                foreach ($sheet->getCellCollection()->getCoordinates() as $coord) {
+                    $cell = $sheet->getCell($coord);
+                    $v = $cell->getValue();
+                    if (is_string($v) && ! str_starts_with($v, '=') && ($l = \App\Support\Currency::localize($v, $currency)) !== $v) {
+                        $cell->setValueExplicit($l, DataType::TYPE_STRING);
+                    }
+                }
+            }
+        }
+
         $this->journal($book, $payload, $labels, $byRow);
         if ($draft) {
             $this->markDraft($book, $config['cover'], $payload, $savedAt, $labels);

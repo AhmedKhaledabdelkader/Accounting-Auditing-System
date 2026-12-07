@@ -15,7 +15,7 @@ class ApiVersioningTest extends TestCase
         $this->getJson('/api/v1/classification-cache/explain')->assertOk();
         $this->getJson('/api/v1/classify/jobs/does-not-exist')->assertNotFound();
 
-        $this->getJson('/api/classification-cache/explain')->assertNotFound()->assertExactJson(['status' => 'error', 'message' => 'Route not found']);
+        $this->getJson('/api/classification-cache/explain')->assertNotFound()->assertExactJson(['status' => 'error', 'code' => 'route_not_found', 'message' => 'Route not found']);
         $this->postJson('/api/classify/jobs')->assertNotFound();
     }
 

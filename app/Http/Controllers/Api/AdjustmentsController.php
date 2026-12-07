@@ -166,7 +166,7 @@ class AdjustmentsController extends Controller
         return $m !== null && $m->company_id === $company->id ? $m : null;
     }
 
-    /** A misstatement as the summary lists it (Misstatements::rows), with whether it is clearly trivial. */
+    /** A misstatement as the summary lists it (Misstatements::rows). */
     private function row(Company $company, Misstatement $m): array
     {
         $rows = Misstatements::rows($company, $m->year, AuditPlan::of($company, $m->year), MaterialityVersion::current($company, $m->year));

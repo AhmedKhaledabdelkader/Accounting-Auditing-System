@@ -21,7 +21,8 @@ class LlmTransport
 {
     public const ATTEMPTS = 3;
 
-    public const TIMEOUT = 120;
+    /** Seconds one request may take, by default (classification.request_timeout: CLASSIFIER_REQUEST_TIMEOUT). */
+    public const TIMEOUT = 240;
 
     public const DEFAULT_DELAY_MS = 1500;
 
@@ -50,7 +51,7 @@ class LlmTransport
                 $this->heartbeat->beat();
                 return $response;
             })
-            ->timeout(self::TIMEOUT)
+            ->timeout(max(30, (int) config('classification.request_timeout', self::TIMEOUT)))
             ->retry(self::ATTEMPTS, fn (int $attempt, Throwable $e) => $retryDelay($e) ?? 0, fn (Throwable $e) => $retryDelay($e) !== null)
             ->post($url, $body);
 

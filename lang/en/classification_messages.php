@@ -237,4 +237,6 @@ return [
         'not_export'    => 'This file is not a classification memory export.',
         'newer_version' => 'This export comes from a newer version of the program (format_version :version). Update the program first.',
     ],
+    // B4: a run's classification approved for the memory.
+    'memory_approved' => 'Classification approved: :count accounts kept in the classification memory.',
 ];

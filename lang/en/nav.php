@@ -17,7 +17,7 @@ return [
         'papers' => ['Working papers', 'Prepared by the AI reviewer from the documents of the client'],
         'recalc' => ['Recalculation', 'The AI reviewer recalculates provisions and depreciation'],
         'findings' => ['Audit findings', 'Differences between the documents, the trial balance and the recalculations'],
-        'materiality' => ['Materiality', 'Overall and performance materiality and the clearly trivial threshold'],
+        'materiality' => ['Materiality', 'Overall and performance materiality'],
         'sampling' => ['Samples', 'A sample on any account of the trial balance and its working paper'],
         'procedures' => ['Audit procedures', 'The audit program of each area: procedures, assertions, results and sign-off'],
         'engagement' => ['Engagement file', 'The six phases, each step\'s status and blockers, the next step'],

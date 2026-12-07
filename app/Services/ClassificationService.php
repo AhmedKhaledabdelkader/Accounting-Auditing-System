@@ -54,6 +54,12 @@ class ClassificationService
         private ClassificationCache $cache,
     ) {}
 
+    /** The classification memory this service reads and fills (a job sets its run, its file and whether to use it). */
+    public function memory(): ClassificationCache
+    {
+        return $this->cache;
+    }
+
     /**
      * Detects the structure and classifies in one go (sync endpoint): errors left after the retry abort, doubts become warnings.
      *

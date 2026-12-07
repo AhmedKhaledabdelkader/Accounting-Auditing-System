@@ -1,0 +1,168 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "type": "heading",
+                "rows": [],
+                "text": "شركة إعادة الشباب الطبية",
+                "number": null,
+                "columns": []
+            },
+            {
+                "text": "(شركة شخص واحد ذات مسؤولية محدودة)",
+                "columns": [],
+                "rows": [],
+                "number": null,
+                "type": "heading"
+            },
+            {
+                "text": "إيضاحات حول القوائم المالية (تتمة)",
+                "number": null,
+                "type": "heading",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "text": "للسنة المنتهية في ٣١ ديسمبر ٢٠٢٤م",
+                "number": null,
+                "columns": [],
+                "type": "heading",
+                "rows": []
+            },
+            {
+                "text": "(جميع المبالغ بالريال السعودي مالم يذكر خلاف ذلك)",
+                "columns": [],
+                "number": null,
+                "type": "paragraph",
+                "rows": []
+            },
+            {
+                "rows": [],
+                "number": "٧",
+                "type": "heading",
+                "columns": [],
+                "text": "٧- النقدية وما في حكمها"
+            },
+            {
+                "type": "table",
+                "rows": [
+                    {
+                        "cells": [
+                            "٥٥٦,٣١١",
+                            "١,٧٣٥,٥٤٥"
+                        ],
+                        "note": null,
+                        "label": "النقد لدى البنوك"
+                    },
+                    {
+                        "label": "النقد في الصندوق",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "١٢,٣٢٥"
+                        ]
+                    },
+                    {
+                        "label": "الإجمالي",
+                        "cells": [
+                            "٥٥٦,٣١١",
+                            "١,٧٤٧,٨٧٠"
+                        ],
+                        "note": null
+                    }
+                ],
+                "text": null,
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٤م"
+                    },
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٣م"
+                    }
+                ]
+            },
+            {
+                "type": "heading",
+                "rows": [],
+                "columns": [],
+                "number": "٨",
+                "text": "٨- مصاريف مدفوعة مقدما وارصدة مدينة أخرى"
+            },
+            {
+                "text": null,
+                "type": "table",
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٤م"
+                    },
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٣م"
+                    }
+                ],
+                "rows": [
+                    {
+                        "cells": [
+                            "٣٧٧,٦٥٤",
+                            "١٢١,٧٦٤"
+                        ],
+                        "note": null,
+                        "label": "ضريبة قيمة مضافة المدفوعة مقدما"
+                    },
+                    {
+                        "label": "مصاريف مدفوعة مقدما",
+                        "note": null,
+                        "cells": [
+                            "١١٩,٨٨٠",
+                            "١٨٩,٨٧٩"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "١٧٢,٣٩٠"
+                        ],
+                        "label": "ايرادات مستحقة"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "٤٩٧,٥٣٤",
+                            "٤٨٤,٠٣٣"
+                        ],
+                        "label": "الإجمالي"
+                    }
+                ]
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "type": "heading",
+                "number": "٩",
+                "text": "٩- المخزون"
+            },
+            {
+                "columns": [],
+                "number": null,
+                "rows": [],
+                "type": "paragraph",
+                "text": "يتمثل المخزون البالغ رصيده ٥٣٧,٧٦٨ ريال سعودي كما في ٣١ ديسمبر ٢٠٢٤م (٣١ ديسمبر ٢٠٢٣م ٤١٨,٨٩٣ ريال سعودي) في المواد الطبية ومستلزمات التجميل."
+            },
+            {
+                "columns": [],
+                "rows": [],
+                "type": "paragraph",
+                "number": null,
+                "text": "١٦"
+            }
+        ]
+    },
+    "usage": {
+        "input": 14150,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1908
+    }
+}

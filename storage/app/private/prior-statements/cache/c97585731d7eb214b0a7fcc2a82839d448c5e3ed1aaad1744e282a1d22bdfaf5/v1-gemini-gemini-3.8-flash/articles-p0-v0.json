@@ -1,0 +1,29 @@
+{
+    "input": {
+        "share_value": null,
+        "partners": [
+            {
+                "shares": null,
+                "percentage": 60,
+                "name": "سالم بن عبدالله الوهمي",
+                "share_value": null,
+                "nationality": "سعودي"
+            },
+            {
+                "shares": null,
+                "percentage": 40,
+                "name": "أحمد محمود الافتراضي",
+                "share_value": null,
+                "nationality": "مصري"
+            }
+        ],
+        "shares_total": null,
+        "capital": 1000000
+    },
+    "usage": {
+        "input": 1452,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1402
+    }
+}

@@ -46,7 +46,9 @@ class AccessTest extends TestCase
     {
         $this->signOut();
         $this->get('/financial-reports')->assertRedirect('/login');
-        $this->get('/')->assertRedirect('/login');
+        $this->get('/home')->assertRedirect('/login');
+        // The site's root opens the React front end, signed in or not.
+        $this->get('/')->assertRedirect(config('app.frontend_url'));
         $this->getJson('/api/v1/financial-reports')->assertUnauthorized();
         $this->get('/login')->assertOk()->assertSee('تسجيل الدخول');
     }
@@ -62,12 +64,12 @@ class AccessTest extends TestCase
         $this->post('/login', ['office_code' => 'main', 'username' => 'pending.one', 'password' => 'secret123'])->assertSessionHasErrors(['username' => 'حسابك بانتظار موافقة مدير النظام.']);
         $this->assertGuest();
         $this->post('/login', ['office_code' => 'main', 'username' => 'disabled-one', 'password' => 'secret123'])->assertSessionHasErrors(['username' => 'حسابك متوقف. يُرجى التواصل مع مدير النظام.']);
-        $this->post('/login', ['office_code' => 'main', 'username' => 'Sara', 'password' => 'secret123'])->assertRedirect('/');   // any case
+        $this->post('/login', ['office_code' => 'main', 'username' => 'Sara', 'password' => 'secret123'])->assertRedirect('/home');   // any case
         $this->assertAuthenticated();
         // The start page is the first page the role allows: the classifier for whoever may use it, else the reports.
-        $this->get('/')->assertRedirect('/financial-reports');
+        $this->get('/home')->assertRedirect('/financial-reports');
         $this->actingAs($this->user($this->role(['reports.view', 'classify.view'], ['name_ar' => 'محاسب مبوّب']), User::ACTIVE, 'omar'));
-        $this->get('/')->assertRedirect('/classifier');
+        $this->get('/home')->assertRedirect('/classifier');
     }
 
     public function test_sign_up_waits_for_the_admin_with_the_asked_role(): void
@@ -100,7 +102,7 @@ class AccessTest extends TestCase
             'reports.view', 'reports.create', 'reports.edit', 'reports.export'], $member->permissions());
 
         $this->actingAs($this->user($member));
-        $this->get('/')->assertRedirect('/classifier');
+        $this->get('/home')->assertRedirect('/classifier');
         $this->get('/classification-cache')->assertForbidden();
         $this->postJson('/api/v1/financial-reports/00000000-0000-0000-0000-000000000000/versions', ['kind' => 'final'])->assertForbidden();
     }
@@ -112,7 +114,7 @@ class AccessTest extends TestCase
 
         // The menu, with the accounts waiting for approval counted beside «المستخدمين».
         $this->get('/nope')->assertNotFound()->assertSee('الصفحة غير موجودة')->assertSee('المستخدمون')->assertSee('1 بانتظار الموافقة');
-        $this->post('/api/v1/nope')->assertNotFound()->assertExactJson(['status' => 'error', 'message' => 'Route not found']);
+        $this->post('/api/v1/nope')->assertNotFound()->assertExactJson(['status' => 'error', 'code' => 'route_not_found', 'message' => 'Route not found']);
     }
 
     public function test_each_user_keeps_their_own_column_order(): void
@@ -141,9 +143,10 @@ class AccessTest extends TestCase
     public function test_every_page_and_endpoint_needs_its_permission(): void
     {
         $catalogue = Role::catalogue();
-        $open = ['login', 'register', 'locale', 'logout', 'home', 'account', 'ai-limit', 'account.password', 'account.preferences', 'account.columns.reset', 'account.tokens.store', 'account.tokens.destroy',
+        $open = ['root', 'login', 'register', 'locale', 'logout', 'home', 'account', 'ai-limit', 'account.password', 'account.preferences', 'account.columns.reset', 'account.tokens.store', 'account.tokens.destroy',
             'sanctum.csrf-cookie', 'storage.local', 'storage.local.upload',
-            'api.me'];   // who is signed in (FE-18): every signed-in user, like «account»
+            'api.me',    // who is signed in (FE-18): every signed-in user, like «account»
+            'api.account.password', 'api.signup.roles'];   // one's own password, like «account.password»; the sign-up page's roles, like «register»
         foreach (Route::getRoutes() as $route) {
             $name = $route->getName();
             if ($name === null || in_array($name, $open, true) || str_starts_with($route->uri(), 'up') || str_starts_with($route->uri(), '_dusk')) {
@@ -205,7 +208,7 @@ class AccessTest extends TestCase
 
         $this->put("/admin/users/{$pending->id}/password", ['password' => 'newpass123'])->assertSessionHas('status');
         $this->signOut();
-        $this->post('/login', ['office_code' => 'main', 'username' => 'mona', 'password' => 'newpass123'])->assertRedirect('/');
+        $this->post('/login', ['office_code' => 'main', 'username' => 'mona', 'password' => 'newpass123'])->assertRedirect('/home');
     }
 
     public function test_the_admin_makes_roles_from_the_permission_list(): void

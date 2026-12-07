@@ -251,4 +251,6 @@ return [
         'not_export'    => 'هذا الملف ليس ملف تصدير لذاكرة التصنيف.',
         'newer_version' => 'ملف التصدير هذا من نسخة أحدث من البرنامج (format_version :version). حدّث البرنامج أولًا.',
     ],
+    // B4: a run's classification approved for the memory.
+    'memory_approved' => 'اعتُمد التصنيف وحُفظ :count حسابًا في ذاكرة التصنيف.',
 ];

@@ -16,6 +16,8 @@ class ClassifyTrialBalanceRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['file' => ['required', 'file', \App\Support\SpreadsheetFile::rule(), 'max:20480'], 'company_id' => ['nullable', 'uuid', 'exists:companies,id']];
+        // use_memory=false: every row goes to the AI, none is answered from the memory (B4: «تجاهل الذاكرة»).
+        return ['file' => ['required', 'file', \App\Support\SpreadsheetFile::rule(), 'max:20480'], 'company_id' => ['nullable', 'uuid', 'exists:companies,id'],
+            'use_memory' => ['nullable', 'boolean']];
     }
 }

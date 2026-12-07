@@ -109,6 +109,6 @@ class ClientFollowUpController extends Controller
 
     private function notFound(): JsonResponse
     {
-        return response()->json(['message' => 'الشركة غير موجودة.'], 404);
+        return response()->json(['message' => __('api_engagement.not_found.company')], 404);
     }
 }

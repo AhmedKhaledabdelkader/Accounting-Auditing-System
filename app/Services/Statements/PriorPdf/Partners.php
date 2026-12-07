@@ -229,6 +229,26 @@ final class Partners
         return array_values(array_unique(array_filter(explode(' ', ImportNormalizer::text($name)), fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, self::COMMON, true))));
     }
 
+    /** Words before or around a person's name that are no part of it: titles, account words. */
+    private const NOT_NAME = ['سيد', 'سيده', 'ساده', 'شيخ', 'دكتور', 'مهندس', 'استاذ', 'شريك', 'شركاء', 'سلف', 'سلفه', 'عهده', 'جاري', 'حساب',
+        'مستحق', 'مدين', 'دائن', 'قرض', 'تمويل'];
+
+    /**
+     * Whether two names are one person (2026-12-06: «نوره شلوان العتيبي» is not «سلف أ/ ماجد شلوان العتيبي», though the
+     * family names agree): the first name (the first word that is no title or account word) of each is in the other, and
+     * most of the shorter name's words are shared.
+     */
+    public static function samePerson(string $a, string $b): bool
+    {
+        $words = fn (string $n) => array_values(array_filter(self::telling($n), fn ($w) => ! in_array($w, self::NOT_NAME, true)));
+        [$x, $y] = [$words($a), $words($b)];
+        if ($x === [] || $y === [] || ! in_array($x[0], $y, true) || ! in_array($y[0], $x, true)) {
+            return false;
+        }
+
+        return count(array_intersect($x, $y)) >= min(2, count($x), count($y));
+    }
+
     /** The note titled as the capital note, when no statement line links to one. */
     private static function titled(array $doc): ?int
     {

@@ -646,15 +646,27 @@ class CacheImport
     {
         $byHash = [];
         foreach ($import->rows()->whereNotNull('sub_class')->where('approved', true)->get() as $row) {
-            $key = ClassificationKey::make($row->account_code, $row->account_name, $row->budget_value, null);
+            $key = ClassificationKey::make($row->account_code, $row->account_name, $row->budget_value, null, withBudget: true);   // an accountant's file keeps its budget item
             if ($key !== null) {
                 $byHash[ClassificationKey::hash($key)][] = [$row, $key];
             }
         }
 
+        // A manual correction or an AI answer holds the account already: under the import's own key, or under the memory's
+        // (code + name, no budget item since B4).
+        $memoryHash = [];
+        foreach ($byHash as $hash => $list) {
+            $own = ClassificationKey::make($list[0][0]->account_code, $list[0][0]->account_name, $list[0][0]->budget_value, null);
+            $own !== null && $memoryHash[ClassificationKey::hash($own)][] = $hash;
+        }
         $taken = [];
-        foreach (array_chunk(array_keys($byHash), 500) as $hashes) {
-            $taken += ClassificationCacheEntry::whereIn('key_hash', $hashes)->where('source', '!=', ClassificationCache::IMPORTED)->pluck('key_hash', 'key_hash')->all();
+        foreach (array_chunk(array_unique([...array_keys($byHash), ...array_keys($memoryHash)]), 500) as $hashes) {
+            foreach (ClassificationCacheEntry::whereIn('key_hash', $hashes)->where('source', '!=', ClassificationCache::IMPORTED)->pluck('key_hash') as $held) {
+                $taken[$held] = $held;
+                foreach ($memoryHash[$held] ?? [] as $importHash) {
+                    $taken[$importHash] = $importHash;
+                }
+            }
         }
 
         $entries     = [];

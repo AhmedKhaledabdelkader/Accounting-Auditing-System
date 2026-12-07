@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdjustmentsController;
 use App\Http\Controllers\Api\ClientFollowUpController;
+use App\Http\Controllers\Api\ClientsController;
 use App\Http\Controllers\Api\CompletionController;
 use App\Http\Controllers\Api\EngagementController;
 use App\Http\Controllers\Api\FindingsController;
@@ -13,6 +14,22 @@ use App\Http\Controllers\Api\RequestsController;
 use App\Http\Controllers\Api\RisksController;
 use App\Http\Controllers\Api\SamplingController;
 use Illuminate\Support\Facades\Route;
+
+// The client portal (the React front end read these from the pages' HTML before, 2026-12-04): the office's clients with
+// what waits on each, a client's workspace, the client's portal login, the compressed files sent for them, the general chat,
+// the client's files that can serve a purpose, and deleting a client for good (its own permission, as the page).
+Route::get('/', [ClientsController::class, 'index'])->middleware('can:clients.view')->name('api.clients.index');
+// B3: the file's team (who prepares, reviews and approves it).
+Route::get('/{id}/team', [\App\Http\Controllers\Api\AccessController::class, 'team'])->middleware('can:clients.view')->name('api.clients.team');
+Route::put('/{id}/team', [\App\Http\Controllers\Api\AccessController::class, 'updateTeam'])->middleware('can:clients.team')->middleware('once')->name('api.clients.team.update');
+Route::get('/{id}', [ClientsController::class, 'show'])->middleware('can:clients.view')->name('api.clients.show');
+Route::delete('/{id}', [ClientsController::class, 'destroy'])->middleware('can:clients.delete')->middleware('once')->name('api.clients.destroy');
+Route::put('/{id}/access', [ClientsController::class, 'access'])->middleware('can:clients.manage')->middleware('once')->name('api.clients.access');
+Route::get('/{id}/archives', [ClientsController::class, 'archives'])->middleware('can:clients.view')->name('api.clients.archives');
+Route::post('/{id}/archives', [ClientsController::class, 'storeArchive'])->middleware('can:clients.manage')->middleware('ai.budget')->name('api.clients.archives.store');
+Route::get('/{id}/messages', [ClientsController::class, 'messages'])->middleware('can:clients.view')->name('api.clients.messages');
+Route::post('/{id}/messages', [ClientsController::class, 'sendMessage'])->middleware('can:clients.manage')->name('api.clients.messages.send');
+Route::get('/{id}/files', [ClientsController::class, 'files'])->middleware('can:clients.view')->name('api.clients.files');
 
 // A client's follow-up by email (what is missing, the AI's draft, sending, replies) and the working papers the AI prepares.
 Route::get('/{id}/follow-up', [ClientFollowUpController::class, 'show'])->middleware('can:clients.view')->name('api.clients.follow-up');
@@ -43,7 +60,17 @@ Route::post('/{id}/risks/suggest', [RisksController::class, 'suggest'])->middlew
 Route::put('/{id}/risks/{risk}', [RisksController::class, 'update'])->whereNumber('risk')->middleware('can:clients.manage')->name('api.clients.risks.update');
 Route::delete('/{id}/risks/{risk}', [RisksController::class, 'destroy'])->whereNumber('risk')->middleware('can:clients.manage')->name('api.clients.risks.destroy');
 
-Route::get('/{id}/materiality', [MaterialityController::class, 'show'])->middleware('can:clients.view')->name('api.clients.materiality');
+// 2026-12-07: the planning papers — understanding the entity, the internal control (and its management letter), the planning memo.
+Route::get('/{id}/understanding', [\App\Http\Controllers\Api\PlanningController::class, 'understanding'])->middleware('can:clients.view')->name('api.clients.understanding');
+Route::put('/{id}/understanding', [\App\Http\Controllers\Api\PlanningController::class, 'saveUnderstanding'])->middleware('can:clients.manage')->name('api.clients.understanding.save');
+Route::get('/{id}/controls', [\App\Http\Controllers\Api\PlanningController::class, 'controls'])->middleware('can:clients.view')->name('api.clients.controls');
+Route::put('/{id}/controls', [\App\Http\Controllers\Api\PlanningController::class, 'saveControls'])->middleware('can:clients.manage')->name('api.clients.controls.save');
+Route::get('/{id}/controls/letter', [\App\Http\Controllers\Api\PlanningController::class, 'letter'])->middleware('can:clients.view')->name('api.clients.controls.letter');
+Route::get('/{id}/planning-memo', [\App\Http\Controllers\Api\PlanningController::class, 'memo'])->middleware('can:clients.view')->name('api.clients.memo');
+Route::put('/{id}/planning-memo', [\App\Http\Controllers\Api\PlanningController::class, 'saveMemo'])->middleware('can:clients.manage')->name('api.clients.memo.save');
+Route::get('/{id}/planning-memo/export', [\App\Http\Controllers\Api\PlanningController::class, 'memoExport'])->middleware('can:clients.view')->name('api.clients.memo.export');
+
+Route::get('/{id}/materiality',[MaterialityController::class, 'show'])->middleware('can:clients.view')->name('api.clients.materiality');
 Route::put('/{id}/materiality', [MaterialityController::class, 'save'])->middleware('can:clients.manage')->name('api.clients.materiality.save');
 Route::post('/{id}/materiality/approve', [MaterialityController::class, 'approve'])->middleware('can:clients.manage')->middleware('once')->name('api.clients.materiality.approve');
 
@@ -95,3 +122,24 @@ Route::delete('/{id}/files/{file}', [RequestsController::class, 'destroyFile'])-
 
 // The audit program under the name the pages' client calls it (BK-12): the same as /procedures.
 Route::get('/{id}/program', [ProceduresController::class, 'show'])->middleware('can:clients.view')->name('api.clients.program');
+
+// 2026-12-08: the last papers of the year — the acceptance and the team's independence, the journal entries test, the
+// partner's final review, the file's closure and archive (with its audit trail). App\Http\Controllers\Api\FileClosingController.
+Route::get('/{id}/acceptance-review', [\App\Http\Controllers\Api\FileClosingController::class, 'acceptance'])->middleware('can:clients.view')->name('api.clients.acceptance');
+Route::put('/{id}/acceptance-review', [\App\Http\Controllers\Api\FileClosingController::class, 'saveAcceptance'])->middleware('can:clients.manage')->name('api.clients.acceptance.save');
+Route::post('/{id}/acceptance-review/declaration', [\App\Http\Controllers\Api\FileClosingController::class, 'declare'])->middleware('can:clients.view')->name('api.clients.acceptance.declare');
+Route::get('/{id}/journals', [\App\Http\Controllers\Api\FileClosingController::class, 'journals'])->middleware('can:clients.view')->name('api.clients.journals');
+Route::post('/{id}/journals', [\App\Http\Controllers\Api\FileClosingController::class, 'readJournals'])->middleware(['can:clients.manage', 'once'])->name('api.clients.journals.read');
+Route::put('/{id}/journals', [\App\Http\Controllers\Api\FileClosingController::class, 'saveJournals'])->middleware('can:clients.manage')->name('api.clients.journals.save');
+Route::get('/{id}/journals/search', [\App\Http\Controllers\Api\FileClosingController::class, 'searchJournals'])->middleware('can:clients.view')->name('api.clients.journals.search');
+Route::get('/{id}/partner-review', [\App\Http\Controllers\Api\FileClosingController::class, 'partnerReview'])->middleware('can:clients.view')->name('api.clients.partner-review');
+Route::put('/{id}/partner-review', [\App\Http\Controllers\Api\FileClosingController::class, 'saveMatters'])->middleware('can:clients.manage')->name('api.clients.partner-review.save');
+Route::post('/{id}/partner-review/questions', [\App\Http\Controllers\Api\FileClosingController::class, 'ask'])->middleware('can:clients.manage')->name('api.clients.partner-review.ask');
+Route::put('/{id}/partner-review/questions/{question}', [\App\Http\Controllers\Api\FileClosingController::class, 'question'])->whereNumber('question')->middleware('can:clients.manage')->name('api.clients.partner-review.question');
+Route::post('/{id}/partner-review/eqr', [\App\Http\Controllers\Api\FileClosingController::class, 'eqr'])->middleware('can:clients.view')->name('api.clients.partner-review.eqr');
+Route::post('/{id}/partner-review/conclude', [\App\Http\Controllers\Api\FileClosingController::class, 'conclude'])->middleware('can:clients.manage')->name('api.clients.partner-review.conclude');
+Route::get('/{id}/closure', [\App\Http\Controllers\Api\FileClosingController::class, 'closure'])->middleware('can:clients.view')->name('api.clients.closure');
+Route::post('/{id}/closure', [\App\Http\Controllers\Api\FileClosingController::class, 'close'])->middleware(['can:clients.manage', 'once'])->name('api.clients.closure.close');
+Route::post('/{id}/closure/amendments', [\App\Http\Controllers\Api\FileClosingController::class, 'amend'])->middleware('can:clients.manage')->name('api.clients.closure.amend');
+Route::get('/{id}/audit-trail', [\App\Http\Controllers\Api\FileClosingController::class, 'trail'])->middleware('can:clients.view')->name('api.clients.audit-trail');
+Route::get('/{id}/audit-trail/export', [\App\Http\Controllers\Api\FileClosingController::class, 'trailExport'])->middleware('can:clients.view')->name('api.clients.audit-trail.export');

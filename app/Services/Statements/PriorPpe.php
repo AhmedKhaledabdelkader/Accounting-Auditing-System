@@ -50,7 +50,8 @@ final class PriorPpe
         $out = [];
         $n = 0;
         foreach ($columns as $i => $label) {
-            $rate = $rates[StatementSynonyms::wording($label)] ?? self::nearRate($rates, StatementSynonyms::wording($label));
+            $rate = $rates[StatementSynonyms::wording($label)] ?? self::nearRate($rates, StatementSynonyms::wording($label))
+                ?? self::wordsRate($rates, StatementSynonyms::wording($label));
             $last = array_map(fn ($byColumn) => $byColumn[$i] ?? 0.0, $cells);
             $source = $rate !== null ? 'printed' : null;
             // No rate printed (the policies say «القسط الثابت على مدى الأعمار» only): the rate last year's own movement shows, the
@@ -194,7 +195,15 @@ final class PriorPpe
         }
         $sum = fn (string $key) => array_sum(array_map(fn ($i) => $cells[$key][$i] ?? 0.0, array_keys($columns)));
 
-        return round($sum('cost_closing') - $sum('acc_closing'), 2);
+        // Cost − accumulated; the net book value row the note prints instead when the two differ by the file's rounding
+        // only, a riyal a category at most (957,266 against a printed 957,264, مصنع الجزيرة 2026-12-06). A larger gap
+        // stays cost − accumulated: a misread charge must still fail the tie and send the page to be read again.
+        $net = round($sum('cost_closing') - $sum('acc_closing'), 2);
+        if (isset($cells['nbv_closing']) && abs($sum('nbv_closing')) >= 0.005 && abs($net - $sum('nbv_closing')) <= max(1, count($columns)) * Tables::TOLERANCE) {
+            return round($sum('nbv_closing'), 2);
+        }
+
+        return $net;
     }
 
     /** The note titled as the PPE note, when no statement line links to one: its first movement table's. */
@@ -343,7 +352,18 @@ final class PriorPpe
         $part = null;
         foreach ($t['rows'] as $r) {
             if (Tables::isHeading($r) || $r['kind'] === 'heading') {
-                $part = preg_match('/إهلاك|اهلاك|استهلاك|الاطفاء|إطفاء/u', $r['label']) ? 'accumulated' : (preg_match(Tables::NBV, $r['label']) ? 'nbv' : 'cost');
+                // A heading naming its part starts it. A movement or balance row printed without amounts («إستبعادات خلال
+                // السنة» with nothing under it, 2026-12-06 مصنع الجزيرة) is no heading: the part goes on, else the
+                // accumulated depreciation's closing was read as the cost's.
+                $label = $r['label'];
+                $moveOrBalance = Tables::isBalance($label) || array_filter(array_merge(...array_values(self::MOVES)), fn ($p) => preg_match($p, $label) === 1) !== [];
+                if (preg_match('/إهلاك|اهلاك|استهلاك|الاطفاء|إطفاء/u', $label) && ! preg_match('/^\s*(إضاف|اضاف)/u', $label)) {
+                    $part = 'accumulated';
+                } elseif (preg_match(Tables::NBV, $label)) {
+                    $part = 'nbv';
+                } elseif (! $moveOrBalance || $part === null) {
+                    $part = 'cost';
+                }
                 if (array_filter($r['cells'], fn ($c) => $c['status'] !== 'empty') === []) {
                     continue;
                 }
@@ -380,7 +400,45 @@ final class PriorPpe
             }
         }
 
-        return [$out, $at];
+        return [self::blanksFilled($out), $at];
+    }
+
+    /**
+     * A closing the file left blank («.», «-», nothing) in a column whose movement gives an amount: that amount, the column's
+     * own arithmetic (2026-12-06, مصنع الجزيرة: «أجهزة كهربائية» printed its additions, 95,099, and no closing or net book
+     * value, while the total column counts them). Closing cost = opening + additions − disposals (none when transfers are
+     * printed: their sign isn't kept); accumulated = opening + depreciation − disposals; net book value = cost − accumulated.
+     *
+     * @param array<string, array<int, float>> $out
+     * @return array<string, array<int, float>>
+     */
+    private static function blanksFilled(array $out): array
+    {
+        // By reference: a closing filled here counts for the net book value after it.
+        $blank = function (string $key, int $i) use (&$out) { return abs($out[$key][$i] ?? 0.0) < 0.005; };
+        $v = function (string $key, int $i) use (&$out) { return (float) ($out[$key][$i] ?? 0.0); };
+        foreach (array_keys($out['cost_opening'] ?? $out['cost_closing'] ?? []) as $i) {
+            if (isset($out['cost_closing']) && ! isset($out['transfers']) && $blank('cost_closing', $i)) {
+                $cost = round($v('cost_opening', $i) + $v('additions', $i) - $v('disposals', $i), 2);
+                if (abs($cost) >= 0.005) {
+                    $out['cost_closing'][$i] = $cost;
+                }
+            }
+            if (isset($out['acc_closing']) && $blank('acc_closing', $i)) {
+                $acc = round($v('acc_opening', $i) + $v('depreciation', $i) - $v('acc_disposals', $i), 2);
+                if (abs($acc) >= 0.005) {
+                    $out['acc_closing'][$i] = $acc;
+                }
+            }
+            if (isset($out['nbv_closing'], $out['cost_closing']) && $blank('nbv_closing', $i)) {
+                $nbv = round($v('cost_closing', $i) - $v('acc_closing', $i), 2);
+                if (abs($nbv) >= 0.005) {
+                    $out['nbv_closing'][$i] = $nbv;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /** The depreciation rates in use (% a year): a rate read from a movement is taken only when it is one of these. */
@@ -418,6 +476,26 @@ final class PriorPpe
     }
 
     /**
+     * The rate of the one category named with the same words, one name holding the other's («السيارات» / «سيارات»,
+     * «تحسينات على مباني» / «تحسينات على مباني المستأجرة»); the article «ال» and short words left aside.
+     */
+    private static function wordsRate(array $rates, string $wording): ?array
+    {
+        $words = fn (string $w) => array_values(array_unique(array_filter(array_map(fn ($x) => preg_replace('/^(ال|لل)(?=\p{Arabic}{3,})/u', '', $x), explode(' ', $w)), fn ($x) => mb_strlen($x) > 2)));
+        $mine = $words($wording);
+        if ($mine === []) {
+            return null;
+        }
+        $fit = array_filter($rates, function ($rate, $w) use ($words, $mine) {
+            $theirs = $words((string) $w);
+
+            return $theirs !== [] && (array_diff($theirs, $mine) === [] || array_diff($mine, $theirs) === []);
+        }, ARRAY_FILTER_USE_BOTH);
+
+        return count($fit) === 1 ? reset($fit) : null;
+    }
+
+    /**
      * The rates of the policies note's table of depreciation rates (a header with «%»), by category wording: [low, high],
      * the same twice for one rate; a range as printed («10% - 20%», «من 10% إلى 20%») both ends.
      *
@@ -451,7 +529,59 @@ final class PriorPpe
             }
         }
 
+        // Rates printed as lines of text, not a table («اثاث ومفروشات %10», «السيارات 14٪», «مباني 20 سنة»): a table's rate
+        // wins where both say one.
+        foreach ($doc['sections'] ?? [] as $sec) {
+            foreach ($sec['paragraphs'] ?? [] as $text) {
+                foreach (self::textRates((string) $text) as [$label, $rate]) {
+                    $out[StatementSynonyms::wording($fix($label))] ??= $rate;
+                }
+            }
+        }
+
         return $out;
+    }
+
+    /**
+     * A line naming a category and its rate only: «اثاث ومفروشات %10», «السيارات : 14٪», «أجهزة 10% - 20%», «مباني 20 سنة»
+     * (a life: the rate is 100 / the years). Prose that happens to hold a percentage is not a rate line (too many words).
+     *
+     * @return list<array{0: string, 1: array{0: float, 1: float}}>
+     */
+    public static function textRates(string $text): array
+    {
+        $line = trim((string) preg_replace('/\s+/u', ' ', AmountParser::asciiDigits($text)));
+        if ($line === '' || mb_strlen($line) > 70) {
+            return [];
+        }
+        $num = '(\d+(?:\.\d+)?)';
+        if (preg_match('/^[•\-–*·]?\s*([^\d%٪:]{2,50}?)\s*[:\-–]?\s*(?:[%٪]\s*'.$num.'|'.$num.'\s*[%٪])(?:\s*(?:[-–—]|إلى|الى|حتى)\s*(?:[%٪]\s*'.$num.'|'.$num.'\s*[%٪]))?\s*\.?$/u', $line, $m)) {
+            $a = (float) ($m[2] !== '' ? $m[2] : $m[3]);
+            $b = (float) (($m[4] ?? '') !== '' ? $m[4] : (($m[5] ?? '') !== '' ? $m[5] : $a));
+            [$low, $high] = [min($a, $b), max($a, $b)];
+
+            return $low > 0 && $high <= 100 && self::rateLabel($m[1]) !== null ? [[self::rateLabel($m[1]), [$low, $high]]] : [];
+        }
+        if (preg_match('/^[•\-–*·]?\s*([^\d%٪:]{2,50}?)\s*[:\-–]?\s*'.$num.'(?:\s*(?:[-–—]|إلى|الى|حتى)\s*'.$num.')?\s*(?:سنة|سنوات|سنه|عام|أعوام|اعوام)\s*\.?$/u', $line, $m)) {
+            $a = (float) $m[2];
+            $b = (float) (($m[3] ?? '') !== '' ? $m[3] : $a);
+            if (min($a, $b) <= 0 || max($a, $b) > 100 || self::rateLabel($m[1]) === null) {
+                return [];
+            }
+
+            return [[self::rateLabel($m[1]), [round(100 / max($a, $b), 2), round(100 / min($a, $b), 2)]]];
+        }
+
+        return [];
+    }
+
+    /** A category's name before its rate: a few words, not a sentence («يتم احتساب …»). */
+    private static function rateLabel(string $label): ?string
+    {
+        $label = trim($label, " \t:-–");
+        $words = array_filter(explode(' ', $label), fn ($w) => $w !== '');
+
+        return $label !== '' && count($words) <= 6 && preg_match('/\p{Arabic}{2,}|[A-Za-z]{3,}/u', $label) && ! preg_match('/^(يتم|تم|بنسبة|بمعدل|نسبة|معدل)\b/u', $label) ? $label : null;
     }
 
     /**

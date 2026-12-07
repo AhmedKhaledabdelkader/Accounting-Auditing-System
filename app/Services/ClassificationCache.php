@@ -82,11 +82,50 @@ class ClassificationCache
         'إجابة الذكاء الاصطناعي لا تحل محل تصحيح يدوي أبدًا.',
     ];
 
+    /** This run's file asked to be classified without the memory (B4: «تجاهل الذاكرة»). */
+    private bool $useMemory = true;
+
+    /** The run and file the answers come from (B4: each entry says which file it came from). */
+    private ?string $runId = null;
+
+    private ?string $sourceFile = null;
+
+    /** The AI's answers worth remembering, kept by the run until approved (require_approval). */
+    private array $pending = [];
+
     public function __construct(private TaxonomyRepositoryInterface $taxonomy) {}
 
     public static function enabled(): bool
     {
         return (bool) config('classification.cache.enabled', true);
+    }
+
+    /** Whether the AI's answers wait for an approval before the memory keeps them (B4). */
+    public static function requiresApproval(): bool
+    {
+        return (bool) config('classification.cache.require_approval', true);
+    }
+
+    /** For one run: with or without the memory, and the run and file its answers come from. */
+    public function forRun(?string $runId, ?string $sourceFile, bool $useMemory = true): static
+    {
+        [$this->runId, $this->sourceFile, $this->useMemory, $this->pending] = [$runId, $sourceFile, $useMemory, []];
+
+        return $this;
+    }
+
+    /** The AI's answers the last store() kept back for an approval (each with its row). */
+    public function pending(): array
+    {
+        return $this->pending;
+    }
+
+    /** Who approves now (the signed-in user), for an entry's approved_* columns. */
+    private function approval(): array
+    {
+        $user = auth()->user();
+
+        return ['approved_at' => now(), 'approved_by' => $user?->getAuthIdentifier(), 'approved_name' => $user?->name];
     }
 
     public static function minConfidence(): int
@@ -135,7 +174,7 @@ class ClassificationCache
      */
     public function lookup(array $extracted): array
     {
-        if (! self::enabled()) {
+        if (! self::enabled() || ! $this->useMemory) {
             return ['labels' => [], 'sources' => [], 'flips' => []];
         }
 
@@ -376,6 +415,9 @@ class ClassificationCache
         if (! $manual && $entry->source !== self::IMPORTED && $entry->taxonomy_version !== self::version()) {
             return null;
         }
+        if ($entry->source === self::AI && $entry->approved_at === null && self::requiresApproval()) {
+            return null;   // an AI answer no one approved (B4): kept until purged, never used
+        }
         if ($entry->row_type !== 'account') {
             return ['row' => $n, 'row_type' => $entry->row_type, 'confidence' => 0];
         }
@@ -435,7 +477,7 @@ class ClassificationCache
 
             return ClassificationKey::isGeneric($code, $budget);
         }));
-        if (! self::enabled() || ! $generic) {
+        if (! self::enabled() || ! $this->useMemory || ! $generic) {
             return $none;
         }
         $keys    = self::keys($extracted, fn (int $n) => $labels[$n]['row_type'] ?? null);
@@ -468,6 +510,7 @@ class ClassificationCache
         }
 
         $rows      = [];
+        $rowOf     = [];
         $conflicts = [];
         foreach (array_keys($fromAi) as $n) {
             $key   = $keys[$n] ?? null;
@@ -502,13 +545,22 @@ class ClassificationCache
                 'confidence'       => $account ? $confidence : 0,
                 'reason'           => $account && preg_match('/\p{Arabic}/u', $reason) ? $reason : null,   // shown like the AI's reasons: Arabic only
                 'taxonomy_version' => self::version(),
+                'run_id'           => $this->runId,
+                'source_file'      => $this->sourceFile,
             ];
             if (isset($rows[$hash]) && [$rows[$hash]['row_type'], $rows[$hash]['sub_class']] !== [$value['row_type'], $value['sub_class']]) {
                 $conflicts[$hash] = true;   // one key, two answers in the same file: neither is reliable
             }
             $rows[$hash] ??= $value;
+            $rowOf[$hash] ??= $n;
         }
         $rows = array_diff_key($rows, $conflicts);
+        if (self::requiresApproval()) {
+            // Kept by the run until someone approves its classification (B4): the memory grows by approved answers only.
+            $this->pending = array_values(array_map(fn ($h) => $rows[$h] + ['row' => $rowOf[$h]], array_keys($rows)));
+
+            return $keys;
+        }
 
         foreach (array_chunk($rows, 200, true) as $chunk) {
             // An AI answer never replaces a manual correction.
@@ -516,12 +568,74 @@ class ClassificationCache
             if ($chunk = array_diff_key($chunk, array_flip($manual))) {
                 ClassificationCacheEntry::upsert(array_values($chunk), ['key_hash'], [
                     'base_hash', 'name_hash', 'normalized_key', 'original_name', 'account_code', 'budget_item', 'row_type', 'main_class', 'sub_class',
-                    'source', 'confidence', 'reason', 'taxonomy_version',
+                    'source', 'confidence', 'reason', 'taxonomy_version', 'run_id', 'source_file',
                 ]);
             }
         }
 
         return $keys;
+    }
+
+    /**
+     * Remembers a run's AI answers once someone approved them (B4): the rows asked for (all by default) whose class the
+     * run still holds. A manual correction is never replaced; a row corrected since is remembered as its correction already.
+     *
+     * @param  list<array>  $candidates  the run's memory_candidates (store() kept them back)
+     * @param  array<int, string|null>  $current  row => its sub-class in the run now
+     * @return array{stored: int, skipped: int}
+     */
+    public function approve(array $candidates, array $current, ?array $rows = null): array
+    {
+        $now = $this->approval();
+        $take = [];
+        $considered = 0;
+        foreach ($candidates as $c) {
+            $row = $c['row'] ?? null;
+            unset($c['row']);
+            if ($rows !== null && ! in_array($row, $rows, true)) {
+                continue;
+            }
+            $considered++;
+            if (! array_key_exists($row, $current) || ($c['row_type'] === 'account' && $current[$row] !== null
+                && self::baseClass($current[$row], (string) $c['original_name']) !== $c['sub_class'])) {
+                continue;   // the row is gone, or its class changed since (a correction remembered on its own)
+            }
+            $take[$c['key_hash']] = $c + $now + ['hit_count' => 0];
+        }
+        $stored = 0;
+        foreach (array_chunk($take, 200, true) as $chunk) {
+            $manual = ClassificationCacheEntry::whereIn('key_hash', array_keys($chunk))->where('source', self::MANUAL)->pluck('key_hash')->all();
+            if ($chunk = array_diff_key($chunk, array_flip($manual))) {
+                ClassificationCacheEntry::upsert(array_values(array_map(fn ($v) => $v + ['created_at' => now(), 'updated_at' => now()], $chunk)), ['key_hash'], [
+                    'base_hash', 'name_hash', 'normalized_key', 'original_name', 'account_code', 'budget_item', 'row_type', 'main_class', 'sub_class',
+                    'source', 'confidence', 'reason', 'taxonomy_version', 'run_id', 'source_file', 'approved_at', 'approved_by', 'approved_name', 'updated_at',
+                ]);
+                $stored += count($chunk);
+            }
+        }
+
+        return ['stored' => $stored, 'skipped' => $considered - $stored];
+    }
+
+    /**
+     * Approves a run's classification for the memory (B4): its AI answers kept back (all, or the rows given) are remembered
+     * as approved by the signed-in user. Those approved leave the run's candidates.
+     *
+     * @return array{stored: int, skipped: int}
+     */
+    public function approveRun(\App\Models\ClassificationRun $run, ?array $rows = null): array
+    {
+        $current = [];
+        foreach ($run->result['data'] ?? [] as $r) {
+            isset($r['row']) && $current[$r['row']] = $r['sub_class'] ?? null;
+        }
+        $this->forRun($run->id, $run->original_name);
+        $candidates = (array) ($run->memory_candidates ?? []);
+        $out = $this->approve($candidates, $current, $rows);
+        $left = $rows === null ? [] : array_values(array_filter($candidates, fn ($c) => ! in_array($c['row'] ?? null, $rows, true)));
+        $run->forceFill(['memory_candidates' => $left ?: null, 'memory_approved_at' => now()])->save();
+
+        return $out;
     }
 
     /** Saves a manual correction for a key (replacing any AI answer); the main class comes from the current taxonomy. */
@@ -549,7 +663,9 @@ class ClassificationCache
             'confidence'       => 100,
             'reason'           => null,
             'taxonomy_version' => self::version(),
-        ]);
+            'run_id'           => $this->runId,
+            'source_file'      => $this->sourceFile,
+        ] + $this->approval());   // a correction is the accountant's own decision: approved as made
     }
 
     /**
@@ -568,7 +684,7 @@ class ClassificationCache
             'confidence'       => 100,
             'reason'           => null,
             'taxonomy_version' => self::version(),
-        ]);
+        ] + $this->approval());
 
         return $entry;
     }

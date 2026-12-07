@@ -418,3 +418,79 @@ What the backend part of the tester's report asked of the API. Schemas and examp
 | `page_kinds` | An item of `comparative.upload.page_kinds` may be sent back whole (`printed_page`, `notes` accepted and ignored) (BK-33). |
 | Headers | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, CSP; HSTS over https. |
 
+
+## The React front end (2026-12-04)
+
+What the React front end (`frontend/src/lib/api.ts`) reached by reading the pages' HTML or posting their forms, now over the API. The front end calls these first and falls back to the old way only when the server answers `404 {code: route_not_found}` (an older server). Schemas and examples: `/api/docs`, tags **Client portal, Account, Classification cache, Companies**.
+
+**The client portal** (`clients.view` to read, `clients.manage` to change, `clients.delete` to delete; the office's own clients only, another office's is 404):
+
+| Endpoint | What |
+|---|---|
+| `GET /clients` | The office, `totals{clients, review, open, unread}`, `stats[]` (the page's cards, texts in the request's language) and each client: its latest year with requests, `progress`, `checklist`, `unread`, `login{username, active}`, `pills[]` (what waits on it; match on `key`). |
+| `GET /clients/{id}?year` | The workspace: names, `contact`, `years`, `period`, `progress`, `unread`, `checklist_size`, `login` (never its password), the latest `archives`. |
+| `PUT /clients/{id}/access` | No login yet: `{username, password}` makes one (201). Else `password` and/or `active` (200). |
+| `GET`, `POST /clients/{id}/archives` | The latest six compressed files and what came of each; `POST` (multipart `archive`, `year`) keeps and queues one (202). A year with no requests is 422 (the page's form said «done»). |
+| `GET`, `POST /clients/{id}/messages` | The chat (`after`, `request` for a request's own thread); reading marks the client's messages read. `POST {body, request?}` → 201 `{id}`. |
+| `GET /clients/{id}/files?purpose&year` | The client's files that can serve `trial_balance`, `prior_statements`, `articles` or `sales`, with `suggested`. |
+| `DELETE /clients/{id} {confirm}` | Deletes the client and everything of theirs; `confirm` must be its `name` as shown (422 otherwise). |
+
+**Companies:** `POST`/`PATCH /companies` now keep `client_name`, `client_email` (lowercased) and the period `period_start` + `period_end` (both or neither, end after start, at most 400 days; sets the year-end). They were silently dropped, so a client made from the front end had no contact and no period, and the acceptance step listed them missing. A company answers with `client_name`, `client_email` and `display_name`. Changing the contact changes the portal login's name and e-mail with it.
+
+**Others:**
+- `PUT /account/password {current_password, password, password_confirmation}`: every signed-in user.
+- `GET /taxonomy`: the classification tree (`classify.view`).
+- `POST /classification-rules/code-groups {company_id, prefix, rule_id}` (201; the same mark again is 200; the prefix taken by another rule is 422) and `DELETE /classification-rules/code-groups/{mark}` (`taxonomy.manage`). The office's own clients only: the page's form checked only that the company existed.
+- `GET /signup/roles`: the roles open for sign-up, signed in or not. The page's route redirected a signed-in user, so the front end got an empty list.
+
+**A missing endpoint** answers `404 {status: error, code: route_not_found, message}`. `code` is the same in every language; the message was made Arabic on 2026-12-03, which broke the front end's check on the English text.
+
+**Not found** (a company, a code-group mark) is `{message}` in the request's language (it was Arabic only).
+
+## The 4 December notes (2026-12-04)
+
+Status per item, in Arabic, with the B9 proposal: `docs/notes-2026-12-04-response.md`.
+
+- **B1/B5:** a root `.htaccess` answers 404 for dotfiles (`.git`, `.env`) and the project folders, and sends the rest to `public/`. Both `.htaccess` files set the security headers. On the server: `APP_DEBUG=false`, `APP_ENV=production`, `config:cache`.
+- **B3, users, roles and file teams:**
+  - Roles carry `sign_level` (prepared < reviewed < approved). The seeded ladder is المراجع ← مدير المراجعة ← الشريك.
+  - Endpoints:
+    - `GET /office/users` and `PATCH /office/users/{id}` (`users.manage`; an office keeps an admin; a user who is no longer active loses their tokens).
+    - `GET /office/invite`: the sign-up link with the office code.
+    - `GET /office/roles`: the permission matrix. `PUT /office/roles/{id}` needs `roles.manage`.
+    - `GET /office/access-log`.
+    - `GET /clients/{id}/team` and `PUT /clients/{id}/team` (`clients.team`). Members are `preparer`, `reviewer` or `partner`, and a team needs a preparer.
+  - A sign-off is refused with `role_level`, `not_on_team` or `team_role`. Admins are exempt; the EQR skips the team check; a file without a team is checked by role only.
+  - `mine=1` on `GET /clients` and `GET /engagements`. `/me` adds `role.sign_level` and `my_files`.
+  - An API 403 is `{status:"error", code:"forbidden", message}` in the request's language.
+- **B4, classification memory after approval:**
+  - Only what the user approves enters the memory: `POST /classify/jobs/{id}/memory` (optionally `rows`).
+  - `use_memory=false` on upload skips the memory.
+  - The job status carries `memory: {pending, approved_at, use_memory}`.
+  - Entries carry their status and source file, and are filtered by `status` and `company_id`.
+  - `in_use` is true only when `hit_count > 0`.
+  - `php artisan classification-cache:purge-unapproved [--dry-run]` deletes the AI rows nobody approved.
+- **FE-04, zakat:**
+  - With no articles of association (and no owners known), no zakat is charged: the `articles_missing` warning, the `ZAKAT_ARTICLES_MISSING` blocker (linking to acceptance), and `can_apply=false`.
+  - A typed `saudi_share` is accepted for a sole proprietorship only; any other company gets 422 `zakat_share_from_articles`. Who typed it and when is kept in `saudi_share_by` and the audit log.
+- **FE-26:** `GET /financial-reports/{id}/lines/{key}/sources` returns where a figure comes from:
+  - For a line: its accounts, each with its share and `trial_balance_url`, plus the entries on the line and `other` (what is derived or typed).
+  - For a total: `parts`.
+  - An unknown line: 404 `line_sources_not_found`.
+
+## Reading last year's notes (2026-12-05)
+
+- **`GET /financial-reports/{id}/prior-year` → `prior_upload.notes_read`** (a PDF only). It lists every note and part as read, in order:
+  - Its number (`number` as compared, `printed` as printed), `title`, `page` and `depth`.
+  - `slip`: the number was printed out of sequence.
+  - The note's paragraphs in full.
+  - Its tables as copied (headers, labels, cells as printed).
+  - The statement line it explains (`line`).
+  The front end shows it as «الإيضاحات كما قُرئت من الملف», for the accountant to check against the file.
+- **`PriorPdf\Sections` now also reads:**
+  - Parts numbered with a dash, printed either way round («٥-١», «1-5», «5-4-1», «10-5»). The note the part sits in decides the order, as for «1/16».
+  - A note continued under its heading again («(تتمة)», or the same number and title). It stays one note, not a new one or a slip.
+  - The page header printed atop several notes pages, with some lines copied as paragraphs, and the page numbers. These go into no note.
+  - Parts after a misprinted number («4» printed for 4.4). They hang from the real note, not from the slip.
+  - Titles: the number copied into them is dropped.
+- **Older readings:** set the page kinds again (`PUT …/statements-file/pages`) to re-read the file. The AI's answers are cached by file, page and model, so a re-read with the same model costs nothing.

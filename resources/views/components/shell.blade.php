@@ -11,7 +11,7 @@
   <div class="side-frame">
   <aside class="sidebar">
     <div class="brand">
-      <a href="/"><span class="mark"><img src="/img/logo-mark.png" alt=""></span><b class="label">{{ __('financial_reports.app') }}</b></a>
+      <a href="/home"><span class="mark"><img src="/img/logo-mark.png" alt=""></span><b class="label">{{ __('financial_reports.app') }}</b></a>
       <button class="fold" type="button" title="{{ __('financial_reports.nav.collapse') }}" onclick="const s = document.getElementById('shell'); s.classList.toggle('folded'); try { localStorage.setItem('shell.folded', s.classList.contains('folded') ? '1' : '0'); } catch (e) {}"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
     </div>
     @php $active = App\Support\Access\Navigation::activeHref($user); $current = App\Support\Access\Navigation::currentClient($user); @endphp

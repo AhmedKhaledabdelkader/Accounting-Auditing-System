@@ -94,6 +94,30 @@ class DocxExportTest extends TestCase
         }
     }
 
+    public function test_the_accountants_own_notes_and_policies_are_in_the_file_where_numbered(): void
+    {
+        $id = $this->report($this->rows());
+        $this->putJson(self::URL."/{$id}/prior-year", ['source' => 'first_year'])->assertOk();
+        $this->patchJson(self::URL."/{$id}/notes", ['custom' => [
+            ['kind' => 'note', 'title' => 'التزامات رأسمالية', 'text' => "لدى الشركة التزامات رأسمالية بمبلغ 10 ريال.
+
+تسدد خلال السنة القادمة.", 'after' => 'capital'],
+            ['kind' => 'policy', 'title' => 'المنح الحكومية', 'text' => 'تُثبت المنح الحكومية عند وجود تأكيد معقول على استلامها.'],
+        ], 'visibility' => ['subsequent_events' => 'off']])->assertOk();
+        $this->postJson(self::URL."/{$id}/versions", ['kind' => 'draft'])->assertCreated();
+
+        $shown = $this->versionShows($id);
+        $docx = $this->docxBody($this->download($id));
+        // A draft: its first page (DraftNotes) before the notes.
+        $this->assertSame($shown['sequence'], array_slice($docx['paragraphs'], array_search($shown['sequence'][0], $docx['paragraphs'], true)));
+        $titles = array_column($shown['titles'], 1, 0);
+        $capital = array_search('رأس المال', $titles, true);
+        $this->assertSame('التزامات رأسمالية', $titles[$capital + 1]);
+        $this->assertContains('تسدد خلال السنة القادمة.', $docx['paragraphs']);
+        $this->assertContains('المنح الحكومية', $docx['paragraphs']);
+        $this->assertNotContains('الأحداث اللاحقة', array_values($titles));
+    }
+
     public function test_figures_are_whole_riyals_and_a_first_year_has_one_year(): void
     {
         $docx = $this->docxBody($this->download($this->finalReport()));

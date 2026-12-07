@@ -75,6 +75,7 @@ Each result's `meta.provider`, `meta.model` and `meta.usage` (and the `classific
 | `providers.anthropic` | `api_key`, `model`, `base_url` | `ANTHROPIC_API_KEY`, `CLASSIFIER_ANTHROPIC_MODEL`, `CLASSIFIER_ANTHROPIC_BASE_URL`. Passed to `AnthropicDriver` only |
 | `providers.gemini` | `api_key`, `model`, `base_url`, `thinking_level` | `GEMINI_API_KEY`, `CLASSIFIER_GEMINI_MODEL`, `CLASSIFIER_GEMINI_BASE_URL`, `CLASSIFIER_GEMINI_THINKING_LEVEL`. Passed to `GeminiDriver` only |
 | `batch_size` | `env('CLASSIFIER_BATCH_SIZE', 100)` | Data rows per classification call. Bigger means fewer calls (the full chart is re-sent with each one), but larger answers per call |
+| `request_timeout` | `env('CLASSIFIER_REQUEST_TIMEOUT', 240)` | Seconds one AI request may take before it is retried (`LlmTransport`). A dense PDF page copied by Claude can take two minutes or more |
 | `concurrency` | `env('CLASSIFIER_CONCURRENCY', 4)`, validated | Requests in flight at once (batches + the matching call), in a rolling pool: a finished request frees its slot for the next. Run `php artisan config:clear` / `config:cache` after changing it |
 | `review_threshold` | `70` | `classification_confidence` below this → `needs_review` (and the reason is shown) |
 | `prices` | model → list of `{from, input, cache_write, cache_read, output}` (USD per million tokens; `from` = first UTC day `YYYY-MM-DD`, `null` = from the start) | Run cost (`LlmCost`). A run is priced at the entry in effect on the UTC day it **first** started (`classification_runs.started_at`). Has `claude-sonnet-5`, `claude-sonnet-5-5`, `claude-haiku-4-5`, `claude-opus-5-5` (Anthropic pricing, checked 2026-10-02) and `gemini-3.8-flash` (below). A model missing here gets `cost_usd: null`, never a guess |
@@ -131,3 +132,14 @@ Source: https://ai.google.dev/gemini-api/docs/pricing, paid tier (page updated 2
 ## `config/financial_statements.php`
 
 The financial statements generator's line catalogue and mapping rules, keyed by template version: statement lines with their normal side, rules per main and sub-class, side rules, expense functions and the function words read from a file's own classification column, the partners' current account choice, and the classifier flags that make a mapping pending. Described in [14](14-financial-statements.md). Every taxonomy sub-class must resolve to a rule and every line must exist in the template (`tests/Unit/Statements/LineCatalogueTest.php`); a sub class added on the taxonomy page gets the line chosen with it ([16](16-taxonomy.md)). `periodic_cost.cost_of_goods_sold` (the sub class naming the note's combined row) and `related_parties` (the classes of check 26e) were PHP literals before.
+
+
+## Claude for everything (2026-12-06)
+
+`CLASSIFIER_PROVIDER=anthropic` with `CLASSIFIER_ANTHROPIC_MODEL=claude-sonnet-5` makes Claude do every AI step: the trial balance's classification, last year's statements PDF (pages, statements, notes), the portal's documents, articles of association and working papers. Opening balances, materiality and the statements themselves are PHP arithmetic on what was read: they follow the provider through what it reads.
+
+- Last year's PDF may use its own provider and model: `PRIOR_PDF_PROVIDER` / `PRIOR_PDF_MODEL` (empty = the classifier's; `Provider::statementsPdf()`).
+- Claude reads at most 100 pages of a PDF in one request: with Claude reading the PDF, a larger prior-year file is refused at upload (min of `PRIOR_PDF_MAX_PAGES` and 100).
+- Claude refuses an image over 5 MB: `AnthropicDriver::image()` sends a larger photo smaller, as a JPEG (GD).
+- After changing `.env`: `php artisan config:clear` and `php artisan queue:restart`. Check the key and the schemas with `php artisan classifier:probe` (a few cents).
+- Answers already kept for a PDF are per model: the first reading with Claude pays once; Gemini's answers stay on disk, unused.

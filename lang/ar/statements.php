@@ -55,6 +55,7 @@ return [
         're_cleared_no_dividend'   => 'أرباح مبقاة أُقفلت على الشركاء بدون توزيعات مؤكدة',
         'company_differs_from_prior' => 'قوائم السنة السابقة باسم شركة أخرى',
         'useful_life_not_derived'    => 'عمر إنتاجي لم يُحتسب من نسبة الإهلاك',
+        'useful_life_unreasonable'   => 'عمر إنتاجي غير معتاد لنوع الأصل',
         'useful_life_estimated'      => 'عمر إنتاجي مُقدَّر',
         'ppe_additions_depreciation' => 'إضافات أصول ثابتة بدون إهلاك',
         'note_comparative_remainder' => 'فرق تقريب في إيضاح السنة السابقة',
@@ -86,7 +87,13 @@ return [
         'missing'                 => 'أرقام ناقصة',
         'pending_suggestions'     => 'حركات مقترحة تنتظر التأكيد',
         'pending_mappings'        => 'حسابات إسنادها ينتظر التأكيد',
+        'missing_text'            => 'نصوص في الإيضاحات ما زالت «[ناقص]»',
+        'comparative_unexplained' => 'خلايا مقارنة فارغة بلا حالة («غير منطبق» أو «ناقص» مع السبب)',
+        'cash_flows_incomplete'   => 'قائمة التدفقات النقدية غير مكتملة للسنتين ولم يُكتب سبب عدم انطباقها',
     ],
+    // Release gates: the cash flow statement's years not prepared, and a comparative cell's status.
+    'gaps' => ['cash_flows' => 'قائمة التدفقات النقدية — السنة الحالية', 'comparative.cash_flows' => 'قائمة التدفقات النقدية — سنة المقارنة'],
+    'gap_statuses' => ['not_applicable' => 'غير منطبق', 'missing' => 'ناقص'],
     // The cost of revenue's periodic build-up (typed for the prior year).
     'build_up' => ['opening' => 'مخزون أول المدة', 'purchases' => 'المشتريات', 'purchase_costs' => 'مصاريف الشراء', 'closing' => 'مخزون آخر المدة'],
     'template_versions' => ['sa-ifrs-smes-3' => 'المعيار الدولي للتقرير المالي للمنشآت الصغيرة ومتوسطة الحجم — الإصدار الثالث (2025)'],

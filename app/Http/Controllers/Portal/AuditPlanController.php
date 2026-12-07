@@ -77,7 +77,7 @@ class AuditPlanController extends Controller
             'choice' => ['required', Rule::in([...$bases, ...Materiality::AGGREGATES])],
             // Step 4.
             'performance_percent' => ['required', 'numeric', 'between:10,100'],
-            'trivial_percent' => ['required', 'numeric', 'between:1,20'],
+            'trivial_percent' => ['nullable'],   // no longer used (B7); an older client may still send it
             'round' => ['nullable', 'boolean'],
             'reason' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -89,7 +89,7 @@ class AuditPlanController extends Controller
         }
         return ['year' => (int) $data['year'], 'choice' => [
             'source' => $data['source'] ?? 'statements', 'percents' => array_map('floatval', $data['percents']), 'bases' => array_values($data['bases']), 'choice' => $data['choice'],
-            'performance_percent' => (float) $data['performance_percent'], 'trivial_percent' => (float) $data['trivial_percent'],
+            'performance_percent' => (float) $data['performance_percent'],
             'round' => (bool) ($data['round'] ?? false), 'reason' => $data['reason'] ?? null,
         ]];
     }

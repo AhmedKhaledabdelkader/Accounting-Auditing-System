@@ -78,17 +78,18 @@ class AuditPlanTest extends TestCase
 
         // 1–2. Total assets 700,000 × 1% = 7,000; profit before zakat 600,000 × 10% = 60,000; revenue 1,000,000 × 1% = 10,000;
         // the highest 60,000 and the average 25,666.67. 3. A steady profit: the profit's (proposed). 4. Performance 50% = 30,000,
-        // clearly trivial 5% = 3,000.
+        // and no clearly trivial threshold (B7: the owner asked it be neither shown nor used).
         $this->get("/clients/{$company->id}/materiality?year=2025")->assertOk()
-            ->assertSee('7,000.00')->assertSee('60,000.00')->assertSee('10,000.00')->assertSee('25,666.67')->assertSee('30,000.00')->assertSee('3,000.00');
+            ->assertSee('7,000.00')->assertSee('60,000.00')->assertSee('10,000.00')->assertSee('25,666.67')->assertSee('30,000.00')
+            ->assertDontSee(__('audit_plan.materiality.trivial'))->assertDontSee('name="trivial_percent"', false);
 
         // The average of the bases taken, chosen and justified.
         $this->setMateriality($company, 'average', ['reason' => 'متوسط الأسس لتذبذب الربح']);
         $plan = AuditPlan::where('company_id', $company->id)->where('year', 2025)->first();
-        $this->assertSame(['average', ['total_assets', 'profit_before_zakat', 'revenue'], 50, 5], [$plan->materiality['choice'], $plan->materiality['bases'],
-            (int) $plan->materiality['performance_percent'], (int) $plan->materiality['trivial_percent']]);
-        // 25,666.67 × 50% = 12,833.335; × 5% = 1,283.33.
-        $this->get("/clients/{$company->id}/materiality?year=2025")->assertOk()->assertSee('25,666.67')->assertSee('1,283.33')->assertSee('متوسط الأسس لتذبذب الربح');
+        $this->assertSame(['average', ['total_assets', 'profit_before_zakat', 'revenue'], 50, false], [$plan->materiality['choice'], $plan->materiality['bases'],
+            (int) $plan->materiality['performance_percent'], array_key_exists('trivial_percent', $plan->materiality)]);
+        // 25,666.67 × 50% = 12,833.34.
+        $this->get("/clients/{$company->id}/materiality?year=2025")->assertOk()->assertSee('25,666.67')->assertSee('12,833.34')->assertSee('متوسط الأسس لتذبذب الربح');
         $m = app(\App\Services\Audit\Materiality::class)->build($company, 2025);
         $this->assertEqualsWithDelta(12833.34, $m['performance'], 0.011);
         // A basis not ticked can't be the one chosen.
@@ -148,13 +149,60 @@ class AuditPlanTest extends TestCase
         // Found: 1,000 + 10% of the entry; projected: the key item's 1,000 as it is, the entry's 10% × the interval.
         $this->assertEqualsWithDelta(1000 + $rows[$other]['amount'] * 0.1, $s['found'], 0.02);
         $this->assertEqualsWithDelta(1000 + 0.1 * $s['interval'], $s['projected'], 0.05);
-        $this->assertSame('above_trivial', $s['conclusion']);
-        $page->assertSee(__('audit_plan.sampling.conclusions.above_trivial'));
+        $this->assertSame('misstated', $s['conclusion']);   // under the performance materiality: accumulated
+        $page->assertSee(__('audit_plan.sampling.conclusions.misstated'));
 
         $xlsx = $this->get("/clients/{$company->id}/sampling/export?year=2025&sample=s1")->assertOk();
         $this->assertStringStartsWith('PK', $xlsx->getContent());
         $this->post("/clients/{$company->id}/sampling/s2/delete", ['year' => 2025])->assertRedirect();
         $this->assertSame(['s1'], array_column($plan->fresh()->sampling['samples'], 'id'));
+    }
+
+    public function test_targeted_testing_selects_above_a_threshold_shows_coverage_and_needs_a_reason_to_leave_the_rest(): void
+    {
+        $company = $this->client();
+        $this->setMateriality($company, 'revenue');   // performance 5,000
+        $this->post("/clients/{$company->id}/sampling/sales", ['year' => 2025, 'file' => $this->salesFile()])->assertSessionHasNoErrors();
+        $rows = AuditPlan::where('company_id', $company->id)->first()->sales['rows'];
+        $population = array_sum(array_column($rows, 'amount'));
+
+        // 30% of the performance materiality: 1,500. INV-1 (60,000) is a key item; 28 invoices of 1,500 or 1,600 targeted.
+        $base = ['year' => 2025, 'account' => 'all', 'method' => 'targeted', 'assurance' => 'moderate', 'threshold_type' => 'pm_percent', 'threshold_value' => 30];
+        // The rest left unsampled: refused without a justification, nothing kept.
+        $this->post("/clients/{$company->id}/sampling/draw", $base + ['remainder' => 'none'])->assertSessionHasErrors('remainder_justification');
+        $this->assertNull(AuditPlan::where('company_id', $company->id)->first()->sampling);
+        $why = 'باقي الفواتير صغيرة ومتجانسة ومغطاة باختبار تحليلي للإيرادات';
+        $this->post("/clients/{$company->id}/sampling/draw", $base + ['remainder' => 'none', 'remainder_justification' => $why])->assertSessionHasNoErrors();
+        $s = AuditPlan::where('company_id', $company->id)->first()->sampling['samples'][0];
+        $t = $s['targeted'];
+        $this->assertSame([1500.0, 29, 103400.0, 'none', 0, $why, 'population'], [(float) $t['threshold'], $t['count'], (float) $t['total'], $t['remainder'], $t['remainder_tested'], $t['justification'], $t['coverage_of']]);
+        $this->assertEqualsWithDelta(round(103400 / $population * 100, 1), $t['coverage'], 0.01);
+        // Only the selected entries: none drawn from the rest, which is said, never projected.
+        $this->assertSame(['key' => 1, 'targeted' => 28], array_count_values(array_column($s['selected'], 'reason')));
+        $this->assertSame([71, round($population - 103400, 2)], [$t['remainder_count'], (float) $t['remainder_total']]);
+        $this->get("/clients/{$company->id}/sampling?year=2025&sample=s1")->assertOk();
+        $xlsx = $this->get("/clients/{$company->id}/sampling/export?year=2025&sample=s1")->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'tg').'.xlsx';
+        file_put_contents($path, $xlsx->getContent());
+        $text = implode(' ', array_map(fn ($r) => implode(' ', array_filter($r, fn ($v) => $v !== null)), \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet()->toArray()));
+        foreach ([__('audit_plan.sampling.targeted.coverage'), __('audit_plan.sampling.targeted.population_count'), $why, '1,500.00', __('audit_plan.sampling.targeted.basis_default')] as $needle) {
+            $this->assertStringContainsString($needle, $text);
+        }
+
+        // The rest sampled: the selected entries are out of it before it is drawn (none drawn twice), the method kept apart.
+        $this->post("/clients/{$company->id}/sampling/draw", $base + ['remainder' => 'mus', 'cap_decision' => 'full'])->assertSessionHasNoErrors();
+        $s2 = AuditPlan::where('company_id', $company->id)->first()->sampling['samples'][1];
+        $this->assertSame(['targeted', 'mus', 71], [$s2['method'], $s2['remainder_method'], $s2['targeted']['remainder_count']]);
+        $drawn = array_filter($s2['selected'], fn ($x) => in_array($x['reason'], ['mus', 'top_up', 'all'], true));
+        $this->assertNotEmpty($drawn);
+        foreach ($drawn as $x) {
+            $this->assertLessThan(1500, $rows[$x['index']]['amount']);
+        }
+        $this->assertSame(count($s2['selected']), count(array_unique(array_column($s2['selected'], 'index'))));
+        // A threshold above the performance materiality is brought down to it (the key items stay).
+        $this->post("/clients/{$company->id}/sampling/draw", ['threshold_type' => 'amount', 'threshold_value' => 90000, 'remainder' => 'none', 'remainder_justification' => $why] + $base)->assertSessionHasNoErrors();
+        $s3 = AuditPlan::where('company_id', $company->id)->first()->sampling['samples'][2];
+        $this->assertSame([5000.0, true, 1], [(float) $s3['targeted']['threshold'], $s3['targeted']['capped_at_pm'], $s3['targeted']['count']]);
     }
 
     /** Every account's statement as the client's system prints it: a block per account under «: الحساب». */
@@ -189,7 +237,10 @@ class AuditPlanTest extends TestCase
             '1002' => ['حساب 2', [[5000, 0]]], '1006' => ['حساب 6', $purchases]])])->assertSessionHasNoErrors();
 
         $page = $this->get("/clients/{$company->id}/sampling?year=2025")->assertOk();
-        $page->assertSee('value="tb:6"', false)->assertSee('value="tb:2"', false);   // any account of the trial balance is offered
+        // The populations offered are the main accounts (2026-12-07), not their sub-accounts; `tb:<row>` is still drawn (API).
+        $main6 = app(\App\Repositories\Contracts\TaxonomyRepositoryInterface::class)->find('تكلفة المشتريات')[1] ?? null;
+        $page->assertSee('value="main:'.$main6.'"', false)->assertDontSee('value="tb:6"', false);
+        $this->assertNotNull($main6);
 
         $this->post("/clients/{$company->id}/sampling/draw", ['year' => 2025, 'cap_decision' => 'capped_with_approval', 'cap_justification' => 'سقف المكتب 50 بندًا', 'account' => 'tb:6', 'method' => 'mus', 'assurance' => 'moderate'])
             ->assertRedirect()->assertSessionHasNoErrors();
@@ -209,9 +260,17 @@ class AuditPlanTest extends TestCase
         $this->assertSame(['credit', 30], [$revenue['tb']['side'], $revenue['population']['count']]);
         $this->get("/clients/{$company->id}/sampling?year=2025&sample=s2")->assertOk()->assertSee('حساب 5');
 
+        // A main account: its sub-accounts' entries (here the purchases account alone), named after the main class.
+        $this->post("/clients/{$company->id}/sampling/draw", ['year' => 2025, 'cap_decision' => 'capped_with_approval', 'cap_justification' => 'سقف المكتب 50 بندًا', 'account' => "main:{$main6}", 'method' => 'mus', 'assurance' => 'moderate'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $byMain = AuditPlan::where('company_id', $company->id)->first()->sampling['samples'][2];
+        $this->assertSame(['debit', 40, $main6, 1], [$byMain['tb']['side'], $byMain['population']['count'], $byMain['account_name'], $byMain['tb']['accounts']]);
+        $this->post("/clients/{$company->id}/sampling/draw", ['year' => 2025, 'account' => 'main:لا يوجد', 'method' => 'mus', 'assurance' => 'moderate'])
+            ->assertSessionHasErrors('account');
+
         // A new ledger file keeps the samples (each holds its entries).
         $this->post("/clients/{$company->id}/sampling/sales", ['year' => 2025, 'file' => $this->ledgerFile(['1002' => ['حساب 2', [[100, 0]]]])])->assertSessionHasNoErrors();
-        $this->assertCount(2, AuditPlan::where('company_id', $company->id)->first()->sampling['samples']);
+        $this->assertCount(3, AuditPlan::where('company_id', $company->id)->first()->sampling['samples']);
     }
 
     public function test_a_file_without_an_amount_column_is_refused(): void

@@ -51,7 +51,6 @@ final class SamplingExport
             ? __("audit_plan.materiality.{$choice}") : __("audit_plan.benchmarks.{$choice}").' × '.$m['chosen']['percent'].'%'), false);
         $put($r++, __('audit_plan.materiality.overall'), $m['overall_rounded']);
         $put($r++, __('audit_plan.materiality.performance').' ('.$m['chosen']['performance_percent'].'%)', $m['performance']);
-        $put($r++, __('audit_plan.materiality.trivial').' ('.$m['chosen']['trivial_percent'].'%)', $m['trivial']);
         $r++;
         $section($r++, __('audit_plan.sampling.population_title'));
         $put($r++, __('audit_plan.sampling.account'), $sample['account_name'] ?? __('audit_plan.sampling.whole_list'), false);
@@ -64,7 +63,28 @@ final class SamplingExport
         $r++;
         $section($r++, __('audit_plan.sampling.draw_title'));
         $put($r++, __('audit_plan.sampling.method'), __('audit_plan.sampling.methods.'.($sample['method'] ?? 'mus')), false);
-        $put($r++, __('audit_plan.sampling.assurance'), __("audit_plan.assurance.{$sample['assurance']}").' ('.$sample['factor'].')', false);
+        // The targeted test as ISA 530 asks it documented: the population, the threshold and its basis, the items selected
+        // (count, value), their coverage, what was done with the rest and, left untested, why.
+        if (($t = $sample['targeted'] ?? null) !== null) {
+            $tk = 'audit_plan.sampling.targeted.';
+            $put($r++, __($tk.'population_count'), $sample['population']['count'] ?? null, false);
+            $put($r++, __($tk.'threshold'), __($tk.'threshold_line', ['value' => number_format($t['threshold'], 2),
+                'basis' => __($tk.'threshold_basis.'.$t['threshold_type'], ['percent' => $t['threshold_value'] + 0, 'pm' => number_format((float) $sample['performance'], 2)])]), false);
+            if ($t['capped_at_pm']) {
+                $put($r++, '', __($tk.'capped'), false);
+            }
+            $put($r++, __($tk.'basis'), $t['basis'] ?? __($tk.'basis_default'), false);
+            $put($r++, __($tk.'selected'), __($tk.'selected_line', ['count' => $t['count'], 'total' => number_format($t['total'], 2)]), false);
+            $put($r++, __($tk.'coverage'), $t['coverage'] === null ? '-' : $t['coverage'].'%', false);
+            $put($r++, __($tk.'remainder'), __($tk.'remainder_line', ['count' => $t['remainder_count'], 'total' => number_format($t['remainder_total'], 2)]), false);
+            $put($r++, __($tk.'remainder_method'), __($tk.'remainders.'.$t['remainder']), false);
+            if ($t['remainder'] === 'none') {
+                $put($r++, __($tk.'justification'), (string) $t['justification'], false);
+            }
+        }
+        if (($sample['remainder_method'] ?? null) !== 'none') {
+            $put($r++, __('audit_plan.sampling.assurance'), __("audit_plan.assurance.{$sample['assurance']}").' ('.$sample['factor'].')', false);
+        }
         if ($sample['interval']) {
             $put($r++, __('audit_plan.sampling.interval'), $sample['interval']);
         }
@@ -104,7 +124,7 @@ final class SamplingExport
             if (($it['note'] ?? null) !== null) {
                 $sheet->setCellValue("N{$r}", $it['note']);
             }
-            if ($it['reason'] === 'key') {
+            if (in_array($it['reason'], ['key', 'targeted'], true)) {
                 $sheet->getStyle("A{$r}:{$last}{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FFF2CC');
             }
             $r++;
@@ -121,8 +141,11 @@ final class SamplingExport
         $put($r++, __('audit_plan.sampling.col.found'), $sample['found']);
         $put($r++, __('audit_plan.sampling.col.projected'), $sample['projected']);
         $put($r++, __('audit_plan.sampling.col.conclusion'), __("audit_plan.sampling.conclusions.{$sample['conclusion']}"), false);
+        if (($t = $sample['targeted'] ?? null) !== null && $t['remainder'] === 'none' && $t['remainder_total'] > 0) {
+            $put($r++, '', __('audit_plan.sampling.targeted.untested', ['total' => number_format($t['remainder_total'], 2), 'why' => (string) $t['justification']]), false);
+        }
         $sheet->setCellValue("A{$r}", __("audit_plan.sampling.conclusion_text.{$sample['conclusion']}", ['pm' => number_format((float) $m['performance'], 2),
-            'trivial' => number_format((float) $m['trivial'], 2), 'projected' => number_format($sample['projected'], 2)]));
+            'projected' => number_format($sample['projected'], 2)]));
         $r += 2;
         $sheet->setCellValue("A{$r}", __('audit_plan.sampling.conclusion'));
         $sheet->getStyle("A{$r}")->getFont()->setBold(true);

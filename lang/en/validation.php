@@ -5,6 +5,7 @@ return [
     'spreadsheet_type' => 'The file must be a spreadsheet: :types.',
     'spreadsheet_unreadable' => "The file couldn't be read as a spreadsheet. Open it in Excel, save it as «Excel Workbook (xlsx)» and upload it again.",
     'spreadsheet_empty' => 'The file has no data: every sheet of it is empty.',
+    'no_such_day' => 'Month :month has no day :day.',
     'file_empty' => 'The file is empty (no bytes, or only spaces). Upload the right file.',
     'file_content_mismatch' => "The file's content does not match its extension (.:type): it may be another kind of file renamed. Open it in the program that made it, save it as the right type and upload it again.",
 
@@ -13,6 +14,11 @@ return [
     ],
 
     'attributes' => [
+        // The client portal (requests, archives, chat, the client's login and contact)
+        'year' => 'financial year', 'archive' => 'compressed file', 'confirm' => 'client name to confirm', 'body' => 'message',
+        'client_name' => 'client contact person', 'client_email' => 'client email', 'purpose' => 'purpose',
+        'prefix' => 'code prefix', 'rule_id' => 'rule', 'active' => 'account status', 'section' => 'section', 'title' => 'request title',
+        'format' => 'file format', 'note' => 'note', 'files' => 'files', 'files.*' => 'file',
         'name' => 'name', 'username' => 'username', 'password' => 'password', 'current_password' => 'current password', 'role_id' => 'role', 'permissions' => 'permissions', 'locale' => 'language',
 
         // Classification memory

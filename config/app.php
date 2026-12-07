@@ -42,6 +42,12 @@ return [
     'debug' => (bool) env('APP_DEBUG', false),
 
     /*
+    | The React front end (B6): where the API's links to a step of the audit file point. By default under this site, at /app.
+    */
+
+    'frontend_url' => env('FRONTEND_URL', rtrim((string) env('APP_URL', 'http://localhost'), '/').'/app'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------

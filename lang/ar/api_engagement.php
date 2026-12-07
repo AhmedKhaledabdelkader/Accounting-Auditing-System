@@ -3,6 +3,8 @@
 // The messages of the engagement file's API (app/Http/Controllers/Api): what was not found, and the refusals the pages show otherwise.
 return [
     'not_found' => [
+        'company' => 'الشركة غير موجودة.',
+        'code_group' => 'علامة مجموعة الكود غير موجودة.',
         'risk' => 'الخطر غير موجود لهذا العميل.',
         'sample' => 'العينة غير موجودة لهذه السنة.',
         'area' => 'مجال برنامج المراجعة غير معروف.',

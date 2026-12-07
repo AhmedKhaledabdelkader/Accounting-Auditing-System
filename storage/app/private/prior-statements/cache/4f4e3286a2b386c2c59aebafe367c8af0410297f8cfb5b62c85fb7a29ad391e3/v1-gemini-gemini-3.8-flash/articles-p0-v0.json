@@ -1,0 +1,29 @@
+{
+    "input": {
+        "capital": 825000,
+        "partners": [
+            {
+                "nationality": "السعودية",
+                "shares": 2750,
+                "percentage": null,
+                "share_value": 150,
+                "name": "مشهور شلوان ناصر العتيبي"
+            },
+            {
+                "share_value": 150,
+                "percentage": null,
+                "name": "ماجد شلوان ناصر العتيبي",
+                "nationality": "السعودية",
+                "shares": 2750
+            }
+        ],
+        "share_value": 150,
+        "shares_total": 5500
+    },
+    "usage": {
+        "input": 9456,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2722
+    }
+}

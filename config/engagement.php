@@ -21,26 +21,44 @@ return [
 
     'steps' => [
         'acceptance'     => ['n' => 1,  'phase' => 'acceptance',  'route' => 'clients.edit',                  'work' => null,                 'requires' => [],                               'after' => []],
+        // 2026-12-08: the acceptance checklist, the team's independence and the quality reviewer (ISA 210/220, ISQM 1/2).
+        'independence'   => ['n' => 1,  'phase' => 'acceptance',  'route' => 'clients.show',                  'work' => null,                 'requires' => [],                               'after' => ['acceptance']],
         'trial_balance'  => ['n' => 2,  'phase' => 'data_intake', 'route' => 'clients.file.trial-balance',    'work' => 'work.trial-balance', 'requires' => [],                               'after' => ['acceptance']],
         'prior'          => ['n' => 3,  'phase' => 'data_intake', 'route' => 'clients.file.prior',            'work' => 'work.prior',         'requires' => [],                               'after' => ['trial_balance']],
         'classification' => ['n' => 4,  'phase' => 'data_intake', 'route' => 'clients.file.classification',   'work' => 'work.classification', 'requires' => [],                              'after' => ['trial_balance']],
-        'risks'          => ['n' => 5,  'phase' => 'planning',    'route' => 'clients.file.risks',            'work' => 'work.risks',         'requires' => ['classification'],               'after' => ['prior']],
+        // 2026-12-07: understanding the entity and the internal control (ISA 315) come before the risks (said, not enforced).
+        'understanding'  => ['n' => 5,  'phase' => 'planning',    'route' => 'clients.show',                  'work' => null,                 'requires' => [],                               'after' => ['classification']],
+        'controls'       => ['n' => 5,  'phase' => 'planning',    'route' => 'clients.show',                  'work' => null,                 'requires' => [],                               'after' => ['understanding']],
+        'risks'          => ['n' => 5,  'phase' => 'planning',    'route' => 'clients.file.risks',            'work' => 'work.risks',         'requires' => ['classification'],               'after' => ['prior', 'understanding', 'controls']],
         'materiality'    => ['n' => 6,  'phase' => 'planning',    'route' => 'clients.file.materiality',      'work' => 'work.materiality',   'requires' => ['classification'],               'after' => ['risks']],
         'procedures'     => ['n' => 7,  'phase' => 'planning',    'route' => 'clients.file.procedures',       'work' => 'work.procedures',    'requires' => ['risks', 'materiality'],         'after' => []],
+        // The planning memo (ISA 300): the strategy over the materiality approved; signed by the preparer, approved by the reviewer.
+        'planning_memo'  => ['n' => 7,  'phase' => 'planning',    'route' => 'clients.show',                  'work' => null,                 'requires' => ['materiality'],                  'after' => ['understanding', 'controls', 'risks', 'procedures']],
         'requirements'   => ['n' => 8,  'phase' => 'fieldwork',   'route' => 'clients.show',                  'work' => 'work.requirements',  'requires' => [],                               'after' => []],
         'papers'         => ['n' => 8,  'phase' => 'fieldwork',   'route' => 'clients.file.papers',           'work' => 'work.papers',        'requires' => [],                               'after' => ['trial_balance']],
         'recalc'         => ['n' => 8,  'phase' => 'fieldwork',   'route' => 'clients.file.recalculation',    'work' => 'work.recalc',        'requires' => [],                               'after' => ['trial_balance']],
         'sampling'       => ['n' => 9,  'phase' => 'fieldwork',   'route' => 'clients.file.sampling',         'work' => 'work.sampling',      'requires' => ['materiality'],                  'after' => ['risks']],
         'findings'       => ['n' => 10, 'phase' => 'fieldwork',   'route' => 'clients.file.findings',         'work' => 'work.findings',      'requires' => [],                               'after' => ['papers', 'recalc']],
+        // The journal entries tested (ISA 240.32): on the materiality approved (the large entries are the performance's).
+        'journals'       => ['n' => 10, 'phase' => 'fieldwork',   'route' => 'clients.show',                  'work' => null,                 'requires' => [],                               'after' => ['trial_balance', 'materiality']],
         'adjustments'    => ['n' => 10, 'phase' => 'fieldwork',   'route' => 'clients.file.adjustments',      'work' => 'work.adjustments',   'requires' => ['classification'],               'after' => ['findings', 'sampling']],
         'zakat'          => ['n' => 11, 'phase' => 'completion',  'route' => 'clients.file.zakat',            'work' => 'work.zakat',         'requires' => [],                               'after' => ['adjustments']],
         'statements'     => ['n' => 12, 'phase' => 'completion',  'route' => 'clients.file.statements',       'work' => 'work.statements',    'requires' => [],                               'after' => ['zakat']],
         'completion'     => ['n' => 13, 'phase' => 'completion',  'route' => 'clients.file.completion',       'work' => 'work.completion',    'requires' => ['procedures', 'adjustments'],    'after' => ['statements']],
+        // The partner's final review (ISA 220.32): the matters of the file seen, the questions closed, the quality review cleared.
+        'partner_review' => ['n' => 14, 'phase' => 'reporting',   'route' => 'clients.show',                  'work' => null,                 'requires' => ['completion'],                   'after' => ['statements']],
         'release'        => ['n' => 14, 'phase' => 'reporting',   'route' => 'clients.file.release',          'work' => 'work.release',       'requires' => ['completion'],                   'after' => []],
+        // The file assembled and closed (ISA 230.14): read only from then on.
+        'archive'        => ['n' => 15, 'phase' => 'reporting',   'route' => 'clients.show',                  'work' => null,                 'requires' => [],                               'after' => ['release']],
     ],
 
     // The steps the preparer signs to call them done (the others are done by their work), and the reviewer after.
-    'signed' => ['risks', 'adjustments', 'completion'],
+    'signed' => ['risks', 'adjustments', 'completion', 'planning_memo', 'independence', 'journals'],
+
+    // The release's own gates (2026-12-08): the report isn't approved nor issued before the team's independence is confirmed,
+    // the journal entries tested and the partner's final review concluded. Off only in the older tests (phpunit.xml).
+    'release_gates' => env('ENGAGEMENT_RELEASE_GATES', true),
+    'gate_steps' => ['independence', 'journals', 'partner_review'],
 
     // The opinions (ISA 700/705/706) and what each allows.
     'opinions' => ['unmodified', 'qualified', 'adverse', 'disclaimer'],

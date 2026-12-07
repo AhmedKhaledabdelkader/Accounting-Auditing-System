@@ -188,6 +188,48 @@ final class PriorYearResolver
         return $out;
     }
 
+    /**
+     * The lines last year's statements show under the non-current liabilities that the template shows as current
+     * (LineCatalogue::MOVABLE_TO_NON_CURRENT): a line's row after a heading or before a total of the non-current
+     * liabilities («المطلوبات غير المتداولة», «إجمالي الالتزامات غير المتداولة»), before the current liabilities' heading.
+     *
+     * @return list<string>
+     */
+    public static function nonCurrentLines(?array $file, array $fileRows = []): array
+    {
+        $out = [];
+        foreach ($file['blocks'] ?? [] as $b => $block) {
+            if (($block['statement'] ?? null) !== 'financial_position') {
+                continue;
+            }
+            $section = null;
+            $pending = [];
+            foreach ($block['rows'] as $r) {
+                $label = (string) ($r['label'] ?? '');
+                $liabilities = preg_match('/(مطلوبات|المطلوبات|التزامات|الالتزامات)/u', $label) === 1;
+                $nonCurrent = preg_match('/غير\s*(ال)?متداول/u', $label) === 1;
+                if (($r['kind'] ?? 'line') === 'heading') {
+                    $section = $liabilities ? ($nonCurrent ? 'non_current' : (preg_match('/متداول/u', $label) ? 'current' : $section)) : ($section === null ? null : 'other');
+                    $pending = [];
+                    continue;
+                }
+                if (($r['kind'] ?? 'line') === 'total') {
+                    if ($liabilities && $nonCurrent) {
+                        array_push($out, ...$pending);   // the lines this total adds up are non-current
+                    }
+                    $pending = [];
+                    continue;
+                }
+                $line = self::rowLine(['rows' => $fileRows], $b, $r);
+                if (in_array($line, LineCatalogue::MOVABLE_TO_NON_CURRENT, true) && abs((float) ($r['amount'] ?? 1)) > 0.005) {
+                    $section === 'non_current' ? $out[] = $line : $pending[] = $line;
+                }
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
     /** A row's line or total: the user's choice (`ignore`: none), else its exact or synonym match. */
     public static function rowLine(array $prior, int $block, array $row): ?string
     {

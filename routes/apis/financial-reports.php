@@ -13,6 +13,8 @@ Route::put('/{id}/trial-balance', [FinancialReportController::class, 'replaceTri
 Route::get('/{id}/status', [FinancialReportController::class, 'status'])->middleware('can:reports.view')->name('financial-reports.status');
 Route::get('/{id}', [FinancialReportController::class, 'show'])->middleware('can:reports.view')->name('financial-reports.show');
 Route::patch('/{id}', [FinancialReportController::class, 'update'])->middleware('can:reports.edit')->name('financial-reports.update');
+// FE-26 «مصدر الرقم»: the accounts (and entries) behind a statement's figure.
+Route::get('/{id}/lines/{key}/sources', [FinancialReportController::class, 'lineSources'])->where('key', '[a-z0-9_.]+')->middleware('can:reports.view')->name('financial-reports.line-sources');
 Route::get('/{id}/intake', [FinancialReportController::class, 'intake'])->middleware('can:reports.view')->name('financial-reports.intake');
 Route::patch('/{id}/inputs', [FinancialReportController::class, 'updateInputs'])->middleware('can:reports.edit')->name('financial-reports.inputs');
 Route::put('/{id}/zakat-tax', [FinancialReportController::class, 'updateZakatTax'])->middleware('can:reports.edit')->name('financial-reports.zakat-tax');
@@ -27,7 +29,10 @@ Route::put('/{id}/prior-year/statements-file/totals', [FinancialReportController
 Route::get('/{id}/prior-year/statements-file', [FinancialReportController::class, 'priorStatementsPdf'])->middleware('can:reports.view')->name('financial-reports.prior-year.statements-file.show');
 Route::post('/{id}/suggestions', [FinancialReportController::class, 'decideSuggestions'])->middleware('can:reports.edit')->name('financial-reports.suggestions');
 Route::patch('/{id}/notes', [FinancialReportController::class, 'updateNotes'])->middleware('can:reports.edit')->name('financial-reports.notes');
+// The AI's second look at the four statements (the arithmetic and the links between them, 2026-12-06).
+Route::post('/{id}/ai-review', [FinancialReportController::class, 'aiReview'])->middleware('can:reports.edit')->middleware('ai.budget')->middleware('once')->name('financial-reports.ai-review');
 Route::put('/{id}/acknowledgements', [FinancialReportController::class, 'updateAcknowledgements'])->middleware('can:reports.edit')->name('financial-reports.acknowledgements');
+Route::put('/{id}/comparative-statuses', [FinancialReportController::class, 'updateComparativeStatuses'])->middleware('can:reports.edit')->name('financial-reports.comparative-statuses');
 Route::post('/{id}/versions', [FinancialReportController::class, 'storeVersion'])->middleware('can:reports.edit')->middleware('once')->name('financial-reports.versions.store');
 Route::get('/{id}/versions', [FinancialReportController::class, 'versions'])->middleware('can:reports.view')->name('financial-reports.versions');
 Route::get('/{id}/versions/{version}', [FinancialReportController::class, 'showVersion'])->whereNumber('version')->middleware('can:reports.view')->name('financial-reports.versions.show');

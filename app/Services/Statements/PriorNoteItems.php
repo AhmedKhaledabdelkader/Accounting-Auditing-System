@@ -26,10 +26,13 @@ final class PriorNoteItems
      * @param array<string, array> $accounts note → NoteBreakdowns::accounts()
      * @param array $file the confirmed file of last year's statements (blocks, document, wording choices)
      * @param array $fileRows the user's choices on its rows (`rows`)
-     * @param array<string, array<string, string>> $choices note → account ref → item key, or `new`
+     * @param array<string, array<string, string>> $choices note → account ref → item key, `new` (its own class), or
+     *        `class:<class>` (a new item named after a classification of the trial balance, «خصم مكتسب»)
+     * @param array<string, list<string>> $classes note → the trial balance's classifications offered beside last year's
+     *        items (every sub-class of the main classes the note's accounts are in)
      * @return array{0: array, 1: array<string, array>} the breakdowns, and each note's items and accounts for the page
      */
-    public static function apply(array $breakdowns, array $accounts, array $file, array $fileRows, array $choices): array
+    public static function apply(array $breakdowns, array $accounts, array $file, array $fileRows, array $choices, array $classes = []): array
     {
         $doc = $file['document'] ?? null;
         if ($doc === null) {
@@ -47,11 +50,15 @@ final class PriorNoteItems
                 $on = array_filter($accounts[$note] ?? [], fn ($a) => ($placed[$a['ref']] ?? null) === $key);
                 $rows[] = self::row($key, $item['label'], $on, new Figure($item['prior'], 'prior_year_statements', 'ok', [['type' => 'prior_pdf', 'page' => $item['page']]]));
             }
-            // Accounts on no line of last year: new items by their class, «-» last year (D3).
+            // Accounts on no line of last year: new items by their class (or the classification chosen for them), «-» last
+            // year (D3).
             $new = [];
             foreach ($accounts[$note] ?? [] as $a) {
-                if (($placed[$a['ref']] ?? 'new') === 'new') {
+                $at = $placed[$a['ref']] ?? 'new';
+                if ($at === 'new') {
                     $new[$a['class']][] = $a;
+                } elseif (str_starts_with($at, 'class:')) {
+                    $new[substr($at, 6)][] = $a;
                 }
             }
             foreach ($new as $class => $on) {
@@ -64,7 +71,11 @@ final class PriorNoteItems
                 'note' => $doc['sections'][$section]['printed'], 'title' => Wording::apply($doc['sections'][$section]['title'], $doc['corrections'] ?? [], $file['wording_choices'] ?? []),
                 'page' => $doc['sections'][$section]['page'],
                 'items' => array_values(array_map(fn ($k, $i) => ['key' => $k, 'label' => $i['label'], 'prior' => $i['prior'], 'page' => $i['page']], array_keys($items), $items)),
-                'accounts' => array_values(array_map(fn ($a) => ['ref' => $a['ref'], 'label' => $a['label'], 'class' => $a['class'], 'current' => $a['current'],
+                // The trial balance's classifications, each a new item an account can be put on (`class:<name>`).
+                'classes' => array_values(array_unique(array_filter([...array_map(fn ($a) => (string) $a['class'],
+                    array_filter($accounts[$note] ?? [], fn ($a) => ! (ctype_digit((string) $a['ref']) && ApprovedOpening::isRow($a['ref'])))), ...($classes[$note] ?? [])],
+                    fn ($c) => trim($c) !== '' && $c !== NoteBreakdowns::ADJUSTMENTS))),
+                'accounts' => array_values(array_map(fn ($a) => ['ref' => $a['ref'], 'code' => $a['code'] ?? null, 'label' => $a['label'], 'class' => $a['class'], 'main' => $a['main'] ?? null, 'current' => $a['current'],
                     'opening' => $a['opening'], 'item' => $placed[$a['ref']] ?? 'new', 'by' => $by[$a['ref']] ?? 'new',
                     // A difference from last year's approved closing (Step B), placed by it: not an account to move.
                     'approved_opening' => ctype_digit((string) $a['ref']) && ApprovedOpening::isRow($a['ref'])], $accounts[$note] ?? [])),
@@ -182,7 +193,7 @@ final class PriorNoteItems
         $wording = array_map(fn ($i) => StatementSynonyms::wording($i['label']), $items);
         foreach ($accounts as $a) {
             $ref = $a['ref'];
-            if (isset($choices[$ref]) && ($choices[$ref] === 'new' || isset($items[$choices[$ref]]))) {
+            if (isset($choices[$ref]) && ($choices[$ref] === 'new' || str_starts_with($choices[$ref], 'class:') || isset($items[$choices[$ref]]))) {
                 [$placed[$ref], $by[$ref]] = [$choices[$ref], 'choice'];
                 continue;
             }

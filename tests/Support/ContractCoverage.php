@@ -14,7 +14,7 @@ trait ContractCoverage
         $missing = [];
         foreach (OpenApiContract::get()->documented() as $operation => $statuses) {
             foreach ($statuses as $status) {
-                $skip = $this->live && (in_array($status, self::KERNEL_ONLY[$operation] ?? [], true) || self::engagementKernelOnly($operation) || $status === '402');   // 402: a user with a limit, kernel only
+                $skip = $this->live && (in_array($status, self::KERNEL_ONLY[$operation] ?? [], true) || self::engagementKernelOnly($operation) || self::portalKernelOnly($operation) || $status === '402');   // 402: a user with a limit, kernel only
                 if (! $skip && ! isset(OpenApiContract::$checked[$operation][$status])) {
                     $missing[] = "{$operation} {$status}";
                 }

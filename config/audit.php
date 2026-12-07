@@ -4,7 +4,7 @@ return [
     /*
      * Materiality (ISA 320; App\Services\Audit\Materiality): each benchmark with its usual range of percentages and the one
      * proposed; the performance materiality as a share of the overall (lower for a higher risk: a first audit, misstatements
-     * last year, weak controls) and the clearly trivial threshold as a share of it.
+     * last year, weak controls). No clearly trivial threshold (B7, 2026-12-04).
      */
     'materiality' => [
         // The bases of the working paper (2003), in its order: the percentage on each, whether it is taken by default (counted in
@@ -21,7 +21,6 @@ return [
         // Performance materiality as a share of the overall: 50% by default (the working paper's); suggested by the risk.
         'performance' => ['low' => 75, 'medium' => 60, 'high' => 50],
         'performance_default' => 50,
-        'trivial_default' => 5,
         // The profit before zakat is proposed as the benchmark when it is at least this share of the revenue (%): a steady profit.
         'steady_profit_share' => 3,
     ],

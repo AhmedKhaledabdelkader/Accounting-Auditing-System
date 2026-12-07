@@ -34,7 +34,7 @@ final class PageClassifier
     public function classify(string $path, string $pdf, int $pageCount): array
     {
         $answer = $this->llm->ask($path, 'classify', 0, 0, fn () => new ToolCall([['text' => self::RULES]], self::TOOL,
-            "The file has {$pageCount} pages. Describe every page, from 1 to {$pageCount}.", 8000, false, $pdf));
+            "The file has {$pageCount} pages. Describe every page, from 1 to {$pageCount}.", 8000, false, $pdf), \App\Support\Llm\Provider::statementsPdf());
 
         return ['pages' => self::pages($answer->input, $pageCount), 'usage' => $answer->usage];
     }
@@ -43,6 +43,8 @@ final class PageClassifier
     public static function pages(array $input, int $pageCount): array
     {
         $out = [];
+        // Titles copied from a text layer storing «لا» reversed (ArabicLigatures): repaired.
+        $broken = \App\Support\ArabicLigatures::broken(json_encode($input, JSON_UNESCAPED_UNICODE) ?: '');
         foreach ($input['pages'] ?? [] as $p) {
             $n = (int) ($p['page'] ?? 0);
             if ($n < 1 || $n > $pageCount || isset($out[$n])) {
@@ -53,7 +55,7 @@ final class PageClassifier
                 'kind' => in_array($p['kind'] ?? null, self::KINDS, true) ? $p['kind'] : 'other',
                 'printed_page' => self::text($p['printed_page'] ?? null),
                 'rotation' => in_array((int) ($p['rotation'] ?? 0), self::ROTATIONS, true) ? (int) $p['rotation'] : 0,
-                'notes' => array_values(array_filter(array_map(fn ($n) => ['number' => self::text($n['number'] ?? null), 'title' => (string) self::text($n['title'] ?? null)],
+                'notes' => array_values(array_filter(array_map(fn ($n) => ['number' => self::text($n['number'] ?? null), 'title' => \App\Support\ArabicLigatures::repair((string) self::text($n['title'] ?? null), $broken)],
                     (array) ($p['notes'] ?? [])), fn ($n) => $n['title'] !== '')),
             ];
         }

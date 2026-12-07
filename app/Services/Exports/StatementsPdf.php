@@ -163,7 +163,8 @@ final class StatementsPdf
             'comparativeLabel' => $comparativeLabel,
             'pages' => $pages,
             'notes' => $notes,
-            't' => fn (string $k, array $r = []) => __("exports.pdf.{$k}", $r, 'ar'),
+            // The captions in the company's currency («جميع المبالغ بالدولار الأمريكي…»).
+            't' => fn (string $k, array $r = []) => \App\Support\Currency::localize(__("exports.pdf.{$k}", $r, 'ar'), ((array) ($p['company'] ?? []))['currency'] ?? null),
         ];
     }
 

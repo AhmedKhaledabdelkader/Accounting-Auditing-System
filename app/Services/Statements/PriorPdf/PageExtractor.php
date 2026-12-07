@@ -31,7 +31,7 @@ final class PageExtractor
         $whole = ! $this->qpdf->available();
         $calls = array_map(fn ($p) => ['extract', $p['page'], $p['rotation'] + 1000 * ($p['attempt'] ?? 0) + ($whole ? 500000 : 0), fn () => new ToolCall([['text' => self::RULES]], self::TOOL,
             self::whole($p, $whole).self::content($p), 32000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
-        $answers = $this->llm->askMany($path, $calls);
+        $answers = $this->llm->askMany($path, $calls, \App\Support\Llm\Provider::statementsPdf());
         $out = [];
         foreach ($pages as $i => $p) {
             $out[$p['page']] = ['page' => $p['page'], 'kind' => $p['kind'], 'rotation' => $p['rotation'], 'printed_page' => $p['printed_page'] ?? null,
@@ -55,7 +55,7 @@ final class PageExtractor
         $whole = ! $this->qpdf->available();
         $calls = array_map(fn ($p) => ['columns', $p['page'], $p['rotation'] + ($whole ? 500000 : 0), fn () => new ToolCall([['text' => self::COLUMN_RULES]], self::COLUMNS_TOOL,
             self::whole($p, $whole)."This is page {$p['page']} of the file. List each amount column's values.", 8000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
-        $answers = $this->llm->askMany($path, $calls);
+        $answers = $this->llm->askMany($path, $calls, \App\Support\Llm\Provider::statementsPdf());
         $out = [];
         foreach ($pages as $i => $p) {
             $out[$p['page']] = ['tables' => array_map(fn ($t) => array_map(fn ($c) => array_map(fn ($v) => self::cell(is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null),
@@ -96,7 +96,9 @@ final class PageExtractor
      */
     public static function blocks(array $input): array
     {
-        $text = fn ($v) => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
+        // A page whose text layer stores «لا» reversed (copied as «األنشطة», «االستهالك»): every text of it repaired.
+        $broken = \App\Support\ArabicLigatures::broken(json_encode($input, JSON_UNESCAPED_UNICODE) ?: '');
+        $text = fn ($v) => is_scalar($v) && trim((string) $v) !== '' ? \App\Support\ArabicLigatures::repair(trim((string) $v), $broken) : null;
         $out = [];
         foreach ($input['blocks'] ?? [] as $b) {
             $type = in_array($b['type'] ?? null, ['heading', 'paragraph', 'table'], true) ? $b['type'] : 'paragraph';
@@ -201,6 +203,9 @@ final class PageExtractor
         You are given one page of a company's issued financial statements, usually in Arabic, often scanned. Copy
         everything on it into blocks, in reading order (top to bottom; Arabic right to left). You are a copyist: you never
         compute, round, correct, translate or fill in anything, and you never leave anything out.
+        Copy every word as the page shows it to the eye. A PDF's hidden text often stores the Arabic ligature «لا» the
+        wrong way round (it gives «األنشطة» for «الأنشطة», «عالقة» for «علاقة», «االستهالك» for «الاستهلاك»): never copy
+        that; write «لا», «لأ», «لإ», «لآ» as printed.
         - heading: a title: the page's titles (company, statement, period), a note's or sub-note's title, a table's
           title. number: the note's number as printed without its brackets, dashes or colon («5», «4.1», «4.1.2»,
           «1/16», «15/أ»), null when it has none. text: the title as printed.

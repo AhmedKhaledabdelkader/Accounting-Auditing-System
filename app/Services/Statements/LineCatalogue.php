@@ -46,6 +46,45 @@ final class LineCatalogue
         }, $this->config['statements'][$name] ?? throw new InvalidArgumentException("Unknown statement {$name}"));
     }
 
+    /** Lines the template shows as current liabilities that last year's statements may show as non-current (2026-12-07, مصنع الجزيرة). */
+    public const MOVABLE_TO_NON_CURRENT = ['sofp.other_provisions'];
+
+    /**
+     * The catalogue with these lines under the non-current liabilities (last in them, before their total) and out of the
+     * current ones: as last year's statements present them (the accountant's rule: «اعملها زي ما هي معمولة»).
+     *
+     * @param list<string> $lines among MOVABLE_TO_NON_CURRENT
+     */
+    public function withNonCurrent(array $lines): self
+    {
+        $lines = array_values(array_intersect($lines, self::MOVABLE_TO_NON_CURRENT));
+        if ($lines === []) {
+            return $this;
+        }
+        $copy = clone $this;
+        $out = [];
+        foreach ($this->config['statements']['financial_position'] as $r) {
+            if (is_string($r) && in_array($r, $lines, true)) {
+                continue;
+            }
+            if (is_array($r) && ($r['total'] ?? null) === 'sofp.total_current_liabilities') {
+                $r['sum'] = array_values(array_diff($r['sum'], $lines));
+            }
+            if (is_array($r) && ($r['total'] ?? null) === 'sofp.total_non_current_liabilities') {
+                array_push($out, ...$lines);
+                $r['sum'] = [...$r['sum'], ...$lines];
+            }
+            $out[] = $r;
+        }
+        $copy->config['statements']['financial_position'] = $out;
+        $copy->nonCurrent = $lines;
+
+        return $copy;
+    }
+
+    /** @var list<string> the lines moved under the non-current liabilities (withNonCurrent) */
+    public array $nonCurrent = [];
+
     public function has(string $line): bool
     {
         return isset($this->config['lines'][$line]);

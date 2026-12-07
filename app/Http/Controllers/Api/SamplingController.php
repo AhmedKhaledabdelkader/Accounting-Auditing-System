@@ -116,7 +116,7 @@ class SamplingController extends Controller
 
         return ['year' => $year, 'performance' => $s['performance'], 'approved' => $v['m']['approved'], 'sales' => $sales, 'population' => (object) $s['population'],
             'accounts' => $s['accounts'], 'reconciliation' => $s['reconciliation'], 'samples' => $s['samples'], 'default_assurance' => $v['defaultAssurance'],
-            'trial_balance_accounts' => array_values($v['tbAccounts'])];
+            'trial_balance_accounts' => array_values($v['tbAccounts']), 'trial_balance_main_accounts' => $v['mainAccounts']];
     }
 
     private function sample(Company $company, int $year, string $id): array

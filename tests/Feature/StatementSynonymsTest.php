@@ -99,6 +99,18 @@ class StatementSynonymsTest extends TestCase
         $this->postJson(self::URL, ['line_key' => 'sofp.cash'])->assertStatus(422)->assertJsonValidationErrors('label');
     }
 
+    public function test_last_years_selling_expenses_and_cash_flow_payments_find_their_lines(): void
+    {
+        // 2026-12-06 (a factory's statements): these rows had no line, so last year's statements couldn't be saved and its
+        // notes weren't used.
+        $this->assertSame(StatementSynonyms::wording('مصروفات مستحقة وأرصدة دائنة أخرى'), StatementSynonyms::wording('مصاريف مستحقة وأرصدة دائنة أخرى'));
+        $lines = collect($this->getJson(self::URL)->assertOk()->json('data'))->pluck('line_key', 'label');
+        $this->assertSame('is.selling_marketing', $lines['المصروفات البيعية والتسويقية']);
+        $this->assertSame('cf.wc_other_provisions', $lines['التغير في المخصصات']);
+        $this->assertSame('cf.eosb_paid', $lines['المسدد من مخصص مكافأة نهاية الخدمة للموظفين']);
+        $this->assertSame('cf.zakat_paid', $lines['المسدد من مخصص الزكاة']);
+    }
+
     public function test_the_page_lists_them_in_arabic(): void
     {
         $this->get('/statement-synonyms')->assertOk()->assertSee('مرادفات بنود القوائم')->assertSee('/js/financial-report/synonyms.js', false);

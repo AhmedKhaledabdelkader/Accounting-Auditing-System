@@ -1,0 +1,22 @@
+{
+    "input": {
+        "partners": [
+            {
+                "percentage": null,
+                "share_value": 250,
+                "name": "فاطمه سامح رمضان الشوا",
+                "nationality": "السعودية",
+                "shares": 100
+            }
+        ],
+        "shares_total": 100,
+        "share_value": 250,
+        "capital": 25000
+    },
+    "usage": {
+        "input": 9988,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 694
+    }
+}

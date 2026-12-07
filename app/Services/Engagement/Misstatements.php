@@ -11,7 +11,7 @@ use App\Services\Audit\RevenueSampling;
 /**
  * The summary of misstatements of a client's year (ISA 450): the ones typed, the adjusting entries the client refused (added
  * when refused), and each sample's: the misstatement found in it (factual) and the rest of its projection on the population
- * (projected), added on reading. One below the clearly trivial threshold is listed but left out of the total. The uncorrected
+ * (projected), added on reading. Every one counts (no clearly trivial threshold, B7). The uncorrected
  * total (in absolute amounts: one doesn't hide another) against the overall materiality approved: above it, an unmodified
  * opinion is blocked (Engagement: MISSTATEMENTS_ABOVE_MATERIALITY).
  */
@@ -20,7 +20,6 @@ final class Misstatements
     /** @return list<array> every misstatement of the year, the samples' among them */
     public static function rows(Company $company, int $year, AuditPlan $plan, ?MaterialityVersion $version): array
     {
-        $trivial = $version?->trivial;
         $out = [];
         foreach (Misstatement::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $year)->orderBy('id')->get() as $m) {
             $out[] = ['id' => $m->id, 'source' => $m->source, 'source_id' => $m->source_id, 'kind' => $m->kind, 'description' => $m->description,
@@ -29,8 +28,8 @@ final class Misstatements
         }
         $performance = $version?->performance;
         foreach (RevenueSampling::samples($plan->sampling) as $s) {
-            $e = RevenueSampling::evaluate($s, (array) ($plan->sales ?? []), $performance, $trivial);
-            $revenue = ! str_starts_with((string) ($s['account'] ?? ''), 'tb:') || ($s['tb']['side'] ?? null) === 'credit';
+            $e = RevenueSampling::evaluate($s, (array) ($plan->sales ?? []), $performance);
+            $revenue = RevenueSampling::fromTrialBalance($s) === false || ($s['tb']['side'] ?? null) === 'credit';
             $name = $s['account_name'] ?? $s['id'];
             foreach ([['factual', $e['found']], ['projected', round($e['projected'] - $e['found'], 2)]] as [$kind, $amount]) {
                 if (abs($amount) > 0.005) {
@@ -41,28 +40,21 @@ final class Misstatements
                 }
             }
         }
-        foreach ($out as &$r) {
-            $r['trivial'] = $trivial !== null && abs($r['amount']) <= $trivial;
-        }
-
         return $out;
     }
 
-    /** @return array{count: int, uncorrected: float, corrected: float, above_materiality: bool, trivial: ?float, overall: ?float, fingerprint: string} */
+    /** @return array{count: int, uncorrected: float, corrected: float, above_materiality: bool, overall: ?float, fingerprint: string} */
     public static function totals(Company $company, int $year, AuditPlan $plan, ?MaterialityVersion $version): array
     {
         $rows = self::rows($company, $year, $plan, $version);
         $uncorrected = $corrected = 0.0;
         foreach ($rows as $r) {
-            if ($r['trivial']) {
-                continue;
-            }
             $r['corrected'] ? $corrected += abs($r['amount']) : $uncorrected += abs($r['amount']);
         }
 
         return ['count' => count($rows), 'uncorrected' => round($uncorrected, 2), 'corrected' => round($corrected, 2),
-            'above_materiality' => $version !== null && $uncorrected > $version->overall, 'trivial' => $version?->trivial, 'overall' => $version?->overall,
-            'pl_effect' => round(array_sum(array_map(fn ($r) => $r['corrected'] || $r['trivial'] ? 0 : $r['effect_pl'], $rows)), 2),
+            'above_materiality' => $version !== null && $uncorrected > $version->overall, 'overall' => $version?->overall,
+            'pl_effect' => round(array_sum(array_map(fn ($r) => $r['corrected'] ? 0 : $r['effect_pl'], $rows)), 2),
             'fingerprint' => sha1(json_encode(array_map(fn ($r) => [$r['id'], $r['kind'], $r['amount'], $r['corrected']], $rows)))];
     }
 }

@@ -33,6 +33,8 @@ class CacheImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // What is remembered and reused, as before B4 (answers kept at once): the approval is ClassificationMemoryApprovalTest's.
+        config(['classification.cache.require_approval' => false]);
         config(['classification.rules_enabled' => true]);   // the accountant's rules apply here, as in a run
         Http::preventStrayRequests();
         Storage::fake('local');
@@ -331,8 +333,8 @@ class CacheImportTest extends TestCase
         ]);
         $this->assertSame(2, ClassificationCacheEntry::where('source', ClassificationCache::IMPORTED)->count());
 
-        // An AI answer with a budget item is never used by code + name alone.
-        $key = ClassificationKey::make('1201', 'عهدة', 'بند', null);
+        // An AI answer kept under a budget item (an old key, before B4) is never used by code + name alone.
+        $key = ClassificationKey::make('1201', 'عهدة', 'بند', null, withBudget: true);
         ClassificationCacheEntry::create(['key_hash' => ClassificationKey::hash($key), 'base_hash' => ClassificationKey::baseHash($key),
             'name_hash' => ClassificationKey::nameHash('عهدة'), 'normalized_key' => $key, 'original_name' => 'عهدة', 'row_type' => 'account',
             'sub_class' => 'عُهد العاملين', 'source' => ClassificationCache::AI, 'confidence' => 99, 'taxonomy_version' => ClassificationCache::version()]);

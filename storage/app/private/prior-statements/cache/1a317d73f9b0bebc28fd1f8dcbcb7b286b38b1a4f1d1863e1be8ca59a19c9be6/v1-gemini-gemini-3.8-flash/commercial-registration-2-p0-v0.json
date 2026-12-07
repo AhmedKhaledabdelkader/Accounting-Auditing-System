@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": "2022-10-09",
+        "company_name": "شركة الثقة المتقنة ل لاتصالات و تقنية المعلومات شركة شخص واحد",
+        "is_commercial_registration": true,
+        "issue_date_hijri": null,
+        "registration_number": null,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "city": null,
+        "activity": null,
+        "owner_name": null,
+        "readable": true,
+        "expiry_date": null,
+        "unified_number": "7031195972"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 523
+    }
+}

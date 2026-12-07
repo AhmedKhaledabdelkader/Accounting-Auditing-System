@@ -98,6 +98,9 @@ class PriorYearTest extends TestCase
         $this->assertContains('is.revenue', $entry['figures']);
         $this->assertContains('opening', $entry['changes_in_equity']['rows']);
         $this->assertContains('retained_earnings', $entry['changes_in_equity']['columns']);
+        // Every column named, also one the report's statement doesn't show (never «بند غير معروف» on the page).
+        $this->assertSame('الحسابات الجارية للشركاء', $entry['changes_in_equity']['column_labels']['partners_current']);
+        $this->assertSame([], array_diff($entry['changes_in_equity']['columns'], array_keys($entry['changes_in_equity']['column_labels'])));
         $this->assertContains('cf.depreciation_ppe', $entry['cash_flows']);
         $this->assertSame(['opening', 'purchases', 'purchase_costs', 'closing'], $entry['build_up']);
         $this->assertIsArray($entry['notes']);

@@ -18,7 +18,7 @@ class FinancialReport extends Model
 
     protected $fillable = [
         'office_id', 'company_id', 'classification_run_id', 'prior_report_id', 'prior_run_id', 'status', 'period_start', 'period_end',
-        'comparative_start', 'comparative_end', 'template_version', 'inputs', 'account_overrides', 'adjustments', 'movement_decisions', 'zakat_tax', 'notes', 'acknowledgements', 'prior_figures', 'prior_upload',
+        'comparative_start', 'comparative_end', 'template_version', 'inputs', 'account_overrides', 'adjustments', 'movement_decisions', 'zakat_tax', 'notes', 'acknowledgements', 'comparative_statuses', 'prior_figures', 'prior_upload',
         'run_result_hash', 'last_computed_at', 'finalized_at',
     ];
 
@@ -28,7 +28,7 @@ class FinancialReport extends Model
     {
         return [
             'period_start' => 'date:Y-m-d', 'period_end' => 'date:Y-m-d', 'comparative_start' => 'date:Y-m-d', 'comparative_end' => 'date:Y-m-d',
-            'inputs' => 'array', 'account_overrides' => 'array', 'adjustments' => 'array', 'movement_decisions' => 'array', 'zakat_tax' => 'array', 'notes' => 'array', 'acknowledgements' => 'array', 'prior_figures' => \App\Casts\PriorFile::class, 'prior_upload' => \App\Casts\PriorFile::class,
+            'inputs' => 'array', 'account_overrides' => 'array', 'adjustments' => 'array', 'movement_decisions' => 'array', 'zakat_tax' => 'array', 'notes' => 'array', 'acknowledgements' => 'array', 'comparative_statuses' => 'array', 'ai_review' => 'array', 'prior_figures' => \App\Casts\PriorFile::class, 'prior_upload' => \App\Casts\PriorFile::class,
             'last_computed_at' => 'datetime', 'finalized_at' => 'datetime',
         ];
     }
@@ -66,7 +66,9 @@ class FinancialReport extends Model
     {
         return sha1(json_encode([$this->company_id, $this->prior_report_id, $this->prior_run_id, $this->template_version,
             $this->period_start?->format('Y-m-d'), $this->period_end?->format('Y-m-d'), $this->comparative_start?->format('Y-m-d'), $this->comparative_end?->format('Y-m-d'),
-            $this->inputs, $this->account_overrides, $this->adjustments, $this->movement_decisions, $this->zakat_tax, $this->notes, $this->acknowledgements, $this->prior_figures]));
+            $this->inputs, $this->account_overrides, $this->adjustments, $this->movement_decisions, $this->zakat_tax, $this->notes, $this->acknowledgements, $this->prior_figures,
+            // Only when given: the hash of a report without them stays what it was (its versions don't turn stale).
+            ...($this->comparative_statuses ? [$this->comparative_statuses] : [])]));
     }
 
     public function versions(): HasMany

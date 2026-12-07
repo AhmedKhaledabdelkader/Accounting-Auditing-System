@@ -27,3 +27,5 @@ Route::put('/jobs/{id}/rows/{row}/values', [ClassificationRowController::class, 
 Route::delete('/jobs/{id}/rows/{row}', [ClassificationRowController::class, 'destroy'])->whereNumber('row')->middleware('can:classify.correct')->name('classify.jobs.rows.destroy');
 // Several rows at once, all or nothing (the classifier page's «حفظ التعديلات»).
 Route::post('/jobs/{id}/corrections', [ClassificationCacheController::class, 'correctMany'])->middleware('can:classify.correct')->name('classify.jobs.corrections');
+// B4: the run's AI answers remembered only once approved (all, or the rows given).
+Route::post('/jobs/{id}/memory', [ClassificationCacheController::class, 'approveRun'])->middleware('can:classify.correct')->middleware('once')->name('classify.jobs.memory');

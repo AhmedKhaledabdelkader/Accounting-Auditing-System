@@ -17,7 +17,7 @@ use App\Services\Audit\Materiality;
  */
 final class MaterialityVersions
 {
-    public const CHOICE_KEYS = ['source', 'percents', 'bases', 'choice', 'performance_percent', 'trivial_percent', 'round'];
+    public const CHOICE_KEYS = ['source', 'percents', 'bases', 'choice', 'performance_percent', 'round'];
 
     public function __construct(private readonly Materiality $materiality) {}
 
@@ -28,9 +28,7 @@ final class MaterialityVersions
         ksort($c);
         $c['percents'] = array_map('floatval', (array) ($c['percents'] ?? []));
         ksort($c['percents']);
-        foreach (['performance_percent', 'trivial_percent'] as $k) {
-            $c[$k] = isset($c[$k]) ? (float) $c[$k] : null;
-        }
+        $c['performance_percent'] = isset($c['performance_percent']) ? (float) $c['performance_percent'] : null;
 
         return $c;
     }
@@ -69,12 +67,12 @@ final class MaterialityVersions
         $version = MaterialityVersion::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year,
             'version' => ($current?->version ?? 0) + 1, 'stage' => $stage, 'benchmark' => $choice, 'benchmark_amount' => (float) $benchmark['amount'],
             'pct' => (float) $benchmark['percent'], 'overall' => (float) $m['overall_rounded'], 'performance_pct' => (float) $m['chosen']['performance_percent'],
-            'performance' => (float) $m['performance'], 'trivial_pct' => (float) $m['chosen']['trivial_percent'], 'trivial' => (float) $m['trivial'],
+            'performance' => (float) $m['performance'], 'trivial_pct' => 0, 'trivial' => 0,   // no clearly trivial threshold (B7); the columns stay for the versions before it
             'rationale' => $rationale, 'change_reason' => $current === null ? null : trim((string) $changeReason), 'specific' => $specific,
             'choice' => self::choiceOf($plan->materiality) + ['reason' => $plan->materiality['reason'] ?? null], 'status' => 'approved',
             'approved_by' => $user->id, 'approved_name' => $user->name, 'approved_at' => now()]);
-        AuditLog::record($company, $year, 'approve', 'materiality_version', $version->id, $current?->only(['version', 'overall', 'performance', 'trivial']),
-            $version->only(['version', 'benchmark', 'overall', 'performance', 'trivial', 'rationale', 'change_reason']));
+        AuditLog::record($company, $year, 'approve', 'materiality_version', $version->id, $current?->only(['version', 'overall', 'performance']),
+            $version->only(['version', 'benchmark', 'overall', 'performance', 'rationale', 'change_reason']));
 
         return $version;
     }

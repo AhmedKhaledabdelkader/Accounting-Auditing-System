@@ -70,10 +70,10 @@ class ClientPortalTest extends TestCase
         $this->post('/login', ['username' => 'sara', 'password' => 'secret123'])->assertSessionHasErrors('office_code');
         $this->post('/login', ['office_code' => 'nope', 'username' => 'sara', 'password' => 'secret123'])->assertSessionHasErrors(['username' => 'اسم المستخدم أو كلمة المرور غير صحيحة.']);
         $this->assertGuest();
-        $this->post('/login', ['office_code' => 'Alpha', 'username' => 'Sara', 'password' => 'secret123'])->assertRedirect('/');   // any case
+        $this->post('/login', ['office_code' => 'Alpha', 'username' => 'Sara', 'password' => 'secret123'])->assertRedirect('/home');   // any case
         $this->assertAuthenticatedAs(User::where(['office_id' => $a->id, 'username' => 'sara'])->first());
         $this->post('/logout');
-        $this->post('/login', ['office_code' => 'beta', 'username' => 'sara', 'password' => 'secret123'])->assertRedirect('/');
+        $this->post('/login', ['office_code' => 'beta', 'username' => 'sara', 'password' => 'secret123'])->assertRedirect('/home');
         $this->assertAuthenticatedAs(User::where(['office_id' => $b->id, 'username' => 'sara'])->first());
     }
 
@@ -293,7 +293,7 @@ class ClientPortalTest extends TestCase
         // The other client is untouched.
         $this->assertTrue(Company::whereKey($other->id)->exists() && User::whereKey($otherLogin->id)->exists());
         $this->assertTrue(FinancialReport::withoutGlobalScopes()->whereKey($reportB->id)->exists() && ClassificationRun::withoutGlobalScopes()->whereKey($runB->id)->exists());
-        $this->assertSame(81, DocumentRequest::where('company_id', $other->id)->count());
+        $this->assertSame(81, DocumentRequest::where('company_id', $other->id)->whereNull('letter')->count());
         Storage::disk('local')->assertExists('classification/run-b.xlsx');
         $this->get('/clients')->assertDontSee('<h3>عميل شركة النور</h3>', false)->assertSee('<h3>عميل شركة الأمل</h3>', false);
         // Another office never reaches it.
@@ -362,7 +362,7 @@ class ClientPortalTest extends TestCase
         ClientMessage::create(['office_id' => $office->id, 'company_id' => $company->id, 'from_client' => true, 'body' => 'ابعتلي القائمة']);
 
         $this->get('/clients')->assertOk()->assertSee('البوابة الرئيسية')->assertSee('شركة النور')->assertSee('1 للمراجعة')->assertSee('1 رسالة جديدة')->assertSee('كود المكتب');
-        $this->get('/')->assertRedirect('/clients');
+        $this->get('/home')->assertRedirect('/clients');
         // The menu counts what waits: one document and one message.
         $this->get('/clients')->assertSee('2 بانتظار الرد');
     }
@@ -374,8 +374,8 @@ class ClientPortalTest extends TestCase
         [$company, $login] = $this->client($office, $sara);
         $this->signOut();
 
-        $this->post('/login', ['office_code' => 'alpha', 'username' => 'alnoor', 'password' => 'Client2025'])->assertRedirect('/');
-        $this->get('/')->assertRedirect('/portal');
+        $this->post('/login', ['office_code' => 'alpha', 'username' => 'alnoor', 'password' => 'Client2025'])->assertRedirect('/home');
+        $this->get('/home')->assertRedirect('/portal');
         $this->get('/portal')->assertOk()->assertSee('شركة النور')->assertSee('مطلوب منك')->assertSee('ميزان مراجعة معتمد');
         $this->get('/clients')->assertForbidden();
         $this->get('/financial-reports')->assertForbidden();
@@ -1010,7 +1010,7 @@ class ClientPortalTest extends TestCase
         $this->put("/clients/{$company->id}/access", ['password' => 'NewPass2025'])->assertRedirect()->assertSessionHas('credentials');
         $this->signOut();
         $this->post('/login', ['office_code' => 'alpha', 'username' => 'alnoor', 'password' => 'Client2025'])->assertSessionHasErrors('username');
-        $this->post('/login', ['office_code' => 'alpha', 'username' => 'alnoor', 'password' => 'NewPass2025'])->assertRedirect('/');
+        $this->post('/login', ['office_code' => 'alpha', 'username' => 'alnoor', 'password' => 'NewPass2025'])->assertRedirect('/home');
         $this->post('/logout');
         $this->actingAs($sara);
         $this->put("/clients/{$company->id}/access", ['active' => 0])->assertRedirect();

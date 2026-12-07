@@ -10,6 +10,7 @@ use App\Services\Statements\LineCatalogue;
 use App\Services\Statements\PriorPpe;
 use App\Services\Statements\PriorStatementsPdf;
 use App\Services\Statements\ReportStatements;
+use App\Services\Statements\UsefulLife;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -156,7 +157,7 @@ class PriorPpeTest extends TestCase
 
         // The notes' useful-life table: a row per category of last year's, each its own life.
         $lives = $this->getJson(self::URL."/{$id}")->json('narrative.items.useful_life_label');
-        $this->assertSame([['مباني وانشاءات', '20'], ['سيارات', '4']], array_map(fn ($r) => [$r['useful_life_label'], $r['useful_life_years']], $lives));
+        $this->assertSame([['مباني وانشاءات', '20 سنة'], ['سيارات', '4 سنوات']], array_map(fn ($r) => [$r['useful_life_label'], $r['useful_life_years']], $lives));
 
         // The accountant moves an account (searchable list), and back.
         $this->patchJson(self::URL."/{$id}/notes", ['ppe' => ['3' => 'none']])->assertOk();
@@ -165,6 +166,47 @@ class PriorPpeTest extends TestCase
         $this->patchJson(self::URL."/{$id}/notes", ['ppe' => ['3' => 'c9']])->assertStatus(422)->assertJsonValidationErrors('ppe.3');
         $this->patchJson(self::URL."/{$id}/notes", ['ppe' => ['3' => null]])->assertOk();
         $this->assertSame('name', collect($this->getJson(self::URL."/{$id}")->json('ppe_prior.accounts'))->firstWhere('row', 3)['by']);
+    }
+
+    public function test_useful_lives_print_in_years_take_a_rate_and_flag_a_life_unusual_for_its_kind(): void
+    {
+        $id = $this->report();
+        $codes = fn () => array_column($this->getJson(self::URL."/{$id}")->json('checks'), 'code');
+        $this->assertNotContains('useful_life_unreasonable', $codes());
+
+        // A rate typed instead of years: converted (100 / 25 = 4), printed with its unit.
+        $this->patchJson(self::URL."/{$id}/inputs", ['inputs' => ['useful_life.c1' => '20', 'useful_life.c2' => '25%']])->assertOk();
+        $lives = $this->getJson(self::URL."/{$id}")->json('narrative.items.useful_life_label');
+        $this->assertSame(['20 سنة', '4 سنوات'], array_column($lives, 'useful_life_years'));
+        $this->assertNotContains('useful_life_unreasonable', $codes());
+
+        // 40 «years» for cars (a 2.5% rate typed as years?): a warning naming the usual range and the reading as a rate.
+        $this->patchJson(self::URL."/{$id}/inputs", ['inputs' => ['useful_life.c2' => '40']])->assertOk();
+        $check = collect($this->getJson(self::URL."/{$id}")->json('checks'))->firstWhere('code', 'useful_life_unreasonable');
+        $this->assertSame(['warning', 'useful_life.c2'], [$check['severity'], $check['input_key']]);
+        $this->assertStringContainsString('سيارات 40 سنة (المعتاد من 3 إلى 10 سنوات)', $check['message_ar']);
+        // (2.5 years would be under the usual too: no reading offered.)
+        $this->assertStringNotContainsString('نسبة إهلاك فالعمر', $check['message_ar']);
+        // 5 «years» for the building (its 5% rate typed as years): the reading as a rate fits, so it is offered.
+        $this->patchJson(self::URL."/{$id}/inputs", ['inputs' => ['useful_life.c1' => '5', 'useful_life.c2' => '4']])->assertOk();
+        $check = collect($this->getJson(self::URL."/{$id}")->json('checks'))->firstWhere('code', 'useful_life_unreasonable');
+        $this->assertSame('useful_life.c1', $check['input_key']);
+        $this->assertStringContainsString('مباني وانشاءات 5 سنوات (المعتاد من 10 إلى 50 سنة) — إن كان الرقم نسبة إهلاك فالعمر 20 سنة', $check['message_ar']);
+
+        // Nothing that reads as a life is taken.
+        foreach (['0', 'كثير', '150%'] as $bad) {
+            $this->patchJson(self::URL."/{$id}/inputs", ['inputs' => ['useful_life.c2' => $bad]])->assertStatus(422);
+        }
+    }
+
+    public function test_land_has_no_useful_life(): void
+    {
+        $this->assertTrue(UsefulLife::isLand('أراضي'));
+        $this->assertTrue(UsefulLife::isLand('الأراضي'));
+        $this->assertFalse(UsefulLife::isLand('مباني على أراضي مستأجرة'));
+        $this->assertFalse(UsefulLife::isLand('سيارات'));
+        $this->assertSame('3 - 5 سنوات', UsefulLife::text('٣ - ٥'));
+        $this->assertSame('2 سنتان', UsefulLife::text('50%'));
     }
 
     public function test_additions_with_no_depreciation_get_a_proposal_at_last_years_rate_never_posted(): void

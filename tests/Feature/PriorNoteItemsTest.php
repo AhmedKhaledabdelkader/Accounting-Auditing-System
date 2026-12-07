@@ -109,6 +109,18 @@ class PriorNoteItemsTest extends TestCase
         $this->assertCount(3, $this->rows($id, 'inventory'));
         $this->patchJson(self::URL."/{$id}/notes", ['items' => ['inventory' => ['4' => 'سطر لا يوجد']]])->assertStatus(422)->assertJsonValidationErrors('items.inventory.4');
         $this->patchJson(self::URL."/{$id}/notes", ['items' => ['inventory' => ['99' => 'new']]])->assertStatus(422)->assertJsonValidationErrors('items.inventory.99');
+
+        // 2026-12-06: each account shows its number; the trial balance's classifications are offered beside last year's
+        // items, and an account put on one is a new item named after it (a classification the file doesn't have is refused).
+        $state = $this->getJson(self::URL."/{$id}")->assertOk()->json();
+        $inv = $state['note_items']['inventory'];
+        $this->assertNotEmpty($inv['classes']);
+        $this->assertArrayHasKey('code', $inv['accounts'][0]);
+        $class = $inv['classes'][0];
+        $this->patchJson(self::URL."/{$id}/notes", ['items' => ['inventory' => ['4' => "class:{$class}"]]])->assertOk();
+        $this->assertContains($class, array_column($this->rows($id, 'inventory'), 0));
+        $this->assertSame("class:{$class}", collect($this->getJson(self::URL."/{$id}")->json('note_items.inventory.accounts'))->firstWhere('ref', '4')['item']);
+        $this->patchJson(self::URL."/{$id}/notes", ['items' => ['inventory' => ['4' => 'class:تبويب لا يوجد']]])->assertStatus(422)->assertJsonValidationErrors('items.inventory.4');
     }
 
     public function test_a_note_last_year_printed_no_table_for_takes_last_year_from_its_line(): void

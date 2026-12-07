@@ -414,7 +414,10 @@ final class ReportChecks
                 $disposals = $cell($s, 'disposals', 'total');
                 if (! $disposals->isMissing() && $disposals->amount > $nil) {
                     $proceeds = $inputs["{$s['key']}.disposal_proceeds"] ?? null;
-                    if ($proceeds === null) {
+                    $fromTb = $proceeds === null ? (CashFlowBuilder::proceedsFromTrialBalance($schedules, $disposalResult)[$s['key']] ?? null) : null;
+                    if ($fromTb !== null) {
+                        // From the trial balance (book value disposed + the gain): ties with the recorded result by itself.
+                    } elseif ($proceeds === null) {
                         $checks[] = $this->check('disposal_without_proceeds', 'error', null, $disposals->amount, null,
                             self::msg('disposal_without_proceeds', ['title' => $title, 'amount' => self::money($disposals->amount)]),
                             ['line_key' => $s['line_key'], 'schedule' => $s['key'], 'input_key' => "{$s['key']}.disposal_proceeds"]);

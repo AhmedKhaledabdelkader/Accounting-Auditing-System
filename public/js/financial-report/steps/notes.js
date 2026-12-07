@@ -116,22 +116,28 @@ export async function render(ctx) {
   // Last year's note lines (R11, R12): each account of this year on one of them, or a new item («-» last year).
   const itemNotes = Object.entries(s.note_items ?? {});
   if (itemNotes.length) {
-    const byLabel = { choice: () => ui('item_by_choice'), name: () => ui('item_by_name'), amount: () => ui('item_by_amount'), words: () => ui('item_by_words'), new: () => ui('item_by_new') };
-    const why = (by) => el('span', { class: `badge ${by === 'new' || by === 'words' ? 'b-warn' : 'b-info'}` }, byLabel[by]());
+    // Every way an account is placed (PriorNoteItems::place); one the page doesn't know yet shows as «بند جديد», never breaks it.
+    const byLabel = { choice: () => ui('item_by_choice'), name: () => ui('item_by_name'), amount: () => ui('item_by_amount'), words: () => ui('item_by_words'),
+      family: () => ui('item_by_family'), misc: () => ui('item_by_misc'), new: () => ui('item_by_new') };
+    const why = (by) => el('span', { class: `badge ${by === 'new' || by === 'words' || by === 'misc' ? 'b-warn' : 'b-info'}` }, (byLabel[by] ?? byLabel.new)());
     const choices = [];
     const itemErrors = near();
     wrap.append(el('details', { class: 'panel', 'data-note-items': '' }, el('summary', {}, ui('note_items_title')), el('p', { class: 'note' }, ui('note_items_hint')),
       itemNotes.map(([key, n]) => el('div', { 'data-note-items-of': key }, el('h3', {}, ui('note_items_note', { note: n.note ?? '', title: n.title, page: n.page })),
-        el('table', {}, el('tr', {}, el('th', {}, ui('item_account')), el('th', { class: 'num' }, ui('item_current')), el('th', {}, ui('item_line')), el('th', {})),
+        el('table', {}, el('tr', {}, el('th', {}, ui('item_code')), el('th', {}, ui('item_account')), el('th', { class: 'num' }, ui('item_current')), el('th', {}, ui('item_line')), el('th', {})),
           n.accounts.map((a) => {
             // A difference from last year's approved closing (Step B): placed by it, not an account to move.
-            if (a.approved_opening) return el('tr', { 'data-approved-opening-row': a.ref }, el('td', {}, a.label), el('td', { class: 'num' }, money(a.current)),
+            if (a.approved_opening) return el('tr', { 'data-approved-opening-row': a.ref }, el('td', {}), el('td', {}, a.label), el('td', { class: 'num' }, money(a.current)),
               el('td', {}, n.items.find((i) => i.key === a.item)?.label ?? ui('item_new')), el('td', {}, el('span', { class: 'badge b-info' }, ui('item_by_approved_opening'))));
+            // Last year's items, then the trial balance's classifications (a new item named after one: class:<name>).
+            const classes = (n.classes ?? []).filter((c) => c !== a.class);
             const sel = el('select', { 'data-item-account': a.ref },
-              n.items.map((i) => el('option', { value: i.key, selected: a.item === i.key }, `${i.label} (${money(i.prior)})`)),
-              el('option', { value: 'new', selected: a.item === 'new' }, ui('item_new')));
+              el('optgroup', { label: ui('item_group_prior') }, n.items.map((i) => el('option', { value: i.key, selected: a.item === i.key }, `${i.label} (${money(i.prior)})`))),
+              el('optgroup', { label: ui('item_group_classes') },
+                el('option', { value: 'new', selected: a.item === 'new' }, `${ui('item_new')}: ${a.class ?? a.label}`),
+                classes.map((c) => el('option', { value: `class:${c}`, selected: a.item === `class:${c}` }, `${ui('item_new')}: ${c}`))));
             choices.push([key, a, sel]);
-            return el('tr', {}, el('td', {}, a.label), el('td', { class: 'num' }, money(a.current)), el('td', {}, sel), el('td', {}, why(a.by)));
+            return el('tr', {}, el('td', { class: 'num' }, a.code ?? '—'), el('td', {}, a.label), el('td', { class: 'num' }, money(a.current)), el('td', {}, sel), el('td', {}, why(a.by)));
           })),
         el('p', { class: 'note' }, ui('note_items_lines', { lines: n.items.map((i) => i.label).join('، ') })))),
       el('button', { class: 'btn', type: 'button', 'data-save-items': '', onclick: () => {

@@ -1,0 +1,168 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "type": "heading",
+                "number": null,
+                "text": "شركة إعادة الشباب الطبية",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "(شركة شخص واحد ذات مسؤولية محدودة)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "إيضاحات حول القوائم المالية (تتمة)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "للسنة المنتهية في 31 ديسمبر 2024م",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "(جميع المبالغ بالريال السعودي مالم يذكر خالف ذلك)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "16",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": "7",
+                "text": "النقدية وما في حكمها",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": null,
+                "columns": [
+                    {
+                        "header": "31 ديسمبر 2024م"
+                    },
+                    {
+                        "header": "31 ديسمبر 2023م"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "النقد لدى البنوك",
+                        "note": null,
+                        "cells": [
+                            "556,311",
+                            "1,735,545"
+                        ]
+                    },
+                    {
+                        "label": "النقد في الصندوق",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "12,325"
+                        ]
+                    },
+                    {
+                        "label": "اإلجمالي",
+                        "note": null,
+                        "cells": [
+                            "556,311",
+                            "1,747,870"
+                        ]
+                    }
+                ]
+            },
+            {
+                "type": "heading",
+                "number": "8",
+                "text": "مصاريف مدفوعة مقدما وارصدة مدينة أخرى",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": null,
+                "columns": [
+                    {
+                        "header": "31 ديسمبر 2024م"
+                    },
+                    {
+                        "header": "31 ديسمبر 2023م"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "ضريبة قيمة مضافة المدفوعة مقدما",
+                        "note": null,
+                        "cells": [
+                            "377,654",
+                            "121,764"
+                        ]
+                    },
+                    {
+                        "label": "مصاريف مدفوعة مقدما",
+                        "note": null,
+                        "cells": [
+                            "119,880",
+                            "189,879"
+                        ]
+                    },
+                    {
+                        "label": "ايرادات مستحقة",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "172,390"
+                        ]
+                    },
+                    {
+                        "label": "اإلجمالي",
+                        "note": null,
+                        "cells": [
+                            "497,534",
+                            "484,033"
+                        ]
+                    }
+                ]
+            },
+            {
+                "type": "heading",
+                "number": "9",
+                "text": "المخزون",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "paragraph",
+                "number": null,
+                "text": "يتمثل المخزون البالغ رصيده 537,768 لاير سعودي كما في 31 ديسمبر 2024م (31 ديسمبر 2023م 418,893 لاير سعودي) في المواد الطبية ومستلزمات التجميل.",
+                "columns": [],
+                "rows": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 3625,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 967
+    }
+}

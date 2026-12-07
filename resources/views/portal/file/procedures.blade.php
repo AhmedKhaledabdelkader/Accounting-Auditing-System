@@ -28,7 +28,6 @@
       <div class="pr-lock" data-locked-materiality>
         <span>🔒 {{ __('audit_plan.materiality.overall') }}: <b>{{ $money($m['overall_rounded']) }}</b></span>
         <span>{{ __('audit_plan.materiality.performance') }}: <b>{{ $money($m['performance']) }}</b></span>
-        <span>{{ __('audit_plan.materiality.trivial') }}: <b>{{ $money($m['trivial']) }}</b></span>
       </div>
     @endif
     <div class="pr-cards" data-program-totals>

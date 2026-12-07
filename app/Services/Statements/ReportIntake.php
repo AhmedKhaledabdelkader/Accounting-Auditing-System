@@ -50,7 +50,8 @@ final class ReportIntake
      * @return list<array>
      */
     public function fields(LayoutProfile $profile, array $mapping, float $tbZakat, float $entriesZakat, ?float $profitBeforeZakat, array $inputs, LineCatalogue $catalogue,
-        array $schedules = [], float $longTermLoans = 0.0, bool $overdraft = false, float $retainedMovement = 0.0, ?string $priorPartners = null): array
+        array $schedules = [], float $longTermLoans = 0.0, bool $overdraft = false, float $retainedMovement = 0.0, ?string $priorPartners = null,
+        array $tbProceeds = []): array
     {
         $tolerance = (float) config('classification.balance_tolerance', 0.01);
         $fields    = [];
@@ -84,12 +85,15 @@ final class ReportIntake
             }
         }
 
-        // Check 18: disposal proceeds are never in a trial balance.
+        // Check 18: the disposal proceeds. From the trial balance where it gives them (the book value disposed plus the gain
+        // on disposal, CashFlowBuilder::proceedsFromTrialBalance): shown, not required, the accountant may correct them.
         foreach ($schedules as $s) {
             $disposals = $s['kind'] === 'asset' ? MovementSchedules::cell($s, 'disposals') : null;
             if ($disposals !== null && ! $disposals->isMissing() && $disposals->amount > $tolerance) {
-                $fields[] = $this->field("{$s['key']}.disposal_proceeds", 'number', true, ['label' => Phrase::make('report_messages.intake.disposal_proceeds.label', ['schedule' => $s['title_ar']]),
-                    'help' => Phrase::make('report_messages.intake.disposal_proceeds.help'), 'check' => 'disposal_without_proceeds']);
+                $tb = $tbProceeds[$s['key']] ?? null;
+                $fields[] = $this->field("{$s['key']}.disposal_proceeds", 'number', $tb === null, ['label' => Phrase::make('report_messages.intake.disposal_proceeds.label', ['schedule' => $s['title_ar']]),
+                    'help' => Phrase::make($tb === null ? 'report_messages.intake.disposal_proceeds.help' : 'report_messages.intake.disposal_proceeds.help_tb'), 'check' => 'disposal_without_proceeds']
+                    + ($tb === null ? [] : ['default' => $tb->amount]));
             }
         }
         // Q36: the part of long-term loans due within 12 months.
@@ -266,7 +270,7 @@ final class ReportIntake
                 'number'  => is_int($value) || is_float($value) ? null : self::error('number'),
                 'date'    => is_string($value) && ($d = \DateTimeImmutable::createFromFormat('!Y-m-d', $value)) && $d->format('Y-m-d') === $value ? null : self::error('date'),
                 'text'    => str_starts_with($key, 'useful_life.')
-                    ? (is_string($value) && mb_strlen(trim($value)) >= 1 && mb_strlen($value) <= 20 ? null : self::error('useful_life'))
+                    ? (is_string($value) && mb_strlen($value) <= 20 && UsefulLife::read($value) !== null ? null : self::error('useful_life'))
                     : (is_string($value) && mb_strlen(trim($value)) >= 3 && mb_strlen($value) <= ($max = self::maxLength($key)) ? null : self::error('text_length', ['max' => $max])),
             };
             if ($error === null && (str_ends_with($key, '.disposal_proceeds') || in_array($key, ['loans.current_portion', 'supplier_finance.carrying_amount', 'supplier_finance.paid_by_provider'], true)) && $value < 0) {

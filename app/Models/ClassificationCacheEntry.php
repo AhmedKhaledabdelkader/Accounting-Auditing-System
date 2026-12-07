@@ -12,11 +12,12 @@ class ClassificationCacheEntry extends Model
     protected $fillable = [
         'key_hash', 'base_hash', 'name_hash', 'normalized_key', 'original_name', 'account_code', 'budget_item', 'row_type',
         'main_class', 'sub_class', 'source', 'confidence', 'reason', 'taxonomy_version', 'hit_count', 'import_id', 'side', 'side_locked',
+        'approved_at', 'approved_by', 'approved_name', 'run_id', 'source_file',
     ];
 
     protected function casts(): array
     {
-        return ['confidence' => 'integer', 'hit_count' => 'integer', 'side_locked' => 'boolean'];
+        return ['confidence' => 'integer', 'hit_count' => 'integer', 'side_locked' => 'boolean', 'approved_at' => 'datetime'];
     }
 
     /**
@@ -43,6 +44,11 @@ class ClassificationCacheEntry extends Model
         'side'             => 'للتصحيح اليدوي: اتجاه رصيد الصف (مدين/دائن) وقت التصحيح.',
         'side_locked'      => 'اختار التصحيح اليدوي عكس اتجاه الرصيد عن قصد: لا يُعكس هذا التصنيف بحسب اتجاه الرصيد أبدًا.',
         'hit_count'        => 'عدد المرات التي استُخدم فيها هذا السجل بدل سؤال الذكاء الاصطناعي.',
+        'approved_at'      => 'وقت اعتماد التصنيف. لا تُستخدم إجابة الذكاء الاصطناعي إلا بعد اعتمادها (التصحيح اليدوي والمستورد معتمدان من صاحبهما).',
+        'approved_by'      => 'رقم المستخدم الذي اعتمد التصنيف.',
+        'approved_name'    => 'اسم المستخدم الذي اعتمد التصنيف.',
+        'run_id'           => 'رقم عملية التصنيف (الميزان) التي جاء منها السجل.',
+        'source_file'      => 'اسم ملف الميزان الذي جاء منه السجل.',
         'created_at'       => 'وقت أول تخزين.',
         'updated_at'       => 'آخر وقت تم فيه تعديل السجل.',
     ];

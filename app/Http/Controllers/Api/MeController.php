@@ -37,7 +37,10 @@ class MeController extends Controller
             'is_admin' => $user->isAdmin(),
             'office' => $office ? ['id' => $office->id, 'code' => $office->code, 'name_ar' => $office->name_ar, 'name_en' => $office->name_en, 'is_platform' => (bool) $office->is_platform] : null,
             'company' => $company ? ['id' => $company->id, 'name_ar' => $company->name_ar] : null,
-            'role' => $user->role ? ['id' => $user->role->id, 'name' => $user->role->name(), 'is_admin' => (bool) $user->role->is_admin] : null,
+            'role' => $user->role ? ['id' => $user->role->id, 'name' => $user->role->name(), 'is_admin' => (bool) $user->role->is_admin,
+                'sign_level' => $user->role->sign_level] : null,
+            // B3: the client files whose team the user is on («ملفاتي»).
+            'my_files' => $user->id !== null && ! $user->isClient() ? count(\App\Services\Access\Team::filesOf($user)) : 0,
             'permissions' => $granted,
             'abilities' => array_fill_keys($granted, true) ?: new \stdClass,
             'ai_budget' => $user->id !== null ? AiBudget::of($user->id) : null,

@@ -23,6 +23,7 @@
         <env name="APP_ENV" value="testing"/>
         <!-- The older tests walk the steps out of order; tests/Feature/EngagementTest.php turns the locks on. -->
         <env name="ENGAGEMENT_LOCKS" value="false"/>
+        <env name="ENGAGEMENT_RELEASE_GATES" value="false"/>
         <env name="FS_AUTO_CHARGE" value="false"/>
         <env name="APP_LOCALE" value="en"/>
         <env name="API_RATE_LIMIT" value="100000"/>

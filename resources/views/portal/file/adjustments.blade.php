@@ -89,7 +89,6 @@
     <h3>{{ __('engagement.misstatements.title') }}</h3>
     <div class="row">
       <span class="pill">{{ __('engagement.misstatements.overall') }}: {{ $money($version?->overall) }}</span>
-      <span class="pill">{{ __('engagement.misstatements.trivial') }}: {{ $money($version?->trivial) }}</span>
       <span class="pill {{ $totals['above_materiality'] ? 'bad' : 'ok' }}" data-uncorrected>{{ __('engagement.misstatements.uncorrected') }}: {{ $money($totals['uncorrected']) }}</span>
       <span class="pill">{{ __('engagement.misstatements.pl_effect') }}: {{ $money($totals['pl_effect']) }}</span>
     </div>
@@ -100,11 +99,10 @@
         <th class="num">{{ __('engagement.misstatements.col.assets') }}</th><th class="num">{{ __('engagement.misstatements.col.liabilities') }}</th><th class="num">{{ __('engagement.misstatements.col.equity') }}</th>
         <th class="num">{{ __('engagement.misstatements.col.pl') }}</th><th>{{ __('engagement.misstatements.col.state') }}</th><th></th></tr>
       @forelse ($misstatements as $ms)
-        <tr data-misstatement="{{ $ms['id'] ?? $ms['source'].':'.$ms['source_id'].':'.$ms['kind'] }}" @if ($ms['trivial']) style="opacity:.6" @endif>
+        <tr data-misstatement="{{ $ms['id'] ?? $ms['source'].':'.$ms['source_id'].':'.$ms['kind'] }}">
           <td>{{ __("engagement.misstatements.kinds.{$ms['kind']}") }}</td><td>{{ $ms['description'] }}</td><td class="num">{{ $money($ms['amount']) }}</td>
           <td class="num">{{ $money($ms['effect_assets']) }}</td><td class="num">{{ $money($ms['effect_liabilities']) }}</td><td class="num">{{ $money($ms['effect_equity']) }}</td><td class="num">{{ $money($ms['effect_pl']) }}</td>
-          <td>@if ($ms['trivial'])<span class="pill">{{ __('engagement.misstatements.below_trivial') }}</span>@endif
-            <span class="pill {{ $ms['corrected'] ? 'ok' : 'warn' }}">{{ __($ms['corrected'] ? 'engagement.misstatements.corrected' : 'engagement.misstatements.not_corrected') }}</span>
+          <td><span class="pill {{ $ms['corrected'] ? 'ok' : 'warn' }}">{{ __($ms['corrected'] ? 'engagement.misstatements.corrected' : 'engagement.misstatements.not_corrected') }}</span>
             @if ($ms['prior_period'])<span class="pill">{{ __('engagement.misstatements.prior_period') }}</span>@endif</td>
           <td style="white-space:nowrap">@if ($canManage && $ms['id'])
             <form method="POST" action="{{ route('clients.misstatements.update', [$company, $ms['id']]) }}" style="display:inline">@csrf<input type="hidden" name="corrected" value="{{ $ms['corrected'] ? 0 : 1 }}">

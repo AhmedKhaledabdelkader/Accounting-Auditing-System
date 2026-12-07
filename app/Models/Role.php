@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 /** A set of permissions the admin gives to users; an admin role has every permission. */
 class Role extends Model
 {
-    protected $fillable = ['name_ar', 'name_en', 'is_admin', 'open_for_signup', 'is_client'];
+    protected $fillable = ['name_ar', 'name_en', 'is_admin', 'open_for_signup', 'is_client', 'sign_level'];
 
     protected $casts = ['is_admin' => 'boolean', 'open_for_signup' => 'boolean', 'is_client' => 'boolean'];
 
@@ -54,6 +54,12 @@ class Role extends Model
             DB::table('role_permissions')->insert(array_map(fn ($k) => ['role_id' => $this->id, 'permission' => $k], $keys));
         });
         $this->permissionCache = null;
+    }
+
+    /** The role's sign-off level in words (B3): المراجع / مدير المراجعة / الشريك; null without one. */
+    public function levelName(): ?string
+    {
+        return $this->sign_level ? __("access.levels.{$this->sign_level}") : null;
     }
 
     /** The role's name in the page's language. */

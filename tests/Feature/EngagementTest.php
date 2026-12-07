@@ -80,8 +80,8 @@ class EngagementTest extends TestCase
         $company = $this->client();
         $s = $this->getJson("/api/v1/engagements/{$company->id}/status?year=2025")->assertOk()->json();
 
-        $this->assertSame(['acceptance', 'trial_balance', 'prior', 'classification', 'risks', 'materiality', 'procedures', 'requirements', 'papers', 'recalc', 'sampling',
-            'findings', 'adjustments', 'zakat', 'statements', 'completion', 'release'], array_column($s['steps'], 'step_key'));
+        $this->assertSame(['acceptance', 'independence', 'trial_balance', 'prior', 'classification', 'understanding', 'controls', 'risks', 'materiality', 'procedures', 'planning_memo', 'requirements', 'papers', 'recalc', 'sampling',
+            'findings', 'journals', 'adjustments', 'zakat', 'statements', 'completion', 'partner_review', 'release', 'archive'], array_column($s['steps'], 'step_key'));
         $steps = collect($s['steps'])->keyBy('step_key');
         $this->assertSame('ready_for_review', $steps['classification']['status']);
         $this->assertSame('in_progress', $steps['materiality']['status'], 'saved, not approved: never shown approved');
@@ -113,7 +113,7 @@ class EngagementTest extends TestCase
         $approve(['rationale' => ''])->assertSessionHasErrors('approve', null, 'approve');
         $approve(['rationale' => 'الإيرادات أساس مستقر'])->assertSessionHasNoErrors();
         $v1 = MaterialityVersion::current($company, 2025);
-        $this->assertSame([1, 10000.0, 5000.0, 500.0], [$v1->version, $v1->overall, $v1->performance, $v1->trivial]);
+        $this->assertSame([1, 10000.0, 5000.0], [$v1->version, $v1->overall, $v1->performance]);
         $this->assertSame('approved', collect($this->eng($company)['steps'])->firstWhere('step_key', 'materiality')['status']);
 
         // A sample drawn on version 1.
@@ -212,9 +212,10 @@ class EngagementTest extends TestCase
         $this->assertContains('MISSTATEMENTS_ABOVE_MATERIALITY', $this->codes($company, 'release'));
         $this->post("/clients/{$company->id}/release", ['year' => 2025, 'opinion' => 'qualified', 'basis' => 'تحريف غير مصحح في المشتريات']);
         $this->assertNotContains('MISSTATEMENTS_ABOVE_MATERIALITY', $this->codes($company, 'release'));
-        // A misstatement below the trivial threshold is listed, not counted.
+        // Every misstatement counts, however small (B7: no clearly trivial threshold).
         $this->post("/clients/{$company->id}/misstatements", ['year' => 2025, 'kind' => 'judgmental', 'description' => 'تقدير', 'amount' => 400]);
-        $this->assertSame(20000.0, $this->eng($company)['facts']['misstatements']['uncorrected']);
+        $this->assertSame(20400.0, $this->eng($company)['facts']['misstatements']['uncorrected']);
+        $this->assertArrayNotHasKey('trivial', $this->eng($company)['facts']['misstatements']);
         $this->get("/clients/{$company->id}/adjustments?year=2025")->assertOk()->assertSee('data-misstatements', false)->assertSee('مشتريات غير مسجلة');
     }
 

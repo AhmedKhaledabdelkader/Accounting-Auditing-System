@@ -15,7 +15,7 @@ class ClassificationRun extends Model
         'office_id', 'status', 'stage', 'progress_done', 'progress_total', 'original_name', 'company_id', 'file_path', 'result', 'error', 'error_phrase',
         'structure', 'structure_issues', 'confirmation', 'expires_at', 'confirmed_at', 'lease', 'heartbeat_at', 'usage', 'rows_from_cache', 'rows_sent_to_llm',
         'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'llm_requests', 'cost_usd', 'cost_per_row_usd',
-        'estimated_savings_usd', 'savings_basis', 'provider', 'model', 'started_at',
+        'estimated_savings_usd', 'savings_basis', 'provider', 'model', 'started_at', 'use_memory', 'memory_candidates', 'memory_approved_at',
     ];
 
     /** Statuses a run can still be cancelled in (nothing is processing yet). */
@@ -28,6 +28,9 @@ class ClassificationRun extends Model
     {
         return [
             'result'           => 'array',
+            'memory_candidates' => 'array',   // B4: the AI's answers kept back until the classification is approved
+            'use_memory'       => 'boolean',
+            'memory_approved_at' => 'datetime',
             'error_phrase'     => 'array',
             'structure'        => 'array',
             'structure_issues' => 'array',

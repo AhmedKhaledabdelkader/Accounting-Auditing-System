@@ -12,6 +12,8 @@ class BusyLoaderTest extends TestCase
 
     public function test_the_sign_in_page_carries_the_loader_and_its_words(): void
     {
+        // The sign-in page is a guest's: signed in, it sends to the root, which opens the front end.
+        $this->signOut();
         $html = $this->followingRedirects()->get('/login')->assertOk()->getContent();
 
         $this->assertStringContainsString('/js/busy.js', $html);

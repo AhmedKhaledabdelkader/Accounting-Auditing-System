@@ -131,14 +131,55 @@ class NotesTest extends TestCase
         $this->assertSame([['warning', 'sofp.trade_payables']], array_map(fn ($c) => [$c['severity'], $c['line_key']], array_values(array_filter($ref, fn ($c) => $c['line_key'] !== null))));
         $this->assertContains('note_reference_missing', collect($state['statements']['financial_position'])->firstWhere('key', 'sofp.trade_payables')['check_codes']);
 
-        // Back to automatic; a note shown always can't be hidden.
+        // Back to automatic; an unknown note is refused (any note of the template can be deleted, 2026-12-07).
         $state = $this->notes($id, ['visibility' => ['inventory' => 'auto', 'trade_payables' => 'auto']])->assertOk()->json();
         $this->assertSame(6, $this->numbers($state)['trade_payables']);
-        $this->assertSame(['visibility' => [], 'texts' => [], 'items' => [], 'ppe' => [], 'order' => [], 'moves' => []], $state['note_options']);
-        $this->notes($id, ['visibility' => ['capital' => 'off']])->assertStatus(422)->assertJsonValidationErrors('visibility.capital');
+        $this->assertSame(['visibility' => [], 'texts' => [], 'items' => [], 'ppe' => [], 'order' => [], 'moves' => [], 'custom' => []], $state['note_options']);
+        $this->notes($id, ['visibility' => ['no_such_note' => 'off']])->assertStatus(422)->assertJsonValidationErrors('visibility.no_such_note');
         $this->notes($id, ['visibility' => ['ppe' => 'maybe']])->assertStatus(422);
         $this->notes($id, [])->assertStatus(422);
         $this->notes((string) Str::uuid(), ['visibility' => ['ppe' => 'on']])->assertNotFound();
+    }
+
+    /* ---------- the accountant's own notes and policies, and deleting any note (2026-12-07) ---------- */
+
+    public function test_notes_and_policies_can_be_added_and_any_note_deleted(): void
+    {
+        $id = $this->report($this->rows());
+        $state = $this->notes($id, ['custom' => [
+            ['kind' => 'note', 'title' => 'التزامات رأسمالية', 'text' => "الفقرة الأولى.
+
+الفقرة الثانية.", 'after' => 'cash'],
+            ['kind' => 'policy', 'title' => 'المنح الحكومية', 'text' => 'تُثبت المنح عند استلامها.'],
+        ], 'visibility' => ['capital' => 'off']])->assertOk()->json();
+
+        $custom = $this->note($state, 'custom_c1');
+        $this->assertSame(['التزامات رأسمالية', true, 'custom', ['الفقرة الأولى.', 'الفقرة الثانية.']],
+            [$custom['title_ar'], $custom['custom'], $custom['visibility'], array_column($custom['blocks'], 'text_ar')]);
+        $numbers = $this->numbers($state);
+        $this->assertSame($numbers['cash'] + 1, $numbers['custom_c1']);           // right after the note it names
+        $this->assertArrayNotHasKey('capital', $numbers);                         // a note shown always, deleted
+        $this->assertNull($this->lineNote($state, 'sofp.share_capital'));
+        $policies = array_column($this->note($state, 'policies')['blocks'], 'text_ar');
+        $this->assertSame(['المنح الحكومية', 'تُثبت المنح عند استلامها.'], array_slice($policies, -2));
+        $this->assertSame(['c1', 'c2'], array_column($state['note_options']['custom'], 'id'));
+
+        // Ordered with the rest; deleted by sending the list without it (its place in the order goes with it).
+        $state = $this->notes($id, ['order' => ['custom_c1', 'incorporation']])->assertOk()->json();
+        $this->assertSame(1, $this->numbers($state)['custom_c1']);
+        $state = $this->notes($id, ['custom' => [$state['note_options']['custom'][1]]])->assertOk()->json();
+        $this->assertNull(collect($state['notes'])->firstWhere('key', 'custom_c1'));
+        $this->assertSame(['incorporation'], $state['note_options']['order']);
+        $this->assertSame(['c2'], array_column($state['note_options']['custom'], 'id'));
+
+        // A new one gets the next id; a note without its title, an unknown place, a bad id: refused.
+        $state = $this->notes($id, ['custom' => [...$state['note_options']['custom'], ['kind' => 'note', 'title' => 'إيضاح', 'text' => 'نص الإيضاح.']]])->assertOk()->json();
+        $this->assertSame(['c2', 'c3'], array_column($state['note_options']['custom'], 'id'));
+        $this->assertSame($this->numbers($state)['approval'] - 1, $this->numbers($state)['custom_c3']);   // before the approval note
+        $this->notes($id, ['custom' => [['kind' => 'note', 'text' => 'نص.']]])->assertStatus(422)->assertJsonValidationErrors('custom.0.title');
+        $this->notes($id, ['custom' => [['kind' => 'note', 'title' => 'x', 'text' => 'نص.', 'after' => 'nowhere']]])->assertStatus(422)->assertJsonValidationErrors('custom.0.after');
+        $this->notes($id, ['custom' => [['id' => 'x1', 'kind' => 'policy', 'text' => 'نص.']]])->assertStatus(422)->assertJsonValidationErrors('custom.0.id');
+        $this->notes($id, ['custom' => [['id' => 'c1', 'kind' => 'policy', 'text' => 'نص.'], ['id' => 'c1', 'kind' => 'policy', 'text' => 'نص.']]])->assertStatus(422)->assertJsonValidationErrors('custom');
     }
 
     public function test_a_comparative_figure_alone_shows_a_note(): void
@@ -151,6 +192,24 @@ class NotesTest extends TestCase
     }
 
     /* ---------- wording: placeholders, blocks, the company ---------- */
+
+    public function test_the_notes_speak_the_companys_currency(): void
+    {
+        $company = Company::create(['name_ar' => 'شركة الخليج للتجارة', 'legal_form' => 'llc', 'city' => 'جدة', 'currency' => 'USD',
+            'fiscal_year_end_month' => 12, 'fiscal_year_end_day' => 31]);
+        $state = $this->state($this->report($this->rows(), ['opening', 'closing'], ['company_id' => $company->id]));
+        $all = implode(' ', array_map(fn ($n) => $this->text($state, $n['key']), array_filter($state['notes'], fn ($n) => $n['visible'])));
+        $this->assertStringContainsString('تم عرض هذه القوائم المالية بالدولار الأمريكي، وهو العملة الوظيفية للشركة وعملة العرض', $all);
+        $this->assertStringNotContainsString('ريال', $all);
+
+        // Each currency offered; another refused.
+        foreach (['USD', 'AED', 'EGP', 'SAR'] as $code) {
+            $this->assertSame($code, \App\Support\Currency::normalize($code));
+        }
+        $this->assertSame('بمبلغ (5,000) درهم إماراتي، أي 3 دراهم', \App\Support\Currency::localize('بمبلغ (5,000) ريال سعودي، أي 3 ريالات', 'AED'));
+        $this->assertSame(['(الجنيه', ' ', 'المصري) بتاريخ'], \App\Support\Currency::localizeRuns(['(الريال', ' ', 'السعودي) بتاريخ'], 'EGP'));
+        $this->assertSame('المملكة العربية السعودية', \App\Support\Currency::localize('المملكة العربية السعودية', 'USD'));
+    }
 
     public function test_the_wording_comes_from_the_template_and_the_company(): void
     {

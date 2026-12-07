@@ -18,7 +18,8 @@ use Throwable;
  *  2. a percentage on each basis taken (by default total assets 1%, revenue 1%, profit before zakat 10%), its materiality, and
  *     two more rows: the highest and the average of them;
  *  3. the preliminary materiality: one of those rows (a basis, the highest or the average), the overall materiality;
- *  4. the levels under it: the performance materiality (50%) and the clearly trivial threshold (5%), both of the overall.
+ *  4. the level under it: the performance materiality (50% of the overall). No clearly trivial threshold: the office's
+ *     owner asked that it not be shown or used (B7, 2026-12-04); every misstatement is accumulated.
  * With the justification the accountant writes. Then the statement lines at or above the performance materiality (to test).
  * A basis that is nil or negative (a loss) gives no materiality and is left out of the highest and the average.
  * Config: audit.materiality.
@@ -37,7 +38,7 @@ final class Materiality
 
     /**
      * @return array{report: ?FinancialReport, figures: array<string, ?float>, prior: array<string, ?float>, benchmarks: list<array>, aggregates: array,
-     *               chosen: array, overall: ?float, overall_rounded: ?float, performance: ?float, trivial: ?float, prior_overall: ?float,
+     *               chosen: array, overall: ?float, overall_rounded: ?float, performance: ?float, prior_overall: ?float,
      *               significant: list<array>, proposed: ?string, saved: bool, lines: array}
      */
     public const SOURCES = ['statements', 'trial_balance'];
@@ -111,9 +112,7 @@ final class Materiality
 
         // 4. The levels under it.
         $pmPercent = (float) ($saved['performance_percent'] ?? $cfg['performance_default']);
-        $trivialPercent = (float) ($saved['trivial_percent'] ?? $cfg['trivial_default']);
         $performance = $final === null ? null : round($final * $pmPercent / 100, 2);
-        $trivial = $final === null ? null : round($final * $trivialPercent / 100, 2);
 
         // The lines at or above the performance materiality: significant, to be tested (the totals left out).
         $significant = [];
@@ -129,13 +128,13 @@ final class Materiality
         return ['report' => $report, 'source' => $source, 'run' => $run, 'figures' => $figures, 'prior' => $prior, 'benchmarks' => $benchmarks, 'aggregates' => $aggregates,
             'proposed' => $proposed, 'saved' => $saved !== [],
             'chosen' => ['benchmark' => $choice, 'choice' => $choice, 'percent' => in_array($choice, self::AGGREGATES, true) ? null : collect($benchmarks)->firstWhere('key', $choice)['percent'] ?? null,
-                'performance_percent' => $pmPercent, 'trivial_percent' => $trivialPercent, 'round' => $round, 'reason' => $saved['reason'] ?? null],
-            'overall' => $overall, 'overall_rounded' => $final, 'performance' => $performance, 'trivial' => $trivial,
+                'performance_percent' => $pmPercent, 'round' => $round, 'reason' => $saved['reason'] ?? null],
+            'overall' => $overall, 'overall_rounded' => $final, 'performance' => $performance,
             'prior_overall' => $pick($choice, 'prior_materiality'), 'significant' => $significant, 'lines' => $lines,
             // The version approved (in force): what the samples, the plan and the misstatements rest on.
             'approved' => ($v = \App\Models\MaterialityVersion::current($company, $year)) === null ? null
                 : ['id' => $v->id, 'version' => $v->version, 'benchmark' => $v->benchmark, 'overall' => $v->overall, 'performance' => $v->performance,
-                    'trivial' => $v->trivial, 'rationale' => $v->rationale, 'approved_name' => $v->approved_name, 'approved_at' => $v->approved_at?->toDateString(),
+                    'rationale' => $v->rationale, 'approved_name' => $v->approved_name, 'approved_at' => $v->approved_at?->toDateString(),
                     'specific' => $v->specific ?? []]];
     }
 

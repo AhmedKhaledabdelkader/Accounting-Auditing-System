@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "تجارة الجملة والتجزئة في الأجهزة المكتبية",
+        "company_name": "شركة الريادة الوهمية للتجارة - عرض",
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "is_commercial_registration": true,
+        "readable": true,
+        "issue_date_hijri": null,
+        "unified_number": "7000000101",
+        "city": "الرياض",
+        "registration_number": "7000000101",
+        "issue_date": null,
+        "expiry_date": null,
+        "owner_name": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 884
+    }
+}
