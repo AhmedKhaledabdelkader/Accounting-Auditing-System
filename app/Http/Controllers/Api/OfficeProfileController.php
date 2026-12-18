@@ -30,9 +30,41 @@ class OfficeProfileController extends Controller
             return response()->json(['message' => __('api_engagement.not_found.office')], 404);
         }
         $data = $request->validate(self::rules());
-        $office->update(['profile' => self::profile($data)]);
+        // The office's extra procedures are kept on their own page (procedures()): not cleared by the details' form.
+        $office->update(['profile' => self::profile($data) + array_intersect_key((array) ($office->profile ?? []), ['extra_procedures' => true])]);
 
         return response()->json($this->present($office->fresh()));
+    }
+
+    /**
+     * خطة 9/10 (البند 8): the office's extra procedures, added to every file's audit program on their area (a light
+     * customisation on top of the methodology: the program's own procedures stay).
+     */
+    public function procedures(Request $request): JsonResponse
+    {
+        if (($office = Office::find($request->user()->office_id)) === null) {
+            return response()->json(['message' => __('api_engagement.not_found.office')], 404);
+        }
+        $areas = array_map(fn ($a) => ['code' => $a['code'], 'title' => $a['title']], \App\Services\Audit\AuditProcedures::catalogue());
+
+        return response()->json(['items' => array_values((array) ($office->profile['extra_procedures'] ?? [])), 'areas' => $areas,
+            'types' => config('audit_procedures.types'), 'assertions' => config('audit_procedures.assertions')]);
+    }
+
+    public function saveProcedures(Request $request): JsonResponse
+    {
+        if (($office = Office::find($request->user()->office_id)) === null) {
+            return response()->json(['message' => __('api_engagement.not_found.office')], 404);
+        }
+        $data = $request->validate(['items' => ['present', 'array', 'max:100'],
+            'items.*.area' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Services\Audit\AuditProcedures::catalogue()))],
+            'items.*.text' => ['required', 'string', 'max:1000'], 'items.*.type' => ['nullable', \Illuminate\Validation\Rule::in(config('audit_procedures.types'))],
+            'items.*.assertions' => ['nullable', 'array'], 'items.*.assertions.*' => [\Illuminate\Validation\Rule::in(config('audit_procedures.assertions'))]]);
+        $items = array_map(fn ($i) => ['area' => $i['area'], 'text' => trim($i['text']), 'type' => $i['type'] ?? 'detail', 'assertions' => array_values($i['assertions'] ?? [])], $data['items']);
+        $office->update(['profile' => ['extra_procedures' => $items] + (array) ($office->profile ?? [])]);
+        \App\Models\AuditLog::record(null, null, 'office_procedures', 'office', $office->id, null, ['count' => count($items)]);
+
+        return $this->procedures($request);
     }
 
     /** The fields (the page's and the API's). */

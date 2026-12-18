@@ -102,9 +102,12 @@ final class AuditProcedures
         $pm = $m['approved']['performance'] ?? $m['performance'];
         $revenueSamples = count(array_filter(RevenueSampling::samples($plan->sampling), fn ($x) => ! RevenueSampling::fromTrialBalance($x)));
         $allSamples = count(RevenueSampling::samples($plan->sampling));
-        $totals = ['areas' => 0, 'procedures' => 0, 'done' => 0, 'exception' => 0, 'na' => 0, 'pending' => 0, 'prepared' => 0, 'reviewed' => 0, 'areas_na' => 0,
+        $totals = ['areas' => 0, 'procedures' => 0, 'done' => 0, 'exception' => 0, 'na' => 0, 'pending' => 0, 'waiting_docs' => 0, 'alternative' => 0, 'prepared' => 0, 'reviewed' => 0, 'areas_na' => 0,
             'requirements' => 0, 'awaited' => 0];
         $requests = self::requests($company, $year);
+        $profile = self::profileOf($plan->procedures);
+        $optional = self::optionalTypes($profile);
+        $hints = (array) (config('audit_procedures.profile.na_hint')[$profile['type'] ?? ''] ?? []);
 
         $areas = [];
         foreach (self::catalogue() as $key => $a) {
@@ -114,6 +117,10 @@ final class AuditProcedures
             $items = [];
             foreach ($a['procedures'] as $code => [$text, $assertions, $type]) {
                 $items[] = self::item((string) $code, $text, $assertions, $type, false, $s['items'][$code] ?? [], $byId);
+            }
+            // خطة 9/10 (البند 8): the office's own extra procedures on the area, in every file of the office.
+            foreach (self::officeExtras($company->office_id)[$key] ?? [] as $o) {
+                $items[] = self::item($o['id'], $o['text'], $o['assertions'], $o['type'], false, $s['items'][$o['id']] ?? [], $byId) + ['office' => true];
             }
             foreach ($s['custom'] ?? [] as $c) {
                 $items[] = self::item($c['id'], $c['text'], $c['assertions'] ?? [], $c['type'] ?? 'detail', true, $s['items'][$c['id']] ?? [], $byId);
@@ -129,7 +136,14 @@ final class AuditProcedures
                     $prior = $l['prior'] === null ? $prior : ($prior ?? 0) + $l['prior'];
                 }
             }
-            $count = array_count_values(array_column($items, 'status')) + array_fill_keys(config('audit_procedures.statuses'), 0);
+            // The profile (خطة 9/10 البند 5): an optional procedure left unanswered doesn't hold the area.
+            foreach ($items as &$it) {
+                $it['optional'] = in_array($it['type'], $optional, true);
+            }
+            unset($it);
+            $count = array_count_values(array_column(array_filter($items, fn ($it) => ! ($it['optional'] && $it['status'] === 'pending')), 'status'))
+                + array_fill_keys(config('audit_procedures.statuses'), 0);
+            $countable = count(array_filter($items, fn ($it) => ! ($it['optional'] && $it['status'] === 'pending')));
             $na = ! empty($s['na']);
             $prepared = $s['prepared'] ?? null;
             $reviewed = $s['reviewed'] ?? null;
@@ -137,14 +151,15 @@ final class AuditProcedures
                 $na => 'na',
                 $reviewed !== null => 'reviewed',
                 $prepared !== null => 'prepared',
-                $count['pending'] === count($items) => 'not_started',
-                $count['pending'] === 0 => 'completed',
+                $count['pending'] === $countable && $countable > 0 => 'not_started',
+                $count['pending'] + $count['waiting_docs'] === 0 => 'completed',
                 default => 'in_progress',
             };
-            $answered = count($items) - $count['pending'];
+            $answered = $countable - $count['pending'] - $count['waiting_docs'];
             $areas[] = ['key' => $key, 'code' => $a['code'], 'title' => $a['title'], 'items' => $items, 'lines' => $lines, 'balance' => $balance, 'prior' => $prior,
                 'has_lines' => $a['lines'] !== [], 'significant' => $pm !== null && $pm > 0 && $balance !== null && abs($balance) >= $pm,
-                'count' => $count, 'answered' => $answered, 'progress' => $items === [] ? 0 : (int) round($answered * 100 / count($items)),
+                'count' => $count, 'answered' => $answered, 'progress' => $countable === 0 ? 0 : (int) round($answered * 100 / $countable),
+                'na_hint' => in_array($key, $hints, true), 'optional' => count($items) - $countable,
                 'na' => $na, 'na_reason' => $s['na_reason'] ?? null, 'conclusion' => $s['conclusion'] ?? null, 'prepared' => $prepared, 'reviewed' => $reviewed,
                 'status' => $status, 'samples' => $key === 'revenue' ? $revenueSamples : null, 'has_sample_step' => in_array('sample', array_column($items, 'type'), true),
                 'all_samples' => $allSamples, 'standards' => $a['standards'] ?? [], 'framework' => $a['framework'] ?? [],
@@ -159,16 +174,31 @@ final class AuditProcedures
             }
             $totals['requirements'] += count($reqs);
             $totals['awaited'] += $areas[array_key_last($areas)]['awaited'];
-            $totals['procedures'] += count($items);
-            foreach (['done', 'exception', 'na', 'pending'] as $st) {
+            $totals['procedures'] += $countable;
+            foreach (['done', 'exception', 'na', 'pending', 'waiting_docs', 'alternative'] as $st) {
                 $totals[$st] += $count[$st];
             }
             $totals['prepared'] += $prepared !== null ? 1 : 0;
             $totals['reviewed'] += $reviewed !== null ? 1 : 0;
         }
-        $totals['progress'] = $totals['procedures'] === 0 ? 0 : (int) round(($totals['procedures'] - $totals['pending']) * 100 / $totals['procedures']);
+        $totals['progress'] = $totals['procedures'] === 0 ? 0 : (int) round(($totals['procedures'] - $totals['pending'] - $totals['waiting_docs']) * 100 / $totals['procedures']);
 
-        return ['areas' => $areas, 'totals' => $totals, 'm' => $m];
+        return ['areas' => $areas, 'totals' => $totals, 'm' => $m, 'profile' => $profile];
+    }
+
+    /** The entity's profile kept on the program: size, type, reliance on controls (null when not set: the full program). */
+    public static function profileOf(?array $procedures): array
+    {
+        $p = (array) ($procedures['profile'] ?? []);
+
+        return ['size' => $p['size'] ?? null, 'type' => $p['type'] ?? null, 'relies_on_controls' => (bool) ($p['relies_on_controls'] ?? false),
+            'by' => $p['by'] ?? null, 'at' => $p['at'] ?? null];
+    }
+
+    /** The procedure types left optional by the profile: the tests of controls for a small entity not relying on controls. */
+    public static function optionalTypes(array $profile): array
+    {
+        return ($profile['size'] ?? null) === 'small' && ! $profile['relies_on_controls'] ? ['control'] : [];
     }
 
     /** Whether every area of the year is signed off by its preparer, or not applicable (the step is then done). */
@@ -193,7 +223,7 @@ final class AuditProcedures
         $all = $plan->procedures ?? [];
         $s = $all['areas'][$key] ?? [];
         $before = self::content($s);
-        $codes = self::codes($key, $s);
+        $codes = self::codes($key, $s, $plan->office_id);
         $statuses = config('audit_procedures.statuses');
         foreach ($codes as $code) {
             $old = $s['items'][$code] ?? [];
@@ -275,9 +305,15 @@ final class AuditProcedures
             }
         } elseif ($role === 'prepared') {
             if (empty($s['na'])) {
-                foreach (self::codes($key, $s) as $code) {
-                    if (($s['items'][$code]['status'] ?? 'pending') === 'pending') {
+                $optional = self::optionalCodes($key, $plan);
+                foreach (self::codes($key, $s, $plan->office_id) as $code) {
+                    if (($s['items'][$code]['status'] ?? 'pending') === 'pending' && ! isset($optional[$code])) {
                         return 'pending_left';
+                    }
+                }
+                foreach (self::codes($key, $s, $plan->office_id) as $code) {
+                    if (($s['items'][$code]['status'] ?? 'pending') === 'waiting_docs') {
+                        return 'waiting_docs_left';
                     }
                 }
                 if ($awaited > 0) {
@@ -293,6 +329,14 @@ final class AuditProcedures
             if ((int) ($s['prepared']['by'] ?? 0) === (int) $user->id) {
                 return 'same_person';
             }
+            // The yellow lock (خطة 9/10): every exception of the area approved first; a refused one is answered otherwise.
+            $stop = \App\Services\Engagement\Exceptions::stopping((string) $plan->company_id, (int) $plan->year, $key);
+            if ($stop['pending'] > 0) {
+                return 'exceptions_pending';
+            }
+            if ($stop['rejected'] > 0) {
+                return 'exceptions_rejected';
+            }
             $s['reviewed'] = ['by' => $user->id, 'name' => $user->name, 'at' => now()->toDateString()];
         }
         $all['areas'][$key] = $s;
@@ -302,9 +346,63 @@ final class AuditProcedures
     }
 
     /** @return list<string> the area's procedure codes: the program's, then the accountant's own */
-    private static function codes(string $key, array $s): array
+    private static function codes(string $key, array $s, ?int $officeId = null): array
     {
-        return [...array_map('strval', array_keys(self::catalogue()[$key]['procedures'] ?? [])), ...array_column($s['custom'] ?? [], 'id')];
+        return [...array_map('strval', array_keys(self::catalogue()[$key]['procedures'] ?? [])), ...array_column(self::officeExtras($officeId)[$key] ?? [], 'id'),
+            ...array_column($s['custom'] ?? [], 'id')];
+    }
+
+    /** The area's procedure codes left optional by the file's profile (code => true). */
+    private static function optionalCodes(string $key, AuditPlan $plan): array
+    {
+        $types = self::optionalTypes(self::profileOf($plan->procedures));
+        if ($types === []) {
+            return [];
+        }
+        $s = $plan->procedures['areas'][$key] ?? [];
+        $out = [];
+        foreach (self::catalogue()[$key]['procedures'] ?? [] as $code => [, , $type]) {
+            if (in_array($type, $types, true)) {
+                $out[(string) $code] = true;
+            }
+        }
+        foreach ([...(self::officeExtras($plan->office_id)[$key] ?? []), ...($s['custom'] ?? [])] as $c) {
+            if (in_array($c['type'] ?? 'detail', $types, true)) {
+                $out[$c['id']] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @var array<int, array> */
+    private static array $officeCache = [];
+
+    /**
+     * خطة 9/10 (البند 8): the office's extra procedures by area, as its admin keeps them in the office's settings: a light
+     * addition on top of the program (never removing one of the program's). Ids o1, o2… in the order kept.
+     *
+     * @return array<string, list<array{id: string, text: string, type: string, assertions: list<string>}>>
+     */
+    public static function officeExtras(?int $officeId): array
+    {
+        if ($officeId === null) {
+            return [];
+        }
+        if (! array_key_exists($officeId, self::$officeCache)) {
+            $list = (array) (\App\Models\Office::find($officeId)?->profile['extra_procedures'] ?? []);
+            $by = [];
+            foreach (array_values($list) as $i => $p) {
+                if (! isset(self::catalogue()[$p['area'] ?? ''])) {
+                    continue;
+                }
+                $by[$p['area']][] = ['id' => 'o'.($i + 1), 'text' => (string) $p['text'], 'type' => in_array($p['type'] ?? '', config('audit_procedures.types'), true) ? $p['type'] : 'detail',
+                    'assertions' => array_values(array_intersect(config('audit_procedures.assertions'), (array) ($p['assertions'] ?? [])))];
+            }
+            self::$officeCache[$officeId] = $by;
+        }
+
+        return self::$officeCache[$officeId];
     }
 
     private static function item(string $code, string $text, array $assertions, string $type, bool $custom, array $answer, array $requests = []): array

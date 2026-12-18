@@ -21,8 +21,18 @@
  * classification, presentation (presentation and disclosure).
  */
 return [
-    'statuses' => ['pending', 'done', 'exception', 'na'],
+    // 2026-12-13 (خطة 9/10): `waiting_docs` (green: the auditor moves on, the area isn't signed until it's answered) and
+    // `alternative` (yellow, like `na`: a written reason and a higher role's approval, in the exceptions register).
+    'statuses' => ['pending', 'done', 'exception', 'na', 'waiting_docs', 'alternative'],
     'types' => ['general', 'analytical', 'control', 'detail', 'sample'],
+    // خطة 9/10 (البند 5): the entity's profile adapts the program's depth, never dropping a professional requirement.
+    // A small entity with no reliance on controls: the tests of controls are optional (ISA 330: substantive work only).
+    // The type flags the areas likely not applicable (still closed only with a written reason, as an exception).
+    'profile' => [
+        'sizes' => ['small', 'medium', 'large'],
+        'types' => ['trading', 'services', 'manufacturing', 'contracting', 'nonprofit', 'holding'],
+        'na_hint' => ['services' => ['inventory'], 'holding' => ['inventory', 'cost_of_revenue'], 'nonprofit' => ['zakat']],
+    ],
     'assertions' => ['existence', 'occurrence', 'completeness', 'accuracy', 'valuation', 'rights', 'cutoff', 'classification', 'presentation'],
 
     'areas' => [

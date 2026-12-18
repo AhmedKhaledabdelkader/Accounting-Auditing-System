@@ -321,6 +321,24 @@ final class CurrentYearStatements
                 in_array($source, ['report', 'run', 'manual', 'statements'], true) ? $cmpSofp : null, $restated),
             ...($cmpSofp !== null ? $this->checks->comparativeEquityAndCash($equity, $cf, $cmpSofp, ($inputs['cash_flow.overdraft_in_cash'] ?? false) === true) : []),
         ];
+        // 2026-12-11 (فحص لولوه): the balance sheet as SHOWN in whole riyals must balance too, not only the exact amounts
+        // (8,476,373 against 8,476,372 passed as «جاهزة»). A shown difference is an error: it stops the step and the release.
+        foreach ($source === 'first_year' ? ['current'] : ['current', 'comparative'] as $scope) {
+            $a = $settled['financial_position'][$scope]['shown']['sofp.total_assets'] ?? null;
+            $b = $settled['financial_position'][$scope]['shown']['sofp.total_equity_and_liabilities'] ?? null;
+            $same = fn ($c) => $c['code'] === 'sofp_unbalanced' && ($c['scope'] ?? 'current') === $scope;
+            if ($scope === 'current' && $a !== null && $b !== null && $a !== $b) {
+                // This year's rounding warning (BK-22) becomes the error below: a shown balance sheet that doesn't balance is never issued.
+                $checks = array_values(array_filter($checks, fn ($c) => ! $same($c)));
+            }
+            $already = array_filter($checks, $same) !== [];
+            if ($a !== null && $b !== null && $a !== $b && ! $already) {
+                // This year's is an error; last year's figures as published (rounded in their own statements) warn.
+                $checks[] = ReportChecks::make('sofp_unbalanced', $scope === 'current' ? 'error' : 'warning', (float) $b, (float) $a, (float) ($a - $b),
+                    ReportChecks::msg($scope === 'current' ? 'sofp_unbalanced' : 'sofp_unbalanced_comparative', ['diff' => ReportChecks::money(abs($a - $b))]),
+                    ['line_key' => 'sofp.total_assets', 'scope' => $scope]);
+            }
+        }
         // The retained earnings' movement nobody named yet (P3: not a dividend by guess), with its accounts.
         if ($unexplained) {
             $checks[] = ReportChecks::make('retained_unexplained', 'warning', null, $retained['amount']->amount, null,

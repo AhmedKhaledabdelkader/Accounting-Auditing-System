@@ -151,6 +151,9 @@ final class Engagement
             $out[$key] = ['n' => $def['n'], 'phase' => $def['phase'], 'step_key' => $key, 'status' => $status, 'complete' => $complete,
                 'prepared_by' => $sign['prepared']['name'] ?? null, 'reviewed_by' => $sign['reviewed']['name'] ?? null, 'approved_by' => $sign['approved']['name'] ?? null,
                 'signoffs' => $sign, 'open_notes' => $notes[$key] ?? 0, 'locked' => false, 'hash' => $hash,
+                // خطة 9/10 (البند 2): signed, then its data changed (a new trial balance, a changed entry, a risk…): the old
+                // sign-off doesn't stand on new data, and the step says «تحتاج إعادة تقييم» until it's signed again.
+                'reassess' => array_filter($sign, fn ($x) => ! $x['valid']) !== [],
                 'link' => $this->link($company, $year, $key)];
         }
 
@@ -214,7 +217,9 @@ final class Engagement
         }
 
         return ['engagement_id' => "{$company->id}:{$year}", 'company_id' => $company->id, 'year' => $year, 'current_phase' => $current, 'next_step' => $next,
-            'steps' => array_values($out), 'blockers' => $blockers, 'facts' => $f['summary']];
+            'steps' => array_values($out), 'blockers' => $blockers, 'facts' => $f['summary'],
+            // خطة 9/10 (البند 6): the methodology version the file is worked under, and the one in force now.
+            'methodology' => ['file' => AuditPlan::of($company, $year)->methodology, 'current' => (array) config('engagement.methodology')]];
     }
 
     /**
@@ -277,11 +282,19 @@ final class Engagement
         $recalc = $prepared->where('kind', 'recalc');
 
         // 9. The samples: each fully tested, on the materiality in force.
-        $untested = $reassess = 0;
+        $untested = $reassess = $undecided = 0;
         foreach ($samples as $s) {
             $results = array_filter((array) ($s['results'] ?? []), fn ($r) => ($r['audited'] ?? null) !== null);
             $untested += count($results) < count($s['selected']) ? 1 : 0;
             $reassess += $version !== null && ($s['materiality_version_id'] ?? null) !== $version->id ? 1 : 0;
+            // خطة 9/10 (البند 6): a sample that found a misstatement needs the decision recorded (extend, alternative, conclude).
+            if (count($results) === count($s['selected']) && empty($s['deviation']['choice'])
+                && (RevenueSampling::evaluate($s, (array) ($plan->sales ?? []), $version?->performance)['deviation_needed'] ?? false)) {
+                $undecided++;
+            }
+        }
+        if ($undecided > 0) {
+            $blockers[] = ['SAMPLE_DEVIATION_UNDECIDED', 'sampling', ['count' => $undecided], false];
         }
         if ($untested > 0) {
             $blockers[] = ['SAMPLES_NOT_TESTED', 'sampling', ['count' => $untested], false];
@@ -343,7 +356,9 @@ final class Engagement
 
         // 1a, 10a, 14a, 15 (2026-12-08): the acceptance and independence, the journal entries, the partner's review, the closure.
         $members = app(\App\Services\Access\Team::class)->present($company);
-        $acc = AcceptanceReview::done((array) ($plan->acceptance_review ?? []), $members);
+        $accEqr = (array) (($plan->acceptance_review ?? [])['eqr'] ?? []);
+        $acc = AcceptanceReview::done((array) ($plan->acceptance_review ?? []), $members, null,
+            AcceptanceReview::annualOf(array_merge(array_column($members, 'user_id'), ! empty($accEqr['user_id']) ? [(int) $accEqr['user_id']] : []), $year));
         if ($acc['declined']) {
             $blockers[] = ['ACCEPTANCE_DECLINED', 'independence', [], false];
         }
@@ -384,11 +399,14 @@ final class Engagement
             'requirements' => [$requests->isNotEmpty(), $requests->isNotEmpty() && $closed === $requests->count(), $awaited > 0],
             'papers' => [$papers->isNotEmpty(), $papers->isNotEmpty(), false],
             'recalc' => [$recalc->isNotEmpty(), $recalc->isNotEmpty(), false],
-            'sampling' => [$samples !== [], $samples !== [] && $untested === 0 && $reassess === 0, false],
+            'sampling' => [$samples !== [], $samples !== [] && $untested === 0 && $reassess === 0 && $undecided === 0, false],
             'findings' => [$findings->isNotEmpty(), $findings->isNotEmpty() && $openFindings === 0, false],
             'adjustments' => [$entries->isNotEmpty() || $summary['count'] > 0, $undecided === 0, false],
             'zakat' => [$zakat, $zakat && $undecided === 0 && ! $ownersUnknown, false],
-            'statements' => [$report !== null, $report !== null && ! $stale, false],
+            // 2026-12-11 (تقرير الفحص): the statements are «done» only when nothing stops them — no error, no «[ناقص]» left in
+            // the notes, no missing figure, nothing pending — and the misstatements decided and the zakat step done too (both feed the statements).
+            // Before, a report that merely existed and wasn't stale showed «مكتمل» with zakat not started and the notes incomplete.
+            'statements' => [$report !== null, $report !== null && ! $stale && $zakat && $undecided === 0 && ! $ownersUnknown && $this->cachedStops($company, $year, $report) === [], false],
             'completion' => [$completion !== [], $answered === 3, false],
             // The release's work: the opinion chosen (the preparer signs it, the partner approves it, then it is issued).
             'release' => [$release !== [], isset($release['opinion']), false],
@@ -532,6 +550,33 @@ final class Engagement
      *
      * @return list<array{reason: string, count: int}>
      */
+    /**
+     * The report's stops, kept a day per version of the report (its id, last change, run and acknowledgements, and the
+     * company's last change): the status is built for every file on the home page, and building the statements is not cheap.
+     *
+     * @return list<array{reason: string, count: int}>
+     */
+    private function cachedStops(Company $company, int $year, FinancialReport $report): array
+    {
+        $version = sha1(json_encode([$report->id, $report->updated_at?->toIso8601String(), $report->run_result_hash,
+            $report->acknowledgements, $company->updated_at?->toIso8601String()]));
+        try {
+            // Unlike the sign-off (reportStops), a warning not yet acknowledged keeps the step from «done» too (useful lives
+            // entered as rates, a negative balance): the preparer looks at it, acknowledges it or fixes it, then it's done.
+            return \Illuminate\Support\Facades\Cache::remember("engagement:stops:{$report->id}:{$version}", 86400, function () use ($report) {
+                if ($report->run === null) {
+                    return [];
+                }
+
+                return array_values(array_map(fn ($b) => ['reason' => $b['reason'], 'count' => $b['count']],
+                    app(\App\Services\Statements\ReportStatements::class)->build($report)['blocking']));
+            });
+        } catch (\Throwable) {
+            // A report that cannot be built is not done.
+            return [['reason' => 'errors', 'count' => 1]];
+        }
+    }
+
     public function reportStops(Company $company, int $year): array
     {
         $report = \App\Services\Audit\Materiality::report($company, $year);
@@ -544,7 +589,7 @@ final class Engagement
             array_filter($blocking, fn ($b) => $b['reason'] !== 'warnings_unacknowledged')));
     }
 
-    public function sign(Company $company, int $year, string $key, string $role, User $user, bool $off = false): ?string
+    public function sign(Company $company, int $year, string $key, string $role, User $user, bool $off = false, ?string $reason = null): ?string
     {
         $this->refusal = [];
         $s = $this->step($company, $year, $key);
@@ -552,8 +597,28 @@ final class Engagement
         if ($off) {
             $roles = $role === 'prepared' ? EngagementSignoff::ROLES : ($role === 'reviewed' ? ['reviewed', 'approved'] : [$role]);
             $gone = (clone $existing)->whereIn('role', $roles)->get();
+            if ($gone->isEmpty()) {
+                return null;
+            }
+            // 2026-12-13 (خطة 9/10، البند 1): reopening a signed step. Only before the report is issued (after it, the file
+            // isn't changed silently: later events are recorded and assessed); by someone who may give that sign-off or
+            // gave it; with a written reason; and the audit manager told by a review note on the step.
+            if (! empty(AuditPlan::of($company, $year)->release['issued_at'])) {
+                return 'reopen_after_release';
+            }
+            $reason = trim((string) $reason);
+            if ($reason === '') {
+                return 'reopen_reason';
+            }
+            $own = $gone->every(fn ($g) => (int) $g->user_id === (int) $user->id);
+            if (! $own && ! $user->isAdmin() && app(\App\Services\Access\Team::class)->refusal($company, $gone->sortByDesc(fn ($g) => \App\Services\Access\Team::SIGN_RANK[$g->role] ?? 0)->first()->role, $user) !== null) {
+                return 'reopen_not_allowed';
+            }
             (clone $existing)->whereIn('role', $roles)->delete();
-            \App\Models\AuditLog::record($company, $year, 'unsign', 'step', $key, $gone->map->only(['role', 'user_name'])->all());
+            \App\Models\AuditLog::record($company, $year, 'unsign', 'step', $key, $gone->map->only(['role', 'user_name'])->all(), ['reason' => $reason]);
+            $names = $gone->map(fn ($g) => __("engagement.roles.{$g->role}", [], 'ar').' ('.$g->user_name.')')->implode('، ');
+            ReviewNote::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'step_key' => $key,
+                'text' => "أُعيد فتح الخطوة بعد توقيعها، وأُلغي توقيع: {$names}. المبرر: {$reason}", 'raised_by' => $user->id]);
             $this->forget($company, $year);
 
             return null;

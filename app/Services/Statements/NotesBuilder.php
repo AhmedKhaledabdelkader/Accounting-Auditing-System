@@ -259,7 +259,9 @@ final class NotesBuilder
         }
         $effect = $in('first_application.effect');
         $blocks += [
-            'early_application'           => $report->period_start->format('Y-m-d') < $catalogue->editionEffective(),
+            // 2026-12-13 (تقرير الفحص #13): early application is management's choice, never assumed: the paragraph shows only
+            // when the period starts before the edition's effective date AND the user answered yes.
+            'early_application'           => $report->period_start->format('Y-m-d') < $catalogue->editionEffective() && $in('first_application.early') === true,
             // The reference to the first-application note only while that note shows (a later year of early application).
             'early_application_reference' => $meta['first_application']['visible'],
             // The approval date: with the Hijri date when given, else the Gregorian date alone.
@@ -349,6 +351,7 @@ final class NotesBuilder
         // Intake: the notes' own questions, driven by what shows.
         $fields = $this->intake->noteFields([
             'first_year' => $firstYear, 'same_edition' => $sameEdition, 'indicators' => $indicators !== [],
+            'early_possible' => $report->period_start->format('Y-m-d') < $catalogue->editionEffective(),
             'policy_inventory' => $blocks['policy_inventory'], 'revenue' => $any(['is.revenue']), 'revenue_default' => $revenueDefault, 'policy_ppe' => $blocks['policy_ppe'],
             'policy_intangibles' => $blocks['policy_intangibles'],
             'useful_lives' => [...array_column($lifeRows, 'printed', 'key'), ...array_fill_keys(array_keys(array_filter(self::INTANGIBLE_LIVES, fn ($sc) => $categoryNz(...$sc))), null)],
@@ -795,6 +798,10 @@ final class NotesBuilder
         $v['legal_form'] = $company?->legal_form !== null || ! isset($facts['legal_form']) ? ($company?->legalFormText() ?? Company::LEGAL_FORMS['llc'])
             : Company::LEGAL_FORMS[$facts['legal_form']['value']] ?? Company::LEGAL_FORMS['llc'];
         $branches = array_values(array_filter(array_map('trim', (array) ($company?->branches ?? []))));
+        // 2026-12-13 (تقرير الفحص #16): the Gregorian-year rate in the zakat note is the zakat step's own (2.5% ÷ 354 × the
+        // period's days, art. 15), to four places as the zakat step shows it: the template's fixed «2.5776%» disagreed (2.5777).
+        $v['zakat_rate'] = number_format(ZakatCalculator::RATE * ZakatCalculator::days($report->period_start->format('Y-m-d'), $report->period_end->format('Y-m-d'))
+            / ZakatCalculator::HIJRI_DAYS * 100, 4);
         $v['branches_clause'] = $branches ? '، وللشركة الفروع التالية: '.implode('، ', $branches) : '';
 
         // Period: the fiscal year from the period end (a short or long first period keeps the company's usual year).

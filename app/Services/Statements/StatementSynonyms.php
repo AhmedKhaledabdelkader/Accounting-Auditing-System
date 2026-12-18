@@ -89,6 +89,13 @@ final class StatementSynonyms
         'الزكاة الشرعية'    => 'الزكاة',
         // «مصاريف» and «مصروفات» are the same word («مصاريف مستحقة» is «مصروفات مستحقة»).
         'مصاريف'            => 'مصروفات',
+        // 2026-12-13 (تقرير الفحص): the template's new wording matches last year's old one, and the reverse.
+        'إيرادات النشاط'    => 'الإيرادات',
+        'تكلفة النشاط'      => 'تكلفة الإيرادات',
+        'قروض عقود مرابحة'  => 'تمويل مرابحة',
+        'مصروف الزكاة'      => 'الزكاة',
+        'مخصص التزامات منافع الموظفين' => 'التزامات منافع الموظفين',
+        'مدفوعة مقدما'      => 'مقدمة',
     ];
 
     /** Words of the statements that start with «و» themselves (normalised). */

@@ -138,6 +138,12 @@ final class ReportIntake
                 $this->column('partners', 'share_value', 'number', true),
             ]]);
 
+        // Early application (E1, report #13): a period starting before the edition's effective date applies it early only
+        // when management chose to; asked, «no» by default (or last year's answer), never assumed.
+        if ($f['early_possible'] ?? false) {
+            $fields[] = $this->field('first_application.early', 'boolean', false, ['default' => $prior['first_application.early'] ?? false]);
+        }
+
         // First application of the edition (E2); not asked when last year's report here already applied it.
         if (! $f['same_edition']) {
             $fields[] = $this->field('first_application.this_period', 'boolean', true);

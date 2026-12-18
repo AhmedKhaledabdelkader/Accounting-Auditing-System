@@ -19,6 +19,14 @@ return [
     // Whether a step whose requirements aren't done refuses its page (the brief's rule). Off only in the older tests.
     'enforce_locks' => env('ENGAGEMENT_LOCKS', true),
 
+    // خطة 9/10 (البند 6): the methodology a file is worked under. A file keeps the version it started with (stamped on its
+    // plan's first save); a new version (new rules, new checks) is raised here with its effective date.
+    'methodology' => [
+        'version' => '2026.12',
+        'effective' => '2026-12-13',
+        'name_ar' => 'منهجية المراجع الذكي: القفل المتدرج وسجل الاستثناءات والتتبع',
+    ],
+
     'steps' => [
         'acceptance'     => ['n' => 1,  'phase' => 'acceptance',  'route' => 'clients.edit',                  'work' => null,                 'requires' => [],                               'after' => []],
         // 2026-12-08: the acceptance checklist, the team's independence and the quality reviewer (ISA 210/220, ISQM 1/2).

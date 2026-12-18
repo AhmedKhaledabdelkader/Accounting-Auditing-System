@@ -28,7 +28,8 @@ final class ArchiveSorter
     /** The request that holds what could not be placed by its name. */
     public const UNSORTED = 'unsorted';
 
-    private const CHUNK = 40;
+    // 2026-12-14: 40 names a call made the answer long and slow (a call timing out after 4 minutes, three tries): 15 answer fast.
+    private const CHUNK = 15;
 
     private const MIN_BATCH = 5;
 
@@ -48,6 +49,8 @@ final class ArchiveSorter
             $requests = DocumentRequest::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $archive->year)
                 ->where(fn ($q) => $q->whereNull('paper')->orWhere('paper', '<>', self::UNSORTED))->orderBy('position')->get(['id', 'title', 'section']);
             $assigned = $this->assign($path, $files, $requests->mapWithKeys(fn ($r) => [$r->id => "{$r->title} ({$r->section})"])->all());
+            // 2026-12-14 (Lwlwa: 164 of 226 left unsorted): a file the AI didn't place takes the request of its folder's placed files.
+            $assigned = self::byFolder(array_column($files, 'path'), $assigned);
             $summary = $this->file($archive, $company, $files, $assigned, $skipped);
             $archive->update(['status' => ClientArchive::DONE, 'summary' => $summary]);
         } catch (RuntimeException $e) {
@@ -96,7 +99,7 @@ final class ArchiveSorter
         $lines = implode("\n", array_map(fn ($i) => "[{$i}] {$files[$i]['path']} ({$files[$i]['ext']}, ".round($files[$i]['size'] / 1024).' KB)', $indexes));
         $page = crc32(implode(',', $indexes));   // each batch (and each half of a split one) is kept under its own key
         try {
-            $answer = $this->llm->ask($archivePath, 'archive-names', $page, crc32($list) % 997, fn () => new ToolCall([['text' => self::RULES."\n\nThe client's requests:\n{$list}"]], self::TOOL,
+            $answer = $this->llm->ask($archivePath, 'archive-names-v2', $page, crc32($list) % 997, fn () => new ToolCall([['text' => self::RULES."\n\nThe client's requests:\n{$list}"]], self::TOOL,
                 "The files in the archive:\n{$lines}", 12000));
         } catch (RuntimeException $e) {
             if (count($indexes) <= self::MIN_BATCH) {
@@ -116,6 +119,135 @@ final class ArchiveSorter
         }
 
         return $out;
+    }
+
+    /**
+     * A file left unplaced goes where the other files of its folder went: from its own folder up, the first folder holding placed
+     * files gives its request when most of them (60%) went to one request; a folder whose files went everywhere (the archive's root,
+     * «الدفعة الأولى») gives none, and the file stays for the accountant. Folders are what the client sorted by: «02 النقدية لدى
+     * البنوك/بنك الراجحي/05 2025/454000010006086280324.xls» is a bank statement although its name says nothing.
+     *
+     * @param array<int, string> $paths file index → its path in the archive
+     * @param array<int, ?int> $assigned file index → request id (null: unplaced)
+     * @return array<int, ?int>
+     */
+    public static function byFolder(array $paths, array $assigned): array
+    {
+        $dirs = array_map(fn ($p) => array_values(array_filter(explode('/', str_replace('\\', '/', dirname(str_replace('\\', '/', $p)))), fn ($d) => $d !== '' && $d !== '.')), $paths);
+        // The folders every file sits in (the archive's own wrapper folder) say nothing: never vote from them.
+        $common = 0;
+        $first = $dirs[array_key_first($dirs)] ?? [];
+        while ($common < count($first) && array_reduce($dirs, fn ($ok, $d) => $ok && ($d[$common] ?? null) === $first[$common], true)) {
+            $common++;
+        }
+        $out = $assigned;
+        foreach ($paths as $i => $p) {
+            if (($assigned[$i] ?? null) !== null) {
+                continue;
+            }
+            for ($depth = count($dirs[$i]); $depth > $common; $depth--) {
+                $prefix = array_slice($dirs[$i], 0, $depth);
+                $votes = [];
+                foreach ($paths as $j => $q) {
+                    if (($assigned[$j] ?? null) !== null && array_slice($dirs[$j], 0, $depth) === $prefix) {
+                        $votes[$assigned[$j]] = ($votes[$assigned[$j]] ?? 0) + 1;
+                    }
+                }
+                if ($votes === []) {
+                    continue;
+                }
+                arsort($votes);
+                $top = array_key_first($votes);
+                if ($votes[$top] / array_sum($votes) >= 0.8) {
+                    $out[$i] = (int) $top;
+                }
+                break;   // a mixed folder: going higher only mixes more
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Sorts again what an archive left in the unsorted request (`php artisan archives:resort {id}`): the names asked again with the
+     * folder rules, then the folders' votes; each file placed is moved, said in the chats, and the archive's summary updated.
+     *
+     * @return array{asked: int, moved: int, left: int}
+     */
+    public function resort(ClientArchive $archive): array
+    {
+        $company = Company::withoutGlobalScopes()->findOrFail($archive->company_id);
+        $s = (array) ($archive->summary ?? []);
+        $unsortedPaths = array_values((array) ($s['unsorted_files'] ?? []));
+        $holder = DocumentRequest::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $archive->year)->where('paper', self::UNSORTED)->first();
+        if ($unsortedPaths === [] || $holder === null) {
+            return ['asked' => 0, 'moved' => 0, 'left' => count($unsortedPaths)];
+        }
+        // The archive's files in the unsorted request, in the order they were filed (the order of unsorted_files), checked by name.
+        $pool = ClientFile::withoutGlobalScopes()->where('document_request_id', $holder->id)->where('created_at', '>=', $archive->created_at)->orderBy('id')->get();
+        $records = [];
+        foreach ($unsortedPaths as $k => $path) {
+            $name = basename(str_replace('\\', '/', $path));
+            foreach ($pool as $pi => $f) {
+                if ($f->original_name === Str::limit($name, 200, '')) {
+                    $records[$k] = $f;
+                    $pool->forget($pi);
+                    break;
+                }
+            }
+        }
+        $requests = DocumentRequest::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $archive->year)
+            ->where(fn ($q) => $q->whereNull('paper')->orWhere('paper', '<>', self::UNSORTED))->orderBy('position')->get(['id', 'title', 'section']);
+        $catalogue = $requests->mapWithKeys(fn ($r) => [$r->id => "{$r->title} ({$r->section})"])->all();
+        // The placed files vote too (by_request), the unsorted ones are asked again.
+        $paths = [];
+        $assigned = [];
+        foreach ((array) ($s['by_request'] ?? []) as $b) {
+            foreach ((array) $b['files'] as $f) {
+                $paths[] = $f;
+                $assigned[] = isset($catalogue[$b['request_id']]) ? (int) $b['request_id'] : null;
+            }
+        }
+        $offset = count($paths);
+        $ask = [];
+        foreach ($unsortedPaths as $k => $path) {
+            $paths[$offset + $k] = $path;
+            $assigned[$offset + $k] = null;
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $ask[$offset + $k] = ['path' => $path, 'ext' => $ext, 'size' => (int) ($records[$k]->size ?? 0)];
+        }
+        $archivePath = Storage::disk('local')->path($archive->path);
+        foreach ($this->assign($archivePath, $ask, $catalogue) as $i => $id) {
+            $assigned[$i] = $id;
+        }
+        $assigned = self::byFolder($paths, $assigned);
+        $moved = 0;
+        $left = [];
+        $byRequest = [];
+        foreach ((array) ($s['by_request'] ?? []) as $b) {
+            $byRequest[$b['request_id']] = (array) $b['files'];
+        }
+        foreach ($unsortedPaths as $k => $path) {
+            $id = $assigned[$offset + $k] ?? null;
+            $file = $records[$k] ?? null;
+            if ($id === null || $file === null) {
+                $left[] = $path;
+                continue;
+            }
+            $request = DocumentRequest::withoutGlobalScopes()->find($id);
+            $file->update(['document_request_id' => $request->id]);
+            $archive->from_client && $request->update(['status' => DocumentRequest::UPLOADED]);
+            $this->say($request, $archive, __('portal.archive.filed', ['file' => $path, 'archive' => $archive->original_name]));
+            $byRequest[$request->id][] = $path;
+            $moved++;
+        }
+        $s['by_request'] = array_map(fn ($id, $names) => ['request_id' => $id, 'files' => $names], array_keys($byRequest), $byRequest);
+        $s['placed'] = array_sum(array_map('count', $byRequest));
+        $s['unsorted'] = count($left);
+        $s['unsorted_files'] = $left;
+        $archive->update(['summary' => $s]);
+
+        return ['asked' => count($ask), 'moved' => $moved, 'left' => count($left)];
     }
 
     /** Puts every file in its request (or the unsorted one), says so in the chats, starts the content reviews. */
@@ -191,10 +323,17 @@ final class ArchiveSorter
 
     private const RULES = <<<'TXT'
         A client of an audit firm sent one compressed file with all their documents. You get the files in it, each with the folders it sat
-        in and its name (Arabic, Saudi), and the list of requests the firm made to this client (id, title, section). For every file say which
-        request it answers, judging by the words in its name and its folders (a name with «ميزان مراجعة» is the trial balance; «سجل
-        تجاري» the commercial registration; «كشف حساب بنك» a bank statement; «عقد إيجار» a lease...). Use only ids from the list. If the
-        name does not tell, or it could be several, give request_id null. confident is true only when the name clearly says it; a guess is
-        false. Never invent an id; never judge the content, you only see names.
+        in and its name (Arabic or English, Saudi), and the list of requests the firm made to this client (id, title, section). For every
+        file say which request it answers, judging by the words in its folders AND its name. The folders are how the client sorted the
+        documents and count as much as the name: a file under «02 النقدية لدى البنوك/بنك الراجحي/05 2025» is a bank statement even when
+        its name is only an account number, «Records_25052025.xlsx» or «Our books.xls»; under «03 المخزون» an inventory listing; under
+        «08 العقود» a contract; under «05 الموردين» a supplier statement or the payables analysis. Examples by name: «ميزان مراجعة» the
+        trial balance; «سجل تجاري» the commercial registration; «غرفة تجارية» the chamber of commerce certificate (official papers);
+        «كشف حساب بنك», «SNB», «AlRajhi», «bank» a bank statement; «SoA» (statement of account) a statement from that supplier or
+        customer; «عقد إيجار» a lease. Bank statements of the next year («أحداث لاحقة», 2026) still go to the bank statements request.
+        When two requests are close (the bank statements and the bank reconciliation memo), choose the one that asks for this very
+        document (a statement is a statement; a reconciliation is a reconciliation). Use only ids from the list. confident is true when
+        the folders or the name point to one request; false only when nothing in them says what the document is (a bare «scan001.pdf» in
+        the archive's root). Never invent an id; never judge the content, you only see names.
         TXT;
 }

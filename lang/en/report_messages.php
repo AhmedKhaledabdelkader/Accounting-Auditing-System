@@ -26,7 +26,7 @@ return [
     'company_fields' => ['name_ar' => 'name', 'cr_number' => 'commercial registration number'],
     'checks' => [
         'within_rounding'             => 'The difference is within rounding (:limit riyals or less), so it is a warning, not an error.',
-        'prior_line_on_main_row'      => 'Last year’s statements show «:note» without a note splitting it, so last year’s figure (:amount) was put on the main item «:item» and the others are «-». Change the split if you have last year’s detail.',
+        'prior_line_on_main_row'      => 'Last year’s statements show «:note» without a note splitting it, so last year’s figure (:amount) stands on a row of its own, «:item», and this year’s items show «-» for last year. Split it if you have last year’s detail.',
         'related_party_elsewhere'     => 'The party «:name» had :prior in related parties in last year’s statements, but its account «:account» is on «:line» this year. Move it to the related-party line from the comparability proposals in the prior-year step so the note shows it and the comparatives agree.',
         'useful_life_unreasonable'    => 'Useful life unusual for the kind of asset: :lives. Make sure it is in years, not a depreciation rate, then correct it in the notes questions or acknowledge it.',
         'useful_life_estimated'       => "Last year's statements don't give these categories' useful lives, so they were estimated: :lives. Review them; you can change them in the notes' questions.",
@@ -205,6 +205,7 @@ return [
         'partners' => ['label' => 'Partners and their shares', 'help' => 'For each partner: name, number of shares and share value. Total shares must equal the share capital.',
             'columns' => ['name' => 'Partner name', 'shares' => 'Number of shares', 'share_value' => 'Share value']],
         'first_application' => [
+            'early'       => ['label' => 'Has management chosen to apply the third edition of the Standard early?', 'help' => 'A management decision: yes shows the early-application paragraph in the basis of preparation; no (the default) leaves it out.'],
             'this_period' => ['label' => 'Is this period the first application of the third edition of the Standard?', 'help' => 'Yes: the first-application note is shown.'],
             'effect'      => ['label' => 'Effect of first application', 'help' => 'Did first application change any presented amounts?'],
             'effect_text' => ['label' => 'Description of the effect of first application', 'help' => 'The effect on amounts and any restatement of comparatives.'],

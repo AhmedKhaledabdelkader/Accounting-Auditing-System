@@ -30,3 +30,6 @@ Route::middleware(['auth:sanctum', 'active', 'ai.payer', 'throttle:api', 'thrott
 
 // Before signing in (the sign-up page): the roles a new account may ask for. Limited like the sign-in.
 Route::get('signup/roles', [\App\Http\Controllers\Api\SignupController::class, 'roles'])->middleware('throttle:api')->name('api.signup.roles');
+
+// 2026-12-09: the first page's «ابدأ تجربتك الآن» (no account). At most 5 requests per 10 minutes per visitor.
+Route::post('trial-requests', [\App\Http\Controllers\Api\TrialRequestController::class, 'store'])->middleware('throttle:5,10')->name('api.trial-requests.store');

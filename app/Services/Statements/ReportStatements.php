@@ -28,6 +28,11 @@ final class ReportStatements
 
         // Profit or loss in a label by its figures' sign (R11 keeps last year's lines, not a wrong sign).
         $built = ProfitLossWording::apply($built);
+        // 2026-12-13 (تقرير الفحص): a limited liability company's balance sheet says «حقوق الشركاء», as its approved statements do.
+        if (($report->company?->legal_form ?? 'llc') === 'llc') {
+            $built['statements']['financial_position'] = array_map(fn ($r) => isset($r['label_ar'])
+                ? ['label_ar' => str_replace('حقوق الملكية', 'حقوق الشركاء', $r['label_ar'])] + $r : $r, $built['statements']['financial_position']);
+        }
 
         // Notes (PR 11): visibility, numbers, wording, their questions and checks; the statements' note column.
         $notes = $this->notes->build($report, $built, $options['inputs'], $options['notes']);

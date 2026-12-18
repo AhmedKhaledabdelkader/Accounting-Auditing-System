@@ -86,7 +86,7 @@ return [
         'comparative_unexplained' => 'Empty comparative cells without a status (not applicable, or missing with a reason)',
         'cash_flows_incomplete'   => 'Cash flow statement not complete for both years and no reason it does not apply',
     ],
-    'gaps' => ['cash_flows' => 'Statement of cash flows — current year', 'comparative.cash_flows' => 'Statement of cash flows — comparative year'],
+    'gaps' => ['cash_flows' => 'Statement of cash flows — current year', 'comparative' => ['cash_flows' => 'Statement of cash flows — comparative year']],
     'gap_statuses' => ['not_applicable' => 'Not applicable', 'missing' => 'Missing'],
     'build_up' => ['opening' => 'Opening inventory', 'purchases' => 'Purchases', 'purchase_costs' => 'Purchase expenses', 'closing' => 'Closing inventory'],
     'template_versions' => ['sa-ifrs-smes-3' => 'IFRS for SMEs Accounting Standard — Third Edition (2025)'],

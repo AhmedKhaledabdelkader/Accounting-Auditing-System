@@ -10,8 +10,8 @@ return [
     // A compressed file with everything in it (ArchiveSorter): what it may hold, and the limits that keep an unpacked archive harmless.
     'archive_extensions' => ['zip', 'rar', '7z', 'tar', 'gz', 'tgz'],
     'max_archive_kb' => (int) env('PORTAL_MAX_ARCHIVE_KB', 204800),       // the server's upload_max_filesize / post_max_size must allow it too
-    'archive_max_files' => (int) env('PORTAL_ARCHIVE_MAX_FILES', 150),
-    'archive_max_unpacked_mb' => (int) env('PORTAL_ARCHIVE_MAX_UNPACKED_MB', 400),
+    'archive_max_files' => (int) env('PORTAL_ARCHIVE_MAX_FILES', 600),       // 2026-12-13: a full year's archive (Lwlwa: 226 files) was refused at 150
+    'archive_max_unpacked_mb' => (int) env('PORTAL_ARCHIVE_MAX_UNPACKED_MB', 1000),
     // The tool that unpacks anything but a zip (7-Zip reads rar, 7z, tar, gz): the first found; ARCHIVE_TOOL names one.
     'archive_tool' => env('ARCHIVE_TOOL'),
     'archive_tools' => ['7z', '7za', '7zz', 'C:\\Program Files\\7-Zip\\7z.exe', '/usr/bin/7z', '/usr/bin/7zz', '/usr/local/bin/7z'],

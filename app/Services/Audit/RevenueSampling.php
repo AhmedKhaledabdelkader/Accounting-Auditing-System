@@ -565,8 +565,14 @@ final class RevenueSampling
             default => 'acceptable',
         };
 
+        // خطة 9/10 (البند 6): the sample's assumptions as the paper shows them, and a misstatement found asks for a decision
+        // (extend the sample, an alternative test, or conclude a misstatement), recorded with who decided and why.
+        $tolerable = isset($s['performance']) ? round((float) $s['performance'] - (float) ($s['expected'] ?? 0) * (float) ($s['expansion'] ?? 1), 2) : null;
+
         return $s + ['items' => $items, 'total' => round($total, 2), 'coverage' => $population ? round($total / $population * 100, 1) : null,
             'tested' => count($tested), 'found' => $found, 'projected' => $projected, 'conclusion' => $conclusion,
+            'tolerable' => $tolerable,
+            'deviation_needed' => in_array($conclusion, ['material', 'misstated'], true) && empty($s['deviation']['choice']),
             'stale' => $performance !== null && abs(($s['performance'] ?? 0) - $performance) > 0.005];
     }
 }

@@ -114,11 +114,18 @@ final class LineCatalogue
     }
 
     /** The line a side rule moves this main class to when its balance sits on $side, or null. */
-    public function sideRule(?string $mainClass, string $side): ?string
+    public function sideRule(?string $mainClass, string $side, ?string $subClass = null): ?string
     {
-        $name = $this->ruleName($mainClass, array_column($this->config['side_rules'], 'main_class'));
+        // A rule on the sub-class wins over one on its main class (2026-12-13: a partner's current account).
+        $sub = $this->ruleName($subClass, array_filter(array_column($this->config['side_rules'], 'sub_class')));
         foreach ($this->config['side_rules'] as $rule) {
-            if ($rule['main_class'] === $name && $rule['side'] === $side) {
+            if ($sub !== null && ($rule['sub_class'] ?? null) === $sub && $rule['side'] === $side) {
+                return $rule['line'];
+            }
+        }
+        $name = $this->ruleName($mainClass, array_filter(array_column($this->config['side_rules'], 'main_class')));
+        foreach ($this->config['side_rules'] as $rule) {
+            if (($rule['main_class'] ?? null) === $name && $name !== null && $rule['side'] === $side) {
                 return $rule['line'];
             }
         }

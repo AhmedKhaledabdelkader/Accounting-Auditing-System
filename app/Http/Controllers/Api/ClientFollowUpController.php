@@ -28,8 +28,14 @@ class ClientFollowUpController extends Controller
         }
         $year = $this->year($request, $company);
 
+        // 2026-12-13 (تقرير الفحص #18): the client's email being one of the office's own (a user's, or the sender's) means
+        // every follow-up goes back to the office: flagged, and nothing is sent until it is the client's.
+        $officeEmail = $company->client_email !== null && $company->client_email !== ''
+            && \App\Models\User::withoutGlobalScopes()->where('office_id', $company->office_id)->whereRaw('LOWER(email) = ?', [mb_strtolower(trim($company->client_email))])->exists();
+
         return response()->json(['year' => $year, 'client_email' => $company->client_email, 'missing' => $this->followUp->gaps($company, $year)->count(),
-            'can_send' => (bool) $company->client_email && MailSender::canSend($request->user()),
+            'client_email_is_office' => $officeEmail,
+            'can_send' => (bool) $company->client_email && ! $officeEmail && MailSender::canSend($request->user()),
             'emails' => ClientEmail::where('company_id', $company->id)->where('year', $year)->latest('id')->limit(50)->get()->map(fn ($e) => self::email($e))->values()]);
     }
 

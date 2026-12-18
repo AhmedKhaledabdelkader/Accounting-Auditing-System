@@ -74,6 +74,8 @@ final class LineMapper
             }
         }
 
+        $this->bySiblings($rows, $result['rows']);
+
         // Periodic-inventory safety net (Q32b): proposals only; the rows stay where they are, pending.
         foreach ($this->pairs->find($rows, $result['rows'], $profile) as $proposal) {
             $result['proposals'][] = $proposal;
@@ -85,6 +87,67 @@ final class LineMapper
         }
 
         return $result;
+    }
+
+    /**
+     * 2026-12-13 (تقرير الفحص #2، الجزيرة): an expense placed only by its class's default function (general and
+     * administrative, or other) follows the function of its siblings in the client's own chart of accounts: the accounts
+     * under the same parent number (40207001 «رواتب واجور المصنع» under 40207, beside «مصاريف احبار وسولفنت», a cost by
+     * its class). Only when at least two siblings are placed for sure (by their class, the client's own column, or a
+     * default of cost or selling) and all agree; the row says why, and the user can move it back.
+     *
+     * @param list<array> $rows
+     * @param array<int, array> $mapped LineMapper rows, changed in place
+     */
+    private function bySiblings(array $rows, array &$mapped): void
+    {
+        $functions = array_flip(array_filter([
+            'cost' => $this->safeFunctionLine('cost'), 'selling' => $this->safeFunctionLine('selling'), 'general_admin' => $this->safeFunctionLine('general_admin'),
+        ]));
+        $parent = function (array $row): ?string {
+            $code = preg_replace('/\D/', '', (string) ($row['account_number'] ?? ''));
+
+            return strlen($code) >= 7 ? substr($code, 0, strlen($code) - 3) : null;
+        };
+        $byRow = array_column($rows, null, 'row');
+        $sure = [];
+        foreach ($mapped as $n => $m) {
+            $line = array_key_first($m['lines']['closing'] ?? []);
+            $p = isset($byRow[$n]) ? $parent($byRow[$n]) : null;
+            if ($p === null || ! isset($functions[$line]) || count($m['lines']['closing']) !== 1) {
+                continue;
+            }
+            $strong = in_array($m['source'], ['main_class', 'function_client', 'override'], true)
+                || ($m['source'] === 'function_default' && in_array($m['default_function'] ?? null, ['cost', 'selling'], true));
+            if ($strong) {
+                $sure[$p][] = $line;
+            }
+        }
+        foreach ($mapped as $n => $m) {
+            if ($m['source'] !== 'function_default' || ! in_array($m['default_function'] ?? null, ['general_admin', 'other'], true) || ! isset($byRow[$n])) {
+                continue;
+            }
+            $p = $parent($byRow[$n]);
+            $lines = $p !== null ? array_values(array_unique($sure[$p] ?? [])) : [];
+            if ($p === null || count($sure[$p] ?? []) < 2 || count($lines) !== 1 || isset($m['lines']['closing'][$lines[0]])) {
+                continue;
+            }
+            $line = $lines[0];
+            $mapped[$n]['lines'] = ['closing' => [$line => 1.0], 'opening' => [$line => 1.0]];
+            $mapped[$n]['source'] = 'function_sibling';
+            $mapped[$n]['function'] = $functions[$line];
+            $mapped[$n]['reasons'][] = ['code' => 'function_sibling',
+                'message' => "وُضع مع حسابات الفرع {$p} في دليل حسابات العميل (".$this->catalogue->label($line).')؛ وإن كان غير ذلك فانقله.'];
+        }
+    }
+
+    private function safeFunctionLine(string $function): ?string
+    {
+        try {
+            return $this->catalogue->functionLine($function);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -141,7 +204,7 @@ final class LineMapper
         $lines = [];
         foreach (['closing' => $profile->closing($row), 'opening' => $profile->opening($row)] as $group => $net) {
             $side = $net === null || abs($net) <= $this->materiality() ? null : ($net > 0 ? 'debit' : 'credit');
-            $moved = $side !== null ? $this->catalogue->sideRule($row['main_class'], $side) : null;
+            $moved = $side !== null ? $this->catalogue->sideRule($row['main_class'], $side, $row['sub_class'] ?? null) : null;
             $lines[$group] = [($moved ?? $line) => 1.0];
             if ($moved !== null && $group === 'closing') {
                 $source = 'side_rule';

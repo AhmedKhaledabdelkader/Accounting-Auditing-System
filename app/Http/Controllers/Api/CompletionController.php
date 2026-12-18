@@ -79,6 +79,11 @@ class CompletionController extends Controller
         if ($d['opinion'] !== 'unmodified' && trim((string) ($d['basis'] ?? '')) === '') {
             $this->refuse('basis', __('engagement.release.basis_required'));
         }
+        // 2026-12-13 (تقرير الفحص #17): the statements' approval (note «اعتماد القوائم») is never after the auditor's report.
+        $approval = \App\Services\Audit\Materiality::report($company, (int) $d['year'])?->inputs['approval.date'] ?? null;
+        if (! empty($d['report_date']) && is_string($approval) && $approval !== '' && substr($approval, 0, 10) > substr((string) $d['report_date'], 0, 10)) {
+            $this->refuse('report_date', __('engagement.release.approval_after_report', ['approval' => substr($approval, 0, 10), 'report' => substr((string) $d['report_date'], 0, 10)]));
+        }
         $before = $plan->release;
         $plan->release = array_filter(array_diff_key($d, ['year' => 1]), fn ($v) => $v !== null && $v !== '' && $v !== []);
         $plan->updated_by = $request->user()->id;
@@ -95,6 +100,11 @@ class CompletionController extends Controller
             return $this->notFound();
         }
         $year = $this->yearOf($request, $company, true);
+        $reportDate = (string) (AuditPlan::of($company, $year)->release['report_date'] ?? '');
+        $approval = \App\Services\Audit\Materiality::report($company, $year)?->inputs['approval.date'] ?? null;
+        if ($reportDate !== '' && is_string($approval) && $approval !== '' && substr($approval, 0, 10) > substr($reportDate, 0, 10)) {
+            $this->refuse('report_date', __('engagement.release.approval_after_report', ['approval' => substr($approval, 0, 10), 'report' => substr($reportDate, 0, 10)]));
+        }
         if (($error = Page::issueRelease($company, $year, $request->user())) !== null) {
             $this->refuse('release', __($error));
         }

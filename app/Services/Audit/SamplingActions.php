@@ -60,7 +60,9 @@ class SamplingActions
     public static function resultsRules(): array
     {
         return ['year' => ['required', 'integer', 'between:2000,2100'], 'audited' => ['nullable', 'array'], 'audited.*' => ['nullable', 'numeric'],
-            'note' => ['nullable', 'array'], 'note.*' => ['nullable', 'string', 'max:500']];
+            'note' => ['nullable', 'array'], 'note.*' => ['nullable', 'string', 'max:500'],
+            // خطة 9/10 (البند 6): what's done about a misstatement found, with its reason.
+            'deviation' => ['nullable', Rule::in(['extend', 'alternative', 'accept_misstatement'])], 'deviation_note' => ['nullable', 'required_with:deviation', 'string', 'max:1000']];
     }
 
     /** The page's view: the materiality, the samples (flagged to reassess), the accounts to sample, the default assurance. */
@@ -262,6 +264,10 @@ class SamplingActions
             }
         }
         $samples[$at]['results'] = $results;
+        if (array_key_exists('deviation', $data)) {
+            $samples[$at]['deviation'] = empty($data['deviation']) ? null
+                : ['choice' => $data['deviation'], 'note' => trim((string) ($data['deviation_note'] ?? '')), 'by' => $user->name, 'at' => now()->toDateString()];
+        }
         $plan->sampling = ['samples' => $samples];
         $plan->updated_by = $user->id;
         $plan->save();

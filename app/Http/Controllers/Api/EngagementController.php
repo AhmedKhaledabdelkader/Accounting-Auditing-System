@@ -87,8 +87,8 @@ class EngagementController extends Controller
             return $this->notFound(__('api_engagement.not_found.step'));
         }
         $data = $request->validate(['year' => ['required', 'integer', 'between:2000,2100'], 'role' => ['required', Rule::in(EngagementSignoff::ROLES)],
-            'off' => ['nullable', 'boolean']]);
-        if (($error = $engagement->sign($company, (int) $data['year'], $step, $data['role'], $request->user(), (bool) ($data['off'] ?? false))) !== null) {
+            'off' => ['nullable', 'boolean'], 'reason' => ['nullable', 'string', 'max:1000']]);
+        if (($error = $engagement->sign($company, (int) $data['year'], $step, $data['role'], $request->user(), (bool) ($data['off'] ?? false), $data['reason'] ?? null)) !== null) {
             $this->refuse('role', $engagement->signMessage($error));
         }
 

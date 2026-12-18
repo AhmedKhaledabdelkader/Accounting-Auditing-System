@@ -39,6 +39,7 @@ final class AcceptanceReview
         }
         $members = $this->team->present($company);
         $eqr = (array) ($saved['eqr'] ?? []);
+        $annual = self::annualOf(array_merge(array_column($members, 'user_id'), ! empty($eqr['user_id']) ? [(int) $eqr['user_id']] : []), $year);
         $firstYear = $this->firstYear($company, $year);
         $risk = self::risk((array) ($saved['answers'] ?? []));
         $eqrReasons = $this->eqrReasons($company, $year, $risk, (array) ($saved['answers'] ?? []));
@@ -53,9 +54,9 @@ final class AcceptanceReview
             'predecessor' => (object) ($saved['predecessor'] ?? []),
             'eqr' => ['required' => $eqr['required'] ?? null, 'reason' => (string) ($eqr['reason'] ?? ''), 'user_id' => $eqr['user_id'] ?? null,
                 'user_name' => $eqr['user_name'] ?? null, 'suggested' => $eqrReasons !== [], 'suggested_reasons' => $eqrReasons],
-            'declarations' => self::declarationsAgainst($members, $eqr, (array) ($saved['declarations'] ?? [])),
+            'declarations' => self::declarationsAgainst($members, $eqr, (array) ($saved['declarations'] ?? []), $annual),
             'members' => $members,
-            'status' => self::done($saved, $members, $firstYear),
+            'status' => self::done($saved, $members, $firstYear, $annual),
         ];
     }
 
@@ -152,7 +153,30 @@ final class AcceptanceReview
     }
 
     /** Each member of the team (and the quality reviewer) with their declaration, or none yet. */
-    public static function declarationsAgainst(array $members, array $eqr, array $declarations): array
+    /**
+     * خطة 9/10 (البند 5): each member's yearly independence declaration (the office's register, «التطوير المهني
+     * والإقرارات») for the file's year or the one after, by user id: {independent, at}. The file's own declaration is
+     * checked against it: a member not independent this year, or whose yearly declaration changed after they declared on
+     * the file (their circumstances changed), declares on the file again.
+     *
+     * @param  list<int>  $userIds
+     * @return array<int, array{independent: bool, at: ?string}>
+     */
+    public static function annualOf(array $userIds, int $year): array
+    {
+        if ($userIds === [] || ! \Illuminate\Support\Facades\Schema::hasTable('annual_declarations')) {
+            return [];
+        }
+        $out = [];
+        foreach (\Illuminate\Support\Facades\DB::table('annual_declarations')->whereIn('user_id', $userIds)->whereIn('year', [$year, $year + 1])
+            ->orderBy('year')->get() as $r) {
+            $out[(int) $r->user_id] = ['independent' => (bool) $r->independent, 'at' => $r->declared_at];
+        }
+
+        return $out;
+    }
+
+    public static function declarationsAgainst(array $members, array $eqr, array $declarations, array $annual = []): array
     {
         $people = array_map(fn ($m) => ['user_id' => (int) $m['user_id'], 'name' => $m['name'], 'team_role' => $m['team_role']], $members);
         if (! empty($eqr['required']) && ! empty($eqr['user_id'])) {
@@ -161,8 +185,12 @@ final class AcceptanceReview
         $out = [];
         foreach ($people as $p) {
             $d = $declarations[(string) $p['user_id']] ?? null;
+            $y = $annual[$p['user_id']] ?? null;
             $out[] = $p + ['declared' => $d !== null, 'independent' => $d['independent'] ?? null, 'threats' => (string) ($d['threats'] ?? ''),
-                'safeguards' => (string) ($d['safeguards'] ?? ''), 'at' => $d['at'] ?? null];
+                'safeguards' => (string) ($d['safeguards'] ?? ''), 'at' => $d['at'] ?? null,
+                'annual' => $y,
+                // The yearly declaration changed after the file's: circumstances changed, the member declares on the file again.
+                'redeclare' => $d !== null && $y !== null && $y['at'] !== null && ($d['at'] ?? null) !== null && (string) $y['at'] > (string) $d['at']];
         }
 
         return $out;
@@ -176,7 +204,7 @@ final class AcceptanceReview
      *
      * @return array{started: bool, complete: bool, missing: list<string>, declined: bool, not_independent: list<string>, eqr_user: ?int}
      */
-    public static function done(array $saved, array $members, ?bool $firstYear = null): array
+    public static function done(array $saved, array $members, ?bool $firstYear = null, array $annual = []): array
     {
         $missing = [];
         $answers = (array) ($saved['answers'] ?? []);
@@ -205,12 +233,13 @@ final class AcceptanceReview
             $missing[] = 'eqr_user';
         }
         $declarations = (array) ($saved['declarations'] ?? []);
-        $people = self::declarationsAgainst($members, $eqr, $declarations);
+        $people = self::declarationsAgainst($members, $eqr, $declarations, $annual);
         $notIndependent = [];
         foreach ($people as $p) {
-            if (! $p['declared']) {
+            if (! $p['declared'] || $p['redeclare']) {
                 $missing[] = 'declarations';
-            } elseif ($p['independent'] === false && trim($p['safeguards']) === '') {
+            } elseif (($p['independent'] === false || ($p['annual']['independent'] ?? true) === false) && trim($p['safeguards']) === '') {
+                // Not independent on the file, or by their yearly declaration, with no safeguards written on the file.
                 $notIndependent[] = $p['name'];
             }
         }

@@ -76,10 +76,15 @@ Route::post('/{id}/materiality/approve', [MaterialityController::class, 'approve
 
 Route::get('/{id}/procedures', [ProceduresController::class, 'show'])->middleware('can:clients.view')->name('api.clients.procedures');
 Route::get('/{id}/procedures/export', [ProceduresController::class, 'export'])->middleware('can:clients.view')->name('api.clients.procedures.export');
+// خطة 9/10 (البند 5): the entity's profile (size, type), before the {area} routes.
+Route::put('/{id}/procedure-profile', [ProceduresController::class, 'profile'])->middleware('can:clients.manage')->name('api.clients.procedures.profile');
 Route::put('/{id}/procedures/{area}', [ProceduresController::class, 'save'])->where('area', '[a-z_]+')->middleware('can:clients.manage')->name('api.clients.procedures.save');
 Route::post('/{id}/procedures/{area}/procedures', [ProceduresController::class, 'add'])->where('area', '[a-z_]+')->middleware('can:clients.manage')->name('api.clients.procedures.add');
 Route::delete('/{id}/procedures/{area}/procedures/{procedure}', [ProceduresController::class, 'destroy'])->where('area', '[a-z_]+')->where('procedure', '[A-Za-z0-9_.-]+')->middleware('can:clients.manage')->name('api.clients.procedures.destroy');
 Route::post('/{id}/procedures/{area}/sign', [ProceduresController::class, 'sign'])->where('area', '[a-z_]+')->middleware('can:clients.manage')->middleware('once')->name('api.clients.procedures.sign');
+// 2026-12-13 (خطة 9/10، البند 1): the exceptions register, and a higher role's approval of each.
+Route::get('/{id}/exceptions', [ProceduresController::class, 'exceptions'])->middleware('can:clients.view')->name('api.clients.exceptions');
+Route::post('/{id}/exceptions/{exception}/decide', [ProceduresController::class, 'decideException'])->whereNumber('exception')->middleware('can:clients.manage')->middleware('once')->name('api.clients.exceptions.decide');
 
 Route::get('/{id}/sampling', [SamplingController::class, 'show'])->middleware('can:clients.view')->name('api.clients.sampling');
 Route::post('/{id}/sampling/sales', [SamplingController::class, 'sales'])->middleware(['can:clients.manage', 'ai.budget'])->name('api.clients.sampling.sales');
@@ -143,3 +148,12 @@ Route::post('/{id}/closure', [\App\Http\Controllers\Api\FileClosingController::c
 Route::post('/{id}/closure/amendments', [\App\Http\Controllers\Api\FileClosingController::class, 'amend'])->middleware('can:clients.manage')->name('api.clients.closure.amend');
 Route::get('/{id}/audit-trail', [\App\Http\Controllers\Api\FileClosingController::class, 'trail'])->middleware('can:clients.view')->name('api.clients.audit-trail');
 Route::get('/{id}/audit-trail/export', [\App\Http\Controllers\Api\FileClosingController::class, 'trailExport'])->middleware('can:clients.view')->name('api.clients.audit-trail.export');
+
+// 2026-12-09 (feature 2): the hours each member spends on a client's year, and its fee and budget (the partner's only).
+Route::get('/{id}/time', [\App\Http\Controllers\Api\PracticeController::class, 'time'])->middleware('can:clients.view')->name('api.clients.time');
+Route::post('/{id}/time', [\App\Http\Controllers\Api\PracticeController::class, 'storeTime'])->middleware('can:clients.view')->middleware('once')->name('api.clients.time.store');
+Route::delete('/{id}/time/{entry}', [\App\Http\Controllers\Api\PracticeController::class, 'destroyTime'])->whereNumber('entry')->middleware('can:clients.view')->name('api.clients.time.destroy');
+Route::put('/{id}/fee', [\App\Http\Controllers\Api\PracticeController::class, 'saveFee'])->middleware('can:clients.view')->middleware('once')->name('api.clients.fee');
+// 2026-12-09 (feature 5): the client year's tax checks (VAT reconciliation, withholding tax, transfer pricing).
+Route::get('/{id}/tax-checks', [\App\Http\Controllers\Api\TaxChecksController::class, 'show'])->middleware('can:clients.view')->name('api.clients.tax-checks');
+Route::put('/{id}/tax-checks', [\App\Http\Controllers\Api\TaxChecksController::class, 'save'])->middleware('can:clients.manage')->name('api.clients.tax-checks.save');

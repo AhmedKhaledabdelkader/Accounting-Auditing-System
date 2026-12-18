@@ -47,8 +47,71 @@ class DashboardController extends Controller
         $files = $this->files($engagement, $mine);
         $today = CarbonImmutable::today();
 
-        return response()->json(['view' => $view, 'mine' => $mine !== null, 'today' => $today->toDateString(), 'files' => count($files)]
-            + ($view === 'manager' ? $this->manager($files, $user, $today) : $this->partner($files, $today)));
+        $body = $view === 'manager' ? $this->manager($files, $user, $today) : $this->partner($files, $today);
+        // خطة 9/10 (البند 7): the exceptions awaiting a higher role's approval, across the files, for the manager and the partner.
+        $exceptions = $this->exceptions($files);
+        // خطة 9/10 (البند 7): the manager sees the high risks too (significant risks, an unanswered one, going concern).
+        if ($view === 'manager') {
+            $body['risks'] = $this->risks($files);
+            $body['counts']['risks'] = count($body['risks']);
+        }
+        $body['exceptions'] = $exceptions;
+        $body['counts']['exceptions_pending'] = count($exceptions);
+
+        return response()->json(['view' => $view, 'mine' => $mine !== null, 'today' => $today->toDateString(), 'files' => count($files)] + $body);
+    }
+
+    /** The files with high risks: accepted significant risks, an unanswered significant risk, a going-concern conflict. */
+    private function risks(array $files): array
+    {
+        $ids = array_map(fn ($f) => $f['company']->id, $files);
+        if ($ids === []) {
+            return [];
+        }
+        $significant = AuditRisk::whereIn('company_id', $ids)->where('status', AuditRisk::ACCEPTED)->where('is_significant', true)
+            ->selectRaw('company_id, year, count(*) as n')->groupBy('company_id', 'year')->get()->keyBy(fn ($r) => $r->company_id.':'.$r->year);
+        $out = [];
+        foreach ($files as $f) {
+            $why = [];
+            foreach ($f['status']['blockers'] as $b) {
+                if (in_array($b['code'], ['SIGNIFICANT_RISK_UNANSWERED', 'GOING_CONCERN_CONFLICT'], true)) {
+                    $why[] = ['code' => $b['code'], 'message_ar' => $b['message_ar'], 'message_en' => $b['message_en'], 'link' => $b['link']];
+                }
+            }
+            $sig = (int) ($significant->get($f['company']->id.':'.$f['year'])?->n ?? 0);
+            if ($why !== [] || $sig > 0) {
+                $out[] = $this->card($f) + ['significant_risks' => $sig, 'issues' => $why];
+            }
+        }
+        usort($out, fn ($a, $b) => [count($b['issues']), $b['significant_risks']] <=> [count($a['issues']), $a['significant_risks']]);
+
+        return $out;
+    }
+
+    /** The files' exceptions waiting for approval, oldest first, each with its file and a link to the audit program. */
+    private function exceptions(array $files): array
+    {
+        $byFile = [];
+        foreach ($files as $f) {
+            $byFile[$f['company']->id.':'.$f['year']] = $f;
+        }
+        if ($byFile === [] || ! \Illuminate\Support\Facades\Schema::hasTable('engagement_exceptions')) {
+            return [];
+        }
+        $titles = \App\Services\Audit\AuditProcedures::catalogue();
+        $out = [];
+        foreach (\App\Models\EngagementException::withoutGlobalScopes()->whereIn('company_id', array_map(fn ($f) => $f['company']->id, $files))
+            ->where('status', 'pending')->orderBy('id')->limit(200)->get() as $e) {
+            $f = $byFile[$e->company_id.':'.$e->year] ?? null;
+            if ($f === null) {
+                continue;
+            }
+            $out[] = $this->card($f) + ['exception_id' => $e->id, 'kind' => $e->kind, 'area' => $e->area, 'area_title' => $titles[$e->area]['title'] ?? $e->area,
+                'area_code' => $titles[$e->area]['code'] ?? null, 'code' => $e->code, 'reason' => $e->reason, 'requested_name' => $e->requested_name,
+                'requested_at' => $e->created_at?->toDateString()];
+        }
+
+        return $out;
     }
 
     /**
@@ -188,7 +251,8 @@ class DashboardController extends Controller
             }
             $why = [];
             foreach ($s['blockers'] as $b) {
-                if (in_array($b['code'], ['SIGNIFICANT_RISK_UNANSWERED', 'MISSTATEMENTS_ABOVE_MATERIALITY', 'GOING_CONCERN_CONFLICT'], true)) {
+                // خطة 9/10 (البند 7): the partner sees independence too (a member not independent, the client declined).
+                if (in_array($b['code'], ['SIGNIFICANT_RISK_UNANSWERED', 'MISSTATEMENTS_ABOVE_MATERIALITY', 'GOING_CONCERN_CONFLICT', 'MEMBER_NOT_INDEPENDENT', 'ACCEPTANCE_DECLINED', 'SAMPLE_DEVIATION_UNDECIDED'], true)) {
                     $why[] = ['code' => $b['code'], 'message_ar' => $b['message_ar'], 'message_en' => $b['message_en'], 'link' => $b['link']];
                 }
             }

@@ -130,12 +130,18 @@ final class PriorNoteItems
             } elseif (str_starts_with($b['lines'][0], 'is.')) {
                 // Last year's statements print the line without a note (no split): its amount on this year's main row (the
                 // largest), the others «-», said by the info check `prior_line_on_main_row` (P3), never left «[ناقص]».
-                $main = array_key_first(array_filter($rows, fn ($r) => abs($r['current']->amount ?? 0.0) === max(array_map(fn ($x) => abs($x['current']->amount ?? 0.0), $rows))));
+                // 2026-12-13 (تقرير الفحص #11، الجزيرة): last year's whole line on this year's largest item («رواتب الإدارة»
+                // 1,070,799 against 522,630) read as a comparison that isn't one. Last year's figure stands on a row of its
+                // own, «-» this year, and every item of this year «-» last year: the total still ties, nothing is misread.
+                $label = 'إجمالي السنة السابقة (غير مفصّل في قوائمها)';
                 foreach ($rows as $i => $r) {
-                    $rows[$i]['comparative'] = new Figure($i === $main ? $line : 0.0, 'prior_year_statements', 'ok', $i === $main ? $refs : []);
+                    $rows[$i]['comparative'] = new Figure(0.0, 'prior_year_statements', 'ok', []);
                 }
+                $rows[] = ['key' => '__prior_total', 'label_ar' => $label, 'prior_item' => false,
+                    'current' => new Figure(0.0, 'trial_balance', 'ok', []), 'opening' => null,
+                    'comparative' => new Figure($line, 'prior_year_statements', 'ok', $refs), 'rows' => []];
                 $breakdowns[$note]['rows'] = $rows;
-                $breakdowns[$note]['prior_on_main_row'] = ['item' => $rows[$main]['label_ar'], 'amount' => $line];
+                $breakdowns[$note]['prior_on_main_row'] = ['item' => $label, 'amount' => $line];
                 continue;
             } else {
                 continue;   // a balance-sheet line whose accounts' openings don't add up to it: the accountant's to split
