@@ -75,7 +75,7 @@ class PracticeController extends Controller
             'hours' => $data['hours'], 'created_at' => now(), 'updated_at' => now()]);
         $request->merge(['year' => $date->year]);
 
-        return $this->cpd($request);
+        return $this->cpd($request)->setStatusCode(201);   // made: 201, as documented (2026-12-21)
     }
 
     public function destroyCpd(Request $request, int $id): JsonResponse
@@ -112,7 +112,7 @@ class PracticeController extends Controller
             ['office_id' => $this->officeId($request), 'independent' => $data['independent'], 'threats' => $data['threats'] ?? null,
                 'safeguards' => $data['safeguards'] ?? null, 'declared_at' => now(), 'updated_at' => now(), 'created_at' => now()]);
 
-        return $this->declarations($request);
+        return $this->declarations($request)->setStatusCode(201);
     }
 
     // ───── 2. Time on a file ─────

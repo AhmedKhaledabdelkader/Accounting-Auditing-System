@@ -20,7 +20,15 @@ use Mpdf\Output\Destination;
  *   font), so no page is left part empty before a turned one;
  * - every table's amount columns one width, their headings over them and aligned with them; headings and totals bold
  *   with a rule, as in the statements;
- * - whole riyals, negatives in parentheses, zero «-», Western digits (Q27); «[ناقص]» for a missing figure, never 0.
+ * - whole riyals, negatives in parentheses, zero «-»; «[ناقص]» for a missing figure, never 0.
+ *
+ * 2026-12-19, laid out as the office's issued statements («مؤسسة لؤلؤة الطب» 2022, the accountant: «طلعها بالشكل ده»): a cover
+ * (the company, its legal form, «القوائم المالية عن الفترة المالية المنتهية في … وتقرير المراجع المستقل عليها»), an index page
+ * with each statement's page and the notes' pages, each statement on its own page under its own centred heading (the company,
+ * its legal form, the statement's title with its date) with «ريال سعودي» under each year and «تشكل الإيضاحات المرفقة …» under
+ * it, the changes in equity on a landscape page, the notes under their own heading on every page, and a note of a wide
+ * table (the PPE note's categories) on a landscape page of its own. Every digit Arabic-Indic («الارقام كلها تبقي بالعربي»),
+ * the page numbers too. A final version prints no check or pending mark: they are the draft's.
  *
  * The font is XB Riyaz (SIL Open Font License, shipped with mPDF), embedded as a subset: the template's Sakkal
  * Majalla can't be embedded without a licence, and the other open Arabic fonts (Amiri, Noto Naskh Arabic) use font
@@ -48,8 +56,18 @@ final class StatementsPdf
      */
     public function build(array $payload, string $savedAt): string
     {
+        // Twice: the index page gives each statement's page and the notes' last page, known once the file is laid out.
+        $first = $this->render($payload, $savedAt, null);
+        $pages = self::pages($first);
+
+        return self::fixed($this->render($payload, $savedAt, $pages)->Output('', Destination::STRING_RETURN), $savedAt, $payload);
+    }
+
+    /** @param ?array<string, int|string> $pages the index's pages (null: the first pass, «-» for each) */
+    private function render(array $payload, string $savedAt, ?array $pages): Mpdf
+    {
         $draft = ($payload['kind'] ?? 'draft') !== 'final';
-        $html = $this->html($payload, $savedAt);
+        $html = $this->html($payload, $savedAt, $pages);
 
         $tempDir = storage_path('framework/cache/mpdf');
         if (! is_dir($tempDir)) {
@@ -57,9 +75,10 @@ final class StatementsPdf
         }
         $pdf = new Mpdf([
             'mode' => 'utf-8', 'format' => 'A4', 'tempDir' => $tempDir, 'default_font' => self::FONT, 'directionality' => 'rtl',
-            'margin_top' => 34, 'margin_bottom' => 18, 'margin_left' => 16, 'margin_right' => 16, 'margin_header' => 8, 'margin_footer' => 8,
+            'margin_top' => $draft ? 44 : 38, 'margin_bottom' => 18, 'margin_left' => 16, 'margin_right' => 16, 'margin_header' => 8, 'margin_footer' => 8,
             'shrink_tables_to_fit' => 1.6,
         ]);
+        $pdf->defaultPageNumStyle = 'arabic-indic';
         $title = __('exports.pdf_filename', [], 'ar');
         $pdf->SetTitle($title);
         $pdf->SetAuthor('');
@@ -71,13 +90,48 @@ final class StatementsPdf
         }
         $pdf->WriteHTML($html);
 
-        return self::fixed($pdf->Output('', Destination::STRING_RETURN), $savedAt, $payload);
+        return $pdf;
     }
 
-    /** The print view's HTML, before mPDF lays it out. */
-    public function html(array $payload, string $savedAt): string
+    /**
+     * Where each part starts, from the first pass's bookmarks: the statements' pages counted from the first statement (page 1,
+     * as the footers number them), and the notes' first and last pages.
+     *
+     * @return array<string, int|string>
+     */
+    private static function pages(Mpdf $pdf): array
     {
-        return view('exports.report-pdf', $this->model($payload, $savedAt, ($payload['kind'] ?? 'draft') !== 'final'))->render();
+        $at = [];
+        foreach ($pdf->BMoutlines as $b) {
+            $at[$b['t']] ??= (int) $b['p'];
+        }
+        $start = $at['financial_position'] ?? 1;
+        $out = [];
+        foreach ($at as $key => $page) {
+            $out[$key] = $page - $start + 1;
+        }
+        if (isset($out['notes'])) {
+            $out['notes'] = $out['notes'] === count($pdf->pages) - $start + 1 ? (string) $out['notes'] : $out['notes'].'-'.(count($pdf->pages) - $start + 1);
+        }
+
+        return $out;
+    }
+
+    /** The print view's HTML, before mPDF lays it out: every digit of its text Arabic-Indic. */
+    public function html(array $payload, string $savedAt, ?array $pages = null): string
+    {
+        $html = view('exports.report-pdf', $this->model($payload, $savedAt, ($payload['kind'] ?? 'draft') !== 'final') + ['indexPages' => $pages ?? []])->render();
+        // The text between the tags (not the styles, not the tags' attributes).
+        $head = strpos($html, '</head>');
+        $body = substr($html, $head);
+
+        return substr($html, 0, $head).preg_replace_callback('/>([^<]+)</u', fn ($m) => '>'.self::digits($m[1]).'<', $body);
+    }
+
+    /** Western digits as Arabic-Indic ones (٠١٢٣٤٥٦٧٨٩); mPDF's own aliases ({PAGENO}) have none. */
+    public static function digits(string $text): string
+    {
+        return strtr($text, ['0' => '٠', '1' => '١', '2' => '٢', '3' => '٣', '4' => '٤', '5' => '٥', '6' => '٦', '7' => '٧', '8' => '٨', '9' => '٩']);
     }
 
     /** The view's data: labels, figures as shown, and what is hidden decided here so the view only draws. */
@@ -105,9 +159,11 @@ final class StatementsPdf
                     : ['type' => $r['type'], 'key' => $r['key'] ?? '', 'label' => $r['label_ar'], 'note' => $r['note'] ?? '',
                         'current' => self::cell($r['current'] ?? null, $r['shown']['current'] ?? null),
                         'comparative' => self::cell($r['comparative'] ?? null, $r['shown']['comparative'] ?? null),
-                        'checks' => array_map(fn ($c) => StateLabels::name("checks.{$c}") ?? '', $r['check_codes'] ?? [])];
+                        'checks' => $draft ? array_map(fn ($c) => StateLabels::name("checks.{$c}") ?? '', $r['check_codes'] ?? []) : []];
             }
-            $statements[$key] = ['kind' => 'statement', 'key' => $key, 'title' => StateLabels::name("statements.{$key}"), 'notes' => $key !== 'cash_flows', 'rows' => $rows, 'orientation' => 'P'];
+            $title = StateLabels::name("statements.{$key}");
+            $statements[$key] = ['kind' => 'statement', 'key' => $key, 'title' => $title, 'notes' => $key !== 'cash_flows', 'rows' => $rows, 'orientation' => 'P',
+                'heading' => __($key === 'financial_position' ? 'exports.pdf.as_at' : 'exports.pdf.for_period', ['title' => $title, 'date' => $currentLabel], 'ar')];
         }
 
         $soce = $p['statements']['changes_in_equity'] ?? null;
@@ -121,7 +177,8 @@ final class StatementsPdf
                 'total' => in_array($r['key'], ['opening', 'total_comprehensive_income', 'closing'], true),
                 'cells' => array_map(fn ($c) => self::cell($r['cells'][$c['key']] ?? null, $r['shown'][$c['key']] ?? null), $columns)],
                 array_values(array_filter($rows, fn ($r) => in_array($r['key'], $show['rows'][$scope] ?? [], true))));
-            $equity = ['title' => StateLabels::name('statements.changes_in_equity'), 'columns' => array_column($columns, 'label_ar'),
+            $equity = ['title' => StateLabels::name('statements.changes_in_equity'), 'columns' => array_column($columns, 'label_ar'), 'key' => 'changes_in_equity',
+                'heading' => __('exports.pdf.for_period', ['title' => StateLabels::name('statements.changes_in_equity'), 'date' => $currentLabel], 'ar'),
                 'years' => array_values(array_filter([
                     ['title' => __('exports.pdf.year', ['date' => $currentLabel], 'ar'), 'rows' => $table($soce['current'], 'current')],
                     $soce['comparative'] ?? null ? ['title' => __('exports.pdf.year', ['date' => $comparativeLabel], 'ar'), 'rows' => $table($soce['comparative'], 'comparative')] : null,
@@ -142,13 +199,24 @@ final class StatementsPdf
                     $blocks[] = ['type' => 'text', 'style' => $b['style'] ?? 'text', 'number' => $b['number'] ?? null, 'lines' => preg_split('/\R/u', $b['text_ar'])];
                 }
             }
-            $notes[] = ['number' => $n['number'], 'title' => $n['title_ar'], 'blocks' => $blocks];
+            // A table too wide for a portrait page (the PPE note's categories): the note on a landscape page of its own.
+            $wide = array_filter($blocks, fn ($b) => $b['type'] === 'table' && $b['size'] !== null) !== [];
+            $notes[] = ['number' => $n['number'], 'title' => $n['title_ar'], 'blocks' => $blocks, 'landscape' => $wide];
         }
         // In their numbers' order: the accountant's order of the notes when one is set (NotesBuilder::order).
         usort($notes, fn ($a, $b) => (int) $a['number'] <=> (int) $b['number']);
+        // The changes in equity on a landscape page, as the office prints it.
         $pages = array_values(array_filter([$statements['financial_position'], $statements['comprehensive_income'],
-            $equity ? $equity + ['kind' => 'equity', 'orientation' => count($equity['columns']) + 1 > self::PORTRAIT_COLUMNS ? 'L' : 'P'] : null,
+            $equity ? $equity + ['kind' => 'equity', 'orientation' => 'L'] : null,
             $statements['cash_flows']]));
+        $currency = ((array) ($p['company'] ?? []))['currency'] ?? null;
+        $lastNote = $notes === [] ? null : max(array_map(fn ($n) => (int) $n['number'], $notes));
+        foreach ($notes as $i => $n) {
+            // A landscape note's table in the portrait size it would have had, now that its page is wide.
+            if ($n['landscape']) {
+                $notes[$i]['blocks'] = array_map(fn ($b) => $b['type'] === 'table' ? ['size' => $b['size'] === 'wide' ? 'medium' : null, 'amountWidth' => self::AMOUNT_WIDTH] + $b : $b, $n['blocks']);
+            }
+        }
 
         return [
             'draft' => $draft,
@@ -163,6 +231,15 @@ final class StatementsPdf
             'comparativeLabel' => $comparativeLabel,
             'pages' => $pages,
             'notes' => $notes,
+            'index' => array_values(array_filter([
+                ['report', __('exports.pdf.index_report', [], 'ar')],
+                ...array_map(fn ($s) => [$s['key'], $s['title']], $pages),
+                $notes !== [] ? ['notes', __('exports.pdf.index_notes', [], 'ar')] : null,
+            ])),
+            'unit' => \App\Support\Currency::unit($currency),
+            'integral' => $lastNote ? __('exports.pdf.integral', ['last' => $lastNote], 'ar') : null,
+            'notesHeader' => __('exports.pdf.notes_header', ['date' => $currentLabel], 'ar'),
+            'country' => __('exports.pdf.country', [], 'ar'),
             // The captions in the company's currency («جميع المبالغ بالدولار الأمريكي…»).
             't' => fn (string $k, array $r = []) => \App\Support\Currency::localize(__("exports.pdf.{$k}", $r, 'ar'), ((array) ($p['company'] ?? []))['currency'] ?? null),
         ];

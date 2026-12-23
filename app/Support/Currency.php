@@ -35,6 +35,14 @@ final class Currency
         return "ال{$noun} ال{$adj}";
     }
 
+    /** The unit under an amount column: «ريال سعودي», «دولار أمريكي». */
+    public static function unit(?string $code): string
+    {
+        [$noun, $adj] = self::WORDS[self::normalize($code)];
+
+        return "{$noun} {$adj}";
+    }
+
     /** A text in riyals put in the currency. */
     public static function localize(string $text, ?string $code): string
     {

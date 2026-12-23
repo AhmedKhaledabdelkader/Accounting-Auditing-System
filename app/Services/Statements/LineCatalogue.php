@@ -132,6 +132,24 @@ final class LineCatalogue
         return null;
     }
 
+    /** The line of the other side for an account whose balance is on this side and its line's is not (`opposite_lines`), or null. */
+    /** Where a contra account's excess over its line goes (a credit: an allowance above the customers' balances). */
+    public function contraExcessLine(): ?string
+    {
+        $line = $this->config['contra_excess_line'] ?? null;
+
+        return $line !== null && isset($this->config['lines'][$line]) ? $line : null;
+    }
+
+    public function opposite(string $line, string $side): ?string
+    {
+        if (! isset($this->config['lines'][$line]) || $this->side($line) === $side) {
+            return null;
+        }
+
+        return $this->config['opposite_lines'][$line] ?? null;
+    }
+
     /**
      * The name a rule knows a class by: its own, else the one rule name spelled the same but for spaces, punctuation,
      * diacritics and letter forms: a run classified where a class was renamed to fix its spelling («مستحقةو ارصدة» /

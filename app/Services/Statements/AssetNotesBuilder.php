@@ -201,6 +201,21 @@ final class AssetNotesBuilder
         if ($scores[$best] > 0 && $scores[$best] > $second) {
             return $best;
         }
+        // Names in English («Accumulated Depreciation - Car» against «Hyundai elantra 2020»): by the kind of asset the name
+        // says and the category's accounts are (their names and classes, PriorPpe::KINDS), one category clearly ahead.
+        $kinds = [];
+        foreach ($categories as $category) {
+            $kinds[$category] = [];
+            foreach (array_keys($cost[$category]) as $n) {
+                $kinds[$category] = array_values(array_unique([...$kinds[$category], ...PriorPpe::kinds((string) ($ctx->rows[$n]['account_name'] ?? '')),
+                    ...PriorPpe::kinds((string) ($ctx->rows[$n]['sub_class'] ?? ''))]));
+            }
+        }
+        $keys = array_keys($kinds);
+        $byKind = PriorPpe::byKind(PriorPpe::kinds($name), array_values($kinds));
+        if ($byKind !== null) {
+            return $keys[$byKind];
+        }
 
         return count($categories) === 1 && $mine === [] ? array_values($categories)[0] : null;
     }

@@ -126,7 +126,7 @@ final class PriorYearResolver
     /**
      * The figures of a confirmed file of issued statements: each row's line is the user's choice, or its exact match.
      *
-     * @return array{figures: array<string, Figure>, cash_flows?: array<string, Figure>, file_totals: list<array{key: string, amount: ?float, ref: array}>, ref: array}
+     * @return array{figures: array<string, Figure>, cash_flows?: array<string, Figure>, file_totals: list<array{key: string, amount: ?float, ref: array, before: list<array{0: string, 1: ?float}>, after: list<array{0: string, 1: ?float}>}>, ref: array}
      */
     public static function fromFile(LineCatalogue $catalogue, array $prior): array
     {
@@ -137,6 +137,8 @@ final class PriorYearResolver
         foreach ($file['blocks'] as $b => $block) {
             $present[$block['statement']] = true;
             $column = $prior['columns'][$b] ?? $block['column'];
+            $printed = [];   // the block's lines in the order printed: [key, amount]; each total is given those before and after it
+            $first = count($totals);
             foreach ($block['rows'] as $r) {
                 $key = self::rowLine($prior, $b, $r);
                 $value = $r['values'][$column] ?? ['amount' => null, 'status' => 'empty'];
@@ -150,9 +152,15 @@ final class PriorYearResolver
                 }
                 if (PriorStatementsFile::isLine($catalogue, $key)) {
                     $parts[$key][] = [$amount, $ref];
+                    $printed[] = [$key, $amount];
                 } else {
-                    $totals[] = ['key' => $key, 'amount' => $amount, 'ref' => $ref];
+                    $totals[] = ['key' => $key, 'amount' => $amount, 'ref' => $ref, 'at' => count($printed)];
                 }
+            }
+            for ($t = $first; $t < count($totals); $t++) {
+                $at = $totals[$t]['at'];
+                unset($totals[$t]['at']);
+                $totals[$t] += ['before' => array_slice($printed, 0, $at), 'after' => array_slice($printed, $at)];
             }
         }
         $figure = function (string $key, string $statement) use ($parts, $present) {

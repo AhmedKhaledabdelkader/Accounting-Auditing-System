@@ -156,7 +156,7 @@ final class AiStatementsReview
            or the adjusting entries is worth a warning.
         6. Anything else implausible for a Saudi company: a negative balance where there should be none (cash, inventory,
            a provision), zakat out of proportion with the profit, the statutory reserve, a sign that looks reversed.
-        Rules: amounts are whole riyals; differences of 1–2 riyals from rounding are not findings (at most info). Never invent
+        Rules: amounts are whole riyals; differences of up to 5 riyals are rounding and are not findings (at most info). Never invent
         figures: use only those given; if a figure is "missing" say so once. Do not repeat what the system's own checks
         already say. Severity: error = does not tie / a statement is wrong; warning = doubtful, to check; info = a remark.
         Write title_ar, detail_ar and summary_ar in formal Arabic (Modern Standard Arabic), using «القوائم المالية»,

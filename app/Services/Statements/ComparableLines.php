@@ -36,6 +36,8 @@ final class ComparableLines
         'inventory'  => '/مخزون|بضاع/u',
         'fixed'      => '/[اأ]صول ثابت|ممتلكات|مجمع [اإ]هلاك/u',
         'loan'       => '/قرض|قروض|تمويل|مرابح/u',
+        // A customer's advance is the contract liability (deferred revenue), not a receivable: «العملاء» alone says nothing.
+        'contract'   => '/مقدم[ةه]? من (ال)?عملاء|عربون|[اإ]يرادات? (مؤجل|غير مكتسب|مقدم|مستلم[ةه] مقدم)|التزامات العقود|مطلوبات العقود/u',
     ];
 
     /**
@@ -217,8 +219,10 @@ final class ComparableLines
                 continue;
             }
             $stay = array_flip(array_column($kept[0], 'row'));
-            $out[] = ['from' => $o['line'], 'from_label' => $o['label'], 'kept' => $o['prior'],
-                'accounts' => array_values(array_filter($accounts, fn ($a) => ! isset($stay[$a['row']]))), 'targets' => $targets];
+            $strays = array_values(array_filter($accounts, fn ($a) => ! isset($stay[$a['row']])));
+            if ($strays !== []) {   // every account kept: nothing to send anywhere
+                $out[] = ['from' => $o['line'], 'from_label' => $o['label'], 'kept' => $o['prior'], 'accounts' => $strays, 'targets' => $targets];
+            }
         }
 
         return $out;

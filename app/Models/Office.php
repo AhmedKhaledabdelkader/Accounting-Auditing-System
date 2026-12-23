@@ -39,6 +39,12 @@ class Office extends Model
         }
         $out['firm_name'] = $out['firm_name'] !== '' ? $out['firm_name'] : (string) $this->name_ar;
         $out['firm_title'] = $out['firm_title'] !== '' ? $out['firm_title'] : 'محاسبون ومراجعون قانونيون';
+        // An office named with its title («مكتب س محاسبون ومراجعون قانونيون»): the title once, on its own line.
+        $name = preg_replace('/\s+/u', ' ', $out['firm_name']);
+        $title = preg_replace('/\s+/u', ' ', $out['firm_title']);
+        if ($name !== $title && str_ends_with($name, ' '.$title)) {
+            $out['firm_name'] = trim(mb_substr($name, 0, mb_strlen($name) - mb_strlen($title)));
+        }
         $out['partners'] = array_values(array_filter(array_map(fn ($x) => ['name' => trim((string) ($x['name'] ?? '')), 'license' => trim((string) ($x['license'] ?? ''))],
             (array) ($p['partners'] ?? [])), fn ($x) => $x['name'] !== ''));
 

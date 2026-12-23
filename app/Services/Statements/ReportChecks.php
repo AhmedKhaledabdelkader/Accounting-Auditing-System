@@ -110,6 +110,63 @@ final class ReportChecks
             }
         }
 
+        // 5b. A balance-sheet line whose total is on the other side (2026-12-20: «مدخليش المدين مع الدائن»): accounts on the
+        // wrong side go to their own line by now, so what is left is a contra account larger than the line (an allowance for
+        // doubtful debts above the customers' balances): an adjusting entry, never a line printed in brackets without a word.
+        $catalogue = null;
+        foreach ($aggregated as $line => $a) {
+            $total = $a['closing'] ?? null;
+            if (! str_starts_with($line, 'sofp.') || ! $total instanceof Figure || $total->isMissing() || $total->amount >= -$materiality) {
+                continue;
+            }
+            $catalogue ??= new LineCatalogue();   // the lines' sides and names (the same in every edition)
+            if (! $catalogue->has($line)) {
+                continue;
+            }
+            $side = $catalogue->side($line);
+            // After the entries on the line (the user's, the allowance re-measured: 2026-12-21): only what is still over.
+            $posted = 0.0;
+            foreach ($entries as $entry) {
+                foreach ($entry['lines'] as $l) {
+                    if ($l['line_key'] !== null ? $l['line_key'] === $line : $this->lineOf($mapping, (int) $l['row']) === $line) {
+                        $posted += ((float) $l['debit'] - (float) $l['credit']) * ($side === 'debit' ? 1 : -1);
+                    }
+                }
+            }
+            if (round($total->amount + $posted, 2) >= -$materiality) {
+                continue;
+            }
+            $against = [];
+            foreach ($a['rows'] ?? [] as $n) {
+                if ($this->lineOf($mapping, (int) $n) === $line && ($r = $byRow[$n] ?? null) !== null) {
+                    $net = $closing($r) * ($side === 'debit' ? 1 : -1);
+                    $net < -$materiality && $against[] = ['row' => (int) $n, 'name' => (string) ($r['account_name'] ?? $n), 'amount' => -$net];
+                }
+            }
+            usort($against, fn ($x, $y) => $y['amount'] <=> $x['amount']);
+            $checks[] = $this->check('line_wrong_side', 'warning', 0, $total->amount, $total->amount,
+                self::msg('line_wrong_side', ['line' => $catalogue->label($line), 'amount' => self::money($total->amount),
+                    'accounts' => implode('، ', array_map(fn ($x) => "{$x['name']} (".self::money($x['amount']).')', array_slice($against, 0, 3)))]),
+                ['line_key' => $line, 'rows' => array_column($against, 'row')]);
+        }
+
+        // 5c. A contra account larger than its line (LineMapper::capContras): the line is shown at nil and the excess on the
+        // credit side; the figures want an adjusting entry (the allowance re-measured), said with the amounts.
+        $excess = [];
+        foreach ($mapping['rows'] ?? [] as $n => $m) {
+            if (($x = $m['contra_excess']['closing'] ?? null) !== null) {
+                $excess[$x['line']][] = ['row' => (int) $n, 'to' => $x['to'], 'amount' => $x['amount'], 'name' => (string) ($byRow[$n]['account_name'] ?? $n)];
+            }
+        }
+        $catalogue ??= new LineCatalogue();
+        foreach ($excess as $line => $items) {
+            $amount = round(array_sum(array_column($items, 'amount')), 2);
+            $checks[] = $this->check('contra_excess', 'warning', 0, $amount, $amount,
+                self::msg('contra_excess', ['line' => $catalogue->label($line), 'accounts' => implode('، ', array_column($items, 'name')),
+                    'amount' => self::money($amount), 'to' => $catalogue->label($items[0]['to'])]),
+                ['line_key' => $line, 'rows' => array_column($items, 'row')] + ($line === 'sofp.trade_receivables' ? ['input_key' => 'receivables.allowance'] : []));
+        }
+
         // 6. Post-closing trial balance: no P&L to build (Q22), unless the movements give it and retained earnings agree.
         if ($profile->postClosing) {
             $checks[] = $this->check('post_closing_tb', 'error', null, 0, null,
@@ -284,8 +341,9 @@ final class ReportChecks
      *
      * @param list<array{key: string, amount: ?float, ref: array}> $totals
      */
-    public function priorFileTotals(array $totals, array $statements, bool $expensesPositive): array
+    public function priorFileTotals(array $totals, array $statements, bool $expensesPositive, ?LineCatalogue $catalogue = null): array
     {
+        $catalogue ??= new LineCatalogue;
         $built = $labels = [];
         foreach (['financial_position', 'comprehensive_income', 'cash_flows'] as $statement) {
             foreach ($statements[$statement] ?? [] as $r) {
@@ -303,7 +361,14 @@ final class ReportChecks
             }
             [$file, $ours] = $expensesPositive && str_starts_with($t['key'], 'is.') ? [abs($t['amount']), abs($f->amount)] : [$t['amount'], $f->amount];
             $diff = round($ours - $file);
-            if (abs($ours - $file) > self::tolerance()) {   // under 2 riyals: rounding
+            if (abs($ours - $file) > self::tolerance() && ($moved = $this->presentedOtherwise($t, $catalogue)) !== null
+                && abs(($f->amount - $t['amount']) - $moved['amount']) <= self::tolerance()) {
+                // The file draws the total elsewhere (other income below its operating profit): the template's own total, no error.
+                $checks[] = $this->check('prior_total_presented_otherwise', 'info', $file, $ours, $diff,
+                    self::msg('prior_total_presented_otherwise', ['label' => $labels[$t['key']] ?? '', 'file' => self::money($file), 'ours' => self::money($ours),
+                        'lines' => implode('، ', array_map(fn ($k) => '«'.($labels[$k] ?? $catalogue->label($k)).'»', $moved['lines']))]),
+                    ['scope' => 'comparative', 'line_key' => $t['key'], 'file_row' => $t['ref']]);
+            } elseif (abs($ours - $file) > self::tolerance()) {   // under 2 riyals: rounding
                 $checks[] = $this->check('prior_file_total', 'error', $file, $ours, $diff,
                     self::msg('prior_file_total', ['label' => $labels[$t['key']] ?? '', 'file' => self::money($file), 'ours' => self::money($ours),
                         'row' => $t['ref']['row'], 'sheet' => $t['ref']['sheet']]),
@@ -312,6 +377,94 @@ final class ReportChecks
         }
 
         return $checks;
+    }
+
+    /** A charge's line in the income statement → its add-backs in last year's cash flow. */
+    private const CHARGES = ['is.depreciation' => ['cf.depreciation_ppe', 'cf.depreciation_investment_property'], 'is.amortisation' => ['cf.amortisation_intangibles', 'cf.amortisation_other_assets']];
+
+    /**
+     * Check `charge_presented_apart` (2026-12-21, the full-cycle example): this year's income statement shows the
+     * depreciation (or amortisation) on its own line, last year's issued statements printed no such line though their cash
+     * flow adds a charge back: it was within other lines (general and administrative expenses, cost of revenue), and the
+     * comparative «-» beside this year's figure misleads. The accountant presents it as last year did (the accounts on the
+     * line it was under) or reclassifies the comparatives, with their note.
+     */
+    public function chargesPresentedApart(array $prior, array $statements): array
+    {
+        if (($prior['source'] ?? null) !== 'statements') {
+            return [];
+        }
+        $rows = array_column(array_filter($statements['comprehensive_income'] ?? [], fn ($r) => isset($r['key'])), null, 'key');
+        $checks = [];
+        foreach (self::CHARGES as $line => $addBacks) {
+            $current = $rows[$line]['current'] ?? null;
+            $printed = $prior['figures'][$line] ?? null;
+            $last = 0.0;
+            foreach ($addBacks as $k) {
+                $f = $prior['cash_flows'][$k] ?? null;
+                $last += $f instanceof Figure && ! $f->isMissing() ? $f->amount : 0.0;
+            }
+            // Printed last year: a figure from the file's own rows (refs); not printed: the file's nil, no row.
+            $notPrinted = $printed instanceof Figure && ! $printed->isMissing() && abs($printed->amount) < 0.005 && $printed->refs === [];
+            if ($current instanceof Figure && ! $current->isMissing() && abs($current->amount) >= 0.005 && $notPrinted && abs($last) >= 0.005) {
+                $checks[] = $this->check('charge_presented_apart', 'warning', null, $current->amount, null,
+                    self::msg('charge_presented_apart', ['line' => $rows[$line]['label_ar'] ?? $line, 'amount' => self::money(abs($current->amount)), 'last' => self::money(abs($last))]),
+                    ['line_key' => $line]);
+            }
+        }
+
+        return $checks;
+    }
+
+    /**
+     * How much of a file's total the template draws otherwise (2026-12-21, the full-cycle example): lines the template's
+     * total adds that the file prints after it (other income below «الربح من العمليات»), less lines the file prints before
+     * it that the template adds only in a later total (finance costs above it). Null when no line is drawn otherwise.
+     *
+     * @return ?array{amount: float, lines: list<string>}
+     */
+    private function presentedOtherwise(array $total, LineCatalogue $catalogue): ?array
+    {
+        if (! isset($total['before'], $total['after'])) {
+            return null;
+        }
+        $sums = [];
+        $statement = ['sofp' => 'financial_position', 'is' => 'comprehensive_income', 'cf' => 'cash_flows'][strtok($total['key'], '.')] ?? null;
+        foreach ($statement === null ? [] : $catalogue->statement($statement) as $i) {
+            if ($i['type'] === 'total') {
+                $sums[$i['key']] = $i['sum'];
+            }
+        }
+        $expand = function (string $key) use (&$expand, $sums): array {
+            return isset($sums[$key]) ? array_merge([], ...array_map($expand, $sums[$key])) : [$key];
+        };
+        $own = array_flip($expand($total['key']));
+        if ($own === []) {
+            return null;
+        }
+        $later = [];   // the lines of the totals that hold this one, beyond its own
+        foreach (array_keys($sums) as $k) {
+            $theirs = array_flip($expand($k));
+            if ($k !== $total['key'] && count($theirs) > count($own) && array_diff_key($own, $theirs) === []) {
+                $later += array_diff_key($theirs, $own);
+            }
+        }
+        $amount = 0.0;
+        $lines = [];
+        foreach ($total['after'] as [$key, $a]) {
+            if (isset($own[$key]) && $a !== null) {
+                $amount += $a;
+                $lines[] = $key;
+            }
+        }
+        foreach ($total['before'] as [$key, $a]) {
+            if (isset($later[$key]) && $a !== null) {
+                $amount -= $a;
+                $lines[] = $key;
+            }
+        }
+
+        return $lines === [] ? null : ['amount' => round($amount, 2), 'lines' => array_values(array_unique($lines))];
     }
 
     public function period(CarbonInterface $start, CarbonInterface $end, ?CarbonInterface $cmpStart, ?CarbonInterface $cmpEnd, ?string $approval): array
@@ -644,6 +797,15 @@ final class ReportChecks
      */
     public static function make(string $code, string $severity, mixed $expected, mixed $actual, mixed $difference, Phrase $message, array $extra = []): array
     {
+        // 2026-12-19 (the user's rule, after BK-22): two figures that should agree but are off by no more than the rounding
+        // limit (5 riyals) is rounding: a note (info) that says so, never an error or a warning to acknowledge; the work
+        // and the release go on. Every check passes here (ReportChecks, NotesBuilder, the shown balance sheet).
+        if (in_array($severity, ['error', 'warning'], true) && isset(self::RECONCILIATIONS[$code]) && is_numeric($difference)
+            && abs((float) $difference) >= 0.005 && abs((float) $difference) <= self::roundingLimit() + 0.005) {
+            $severity = 'info';
+            $message = Phrase::join([$message, self::msg('within_rounding', ['limit' => self::money(self::roundingLimit())])], ' ');
+            $extra += ['within_rounding' => true];
+        }
         $locale = app()->getLocale();
 
         return ['code' => $code, 'title_ar' => __("statements.checks.{$code}", [], 'ar'), 'severity' => $severity, 'scope' => $extra['scope'] ?? 'current',
@@ -655,20 +817,17 @@ final class ReportChecks
 
     private function check(string $code, string $severity, mixed $expected, mixed $actual, mixed $difference, Phrase $message, array $extra = []): array
     {
-        // BK-22: a reconciliation off by no more than the rounding limit (5 riyals) is rounding: a warning that says so, never
-        // an error that stops the statements.
-        if ($severity === 'error' && isset(self::RECONCILIATIONS[$code]) && is_numeric($difference) && abs((float) $difference) <= self::roundingLimit()) {
-            $severity = 'warning';
-            $message = Phrase::join([$message, self::msg('within_rounding', ['limit' => self::money(self::roundingLimit())])], ' ');
-        }
-
         return self::make($code, $severity, $expected, $actual, $difference, $message, $extra);
     }
 
-    /** The checks that compare two figures that should agree: off by rounding only, they warn (BK-22). */
+    /**
+     * The checks that compare two figures that should agree, their `difference` an amount (never a count): off by rounding
+     * only (5 riyals or less), they are a note (see make()).
+     */
     private const RECONCILIATIONS = ['sofp_unbalanced' => 1, 'net_income_mismatch' => 1, 'prior_file_total' => 1, 'asset_rollforward' => 1,
         'provision_rollforward' => 1, 'split_total_mismatch' => 1, 'cash_flow_closing_mismatch' => 1, 'cash_flow_opening_mismatch' => 1,
-        'soce_opening_mismatch' => 1, 'soce_closing_mismatch' => 1, 're_roll' => 1, 'opening_vs_prior_closing' => 1];
+        'soce_opening_mismatch' => 1, 'soce_closing_mismatch' => 1, 're_roll' => 1, 'opening_vs_prior_closing' => 1,
+        'tb_unbalanced' => 1, 'note_total_mismatch' => 1, 'capital_note_mismatch' => 1, 'depreciation_mismatch' => 1, 'row_reconciliation' => 1];
 
     /** The most a reconciliation may be off and still be rounding (`financial_statements.rounding_limit`, 5 riyals). */
     public static function roundingLimit(): float

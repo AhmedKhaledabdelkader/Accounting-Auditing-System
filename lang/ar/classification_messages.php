@@ -177,7 +177,7 @@ return [
     // Failures and refusals of the classifier's API (a run's `error`, the API's `message`).
     'errors' => [
         'no_rows'                => 'لم نعثر على صفوف حسابات في الملف.',
-        'unbalanced'             => 'الميزان غير متزن، لذا رُفض التبويب: :groups. المسموح به فقط فرق تقريب أقل من :limit. صحّح الملف وارفعه مرة أخرى.',
+        'unbalanced'             => 'الميزان غير متزن، لذا رُفض التبويب: :groups. المسموح به فرق تقريب حتى :limit ريال فقط. صحّح الملف وارفعه مرة أخرى.',
         'unbalanced_group'       => ':group (الفرق :diff)',
         'structure_not_detected' => "تعذّرت قراءة أعمدة الميزان بشكل صحيح:\n- :problems",
         'unexpected'             => 'حدث خطأ غير متوقع أثناء تصنيف الملف.',

@@ -232,7 +232,8 @@ class ClassificationCacheController extends Controller
                     'confidence'                => 100,
                     'confidence_label'          => '100%',
                 ]);
-                $r = $this->classifier->reviewForChosenClass($r, $result['meta']['groups'] ?? ['opening', 'closing']);
+                // The class chosen for the row as it stands: it answers a bank's credit balance (an overdraft).
+                $r = $this->classifier->reviewForChosenClass($r, $result['meta']['groups'] ?? ['opening', 'closing'], true);
                 $result['data'][$index] = $r;
                 $rows[]    = $r;
                 $entries[] = $r['cache_key'] !== null

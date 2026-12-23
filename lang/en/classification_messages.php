@@ -165,7 +165,7 @@ return [
 
     'errors' => [
         'no_rows'                => 'No account rows found in the file.',
-        'unbalanced'             => 'The trial balance does not balance, so the classification was refused: :groups. Only a rounding difference below :limit is allowed. Fix the file and upload it again.',
+        'unbalanced'             => 'The trial balance does not balance, so the classification was refused: :groups. Only a rounding difference of up to :limit riyals is allowed. Fix the file and upload it again.',
         'unbalanced_group'       => ':group (difference :diff)',
         'structure_not_detected' => "The trial balance columns could not be read correctly:\n- :problems",
         'unexpected'             => 'Unexpected error while classifying the file.',

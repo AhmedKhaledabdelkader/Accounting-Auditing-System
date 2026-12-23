@@ -125,6 +125,63 @@ final class ZakatCalculator
         return $out;
     }
 
+    /**
+     * The provisions formed in the year and what was used of them, as the notes' schedules show them (zakat and income tax left out).
+     *
+     * @return array{formed: float, used: float, by: list<array{key: string, title: string, formed: float, used: float}>}
+     */
+    public static function provisions(array $schedules): array
+    {
+        $by = [];
+        foreach ($schedules as $s) {
+            if (($s['kind'] ?? null) !== 'provision' || in_array($s['key'], ['zakat', 'income_tax'], true)) {
+                continue;
+            }
+            $sum = function (array $keys) use ($s) {
+                $total = 0.0;
+                foreach ($s['rows'] as $r) {
+                    $c = $r['cells']['amount'] ?? null;
+                    in_array($r['key'], $keys, true) && $c !== null && ! $c->isMissing() && $total += (float) $c->amount;
+                }
+
+                return round($total, 2);
+            };
+            [$formed, $used] = [$sum(['charge']), $sum(['paid', 'used', 'written_off'])];
+            if (abs($formed) > 0.005 || abs($used) > 0.005) {
+                $by[] = ['key' => $s['key'], 'title' => $s['title_ar'] ?? $s['key'], 'formed' => $formed, 'used' => $used];
+            }
+        }
+
+        return ['formed' => round(array_sum(array_column($by, 'formed')), 2) + 0.0, 'used' => round(array_sum(array_column($by, 'used')), 2) + 0.0, 'by' => $by];
+    }
+
+    /**
+     * The answers a report's calculation stands on, the same for the zakat step and the note: the accountant's, and where they
+     * gave none, the owners' share (the articles of association's partners; a sole proprietorship is a Saudi's: all of it) and
+     * the provisions formed in the year added to the profit (the user's decision, 2026-12-21: a provision is allowed when paid
+     * or written off, not when formed). A typed 0 is an answer: nothing is added.
+     *
+     * @return array{inputs: array, share: ?float, share_from: string, provisions: array, additions_from: string}
+     *         share: null when the owners aren't known; share_from: user | articles | sole_proprietorship | default;
+     *         additions_from: user | provisions | default
+     */
+    public static function answers(\App\Models\FinancialReport $report, array $schedules): array
+    {
+        $inputs = (array) ($report->zakat_tax['inputs'] ?? []);
+        $from = 'user';
+        if (! isset($inputs['saudi_share'])) {
+            $share = ArticlesOfAssociation::zakatShare($report->company?->owners() ?? []);
+            $from = $share !== null ? (string) $report->company->ownersSource() : 'default';
+            $share !== null && $inputs['saudi_share'] = $share;
+        }
+        $provisions = self::provisions($schedules);
+        $additions = isset($inputs['profit_additions']) ? 'user' : ($provisions['formed'] > 0.005 ? 'provisions' : 'default');
+        $additions === 'provisions' && $inputs['profit_additions'] = $provisions['formed'];
+
+        return ['inputs' => $inputs, 'share' => isset($inputs['saudi_share']) ? (float) $inputs['saudi_share'] : null, 'share_from' => $from,
+            'provisions' => $provisions, 'additions_from' => $additions];
+    }
+
     /** Days of the period, both ends counted (art. 15: the actual days of the zakat year). */
     public static function days(string $start, string $end): int
     {

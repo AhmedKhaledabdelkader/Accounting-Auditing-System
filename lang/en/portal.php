@@ -225,6 +225,7 @@ return [
         'mismatch' => 'The name typed does not match the client\'s name. Nothing was deleted.',
         'done' => 'The client «:name» was deleted for good with everything of theirs (:files files and :statements financial statements).',
     ],
-    'maker' => ['rows_over' => 'The rows exceed the capacity of the paper (:kept): :found were found and the rest was not entered.',
+    'maker' => ['no_table' => 'An analytical paper with no table to copy rows into from the documents: prepared with the entity\'s details, for the auditor to fill.',
+        'prepared_without' => 'Prepared from the uploaded files only. Not uploaded: :files; the columns they give are left empty.', 'rows_over' => 'The rows exceed the capacity of the paper (:kept): :found were found and the rest was not entered.',
         'tb_from_ai' => 'No account of the trial balance is classified for this paper: the books\' figure was copied by the AI from the trial balance; check it.'],
 ];

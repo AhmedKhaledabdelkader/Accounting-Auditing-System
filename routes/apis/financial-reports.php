@@ -31,6 +31,8 @@ Route::post('/{id}/suggestions', [FinancialReportController::class, 'decideSugge
 Route::patch('/{id}/notes', [FinancialReportController::class, 'updateNotes'])->middleware('can:reports.edit')->name('financial-reports.notes');
 // The AI's second look at the four statements (the arithmetic and the links between them, 2026-12-06).
 Route::post('/{id}/ai-review', [FinancialReportController::class, 'aiReview'])->middleware('can:reports.edit')->middleware('ai.budget')->middleware('once')->name('financial-reports.ai-review');
+// The customers' and suppliers' analyses per party (2026-12-21): accept or take back the reclassification entries.
+Route::put('/{id}/party-analysis', [FinancialReportController::class, 'partyAnalysis'])->middleware('can:reports.edit')->name('financial-reports.party-analysis');
 Route::put('/{id}/acknowledgements', [FinancialReportController::class, 'updateAcknowledgements'])->middleware('can:reports.edit')->name('financial-reports.acknowledgements');
 Route::put('/{id}/comparative-statuses', [FinancialReportController::class, 'updateComparativeStatuses'])->middleware('can:reports.edit')->name('financial-reports.comparative-statuses');
 Route::post('/{id}/versions', [FinancialReportController::class, 'storeVersion'])->middleware('can:reports.edit')->middleware('once')->name('financial-reports.versions.store');

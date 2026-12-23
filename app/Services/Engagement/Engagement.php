@@ -379,14 +379,14 @@ final class Engagement
         if (in_array('eqr', $pr['missing'], true)) {
             $blockers[] = ['EQR_NOT_CLEARED', 'partner_review', [], false];
         }
-        $closed = ! empty($plan->closure['closed_at']);
+        $archived = ! empty($plan->closure['closed_at']);   // not $closed: that one counts the closed requests (2026-12-21: the requirements step could never be complete)
 
         $work = [
             'acceptance' => $acceptance,
             'independence' => [$acc['started'], $acc['complete'], false],
             'journals' => [$jr['started'], $jr['complete'], false],
             'partner_review' => [$pr['started'], $pr['complete'], false],
-            'archive' => [$closed, $closed, false],
+            'archive' => [$archived, $archived, false],
             'trial_balance' => [$run !== null, $run !== null, false],
             'prior' => $prior,
             'classification' => [$run !== null, $run !== null && $unclassified === 0, false],
@@ -434,7 +434,11 @@ final class Engagement
             'findings' => $j([$findings->count(), $findings->max('updated_at')]),
             'adjustments' => $j([$entries->map(fn ($e) => [$e->id, $e->status, $e->updated_at?->toIso8601String()])->values(), $summary['fingerprint']]),
             'zakat' => $j($report?->zakat_tax),
-            'statements' => $j([$report?->id, $report?->updated_at?->toIso8601String(), $report?->run_result_hash]),
+            // What the statements are made of (2026-12-21, the demo's full cycle: the report's `updated_at` was here, and the final
+            // version, the AI's review or a status voided the approved statements though not a figure moved): the report's own
+            // content without its status, dates and the AI's review, and the entries posted into the trial balance.
+            'statements' => $j([$report === null ? null : array_diff_key($report->getAttributes(), array_flip(['status', 'finalized_at', 'last_computed_at', 'updated_at',
+                'created_at', 'ai_review', 'prior_upload'])), $entries->map(fn ($e) => [$e->id, $e->status, $e->updated_at?->toIso8601String()])->values()]),
             'completion' => $j($completion),
             'release' => $j(array_diff_key($release, array_flip(['issued_at', 'issued_by', 'issued_name', 'snapshot']))),
         ];
@@ -636,6 +640,13 @@ final class Engagement
         $preparer = $s['signoffs']['prepared'] ?? null;
         $samePerson = false;
         if ($role === 'prepared') {
+            // The report's errors first: they are what keeps the statements (and the zakat) from complete, and the preparer is told
+            // which and how many, not only that the step isn't done.
+            if (in_array($key, ['statements', 'zakat'], true) && ($stops = $this->reportStops($company, $year)) !== []) {
+                $this->refusal = ['reasons' => $stops];
+
+                return 'report_blocked';
+            }
             if (! $s['complete']) {
                 if ($key === 'acceptance' && ($missing = self::acceptanceMissing($company)) !== []) {
                     $this->refusal = ['fields' => $missing];
@@ -644,11 +655,6 @@ final class Engagement
                 }
 
                 return 'not_complete';
-            }
-            if (in_array($key, ['statements', 'zakat'], true) && ($stops = $this->reportStops($company, $year)) !== []) {
-                $this->refusal = ['reasons' => $stops];
-
-                return 'report_blocked';
             }
             // The step's own blockers (what it rests on is the lock's, checked above).
             $hard = array_filter($this->blockersOf($company, $year, $key), fn ($b) => ! $b['soft']

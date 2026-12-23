@@ -231,6 +231,7 @@ final class PriorPpe
     {
         $out = [];
         $wording = array_map(fn ($c) => array_filter(explode(' ', StatementSynonyms::wording($c['label'])), fn ($w) => mb_strlen($w) > 2), $categories);
+        $kinds = array_map(fn ($c) => self::kinds($c['label']), $categories);
         foreach ($ctx->rowsOn('sofp.ppe') as $n => $share) {
             $side = $ctx->isContra($n) ? 'accumulated' : 'cost';
             $choice = $choices[(string) $n] ?? null;
@@ -254,11 +255,77 @@ final class PriorPpe
             }
             // A word of one category only, in the account's name («اثاث» of «اثاث ومفروشات» in «مجمع اهلاك اثاث وتجهيزات»).
             $byWords = array_keys(array_filter($wording, fn ($w) => array_intersect($w, $name) !== []));
-            $out[$n] = count($byWords) === 1 ? ['category' => $categories[$byWords[0]]['key'], 'by' => 'words', 'side' => $side]
+            if (count($byWords) === 1) {
+                $out[$n] = ['category' => $categories[$byWords[0]]['key'], 'by' => 'words', 'side' => $side];
+                continue;
+            }
+            // 2026-12-20 (the accountant: «فين الارقام التفصيلية ليه حطاطها بناقص»): an account named in English («Dell inspiron»,
+            // «Accumulated Depreciation - Car») goes by the kind of asset its class or its name says (KINDS), when one
+            // category of last year's is of that kind more than any other.
+            $byKind = self::byKind(self::kinds((string) ($ctx->rows[$n]['sub_class'] ?? '')), $kinds)
+                ?? self::byKind(self::kinds((string) ($ctx->rows[$n]['account_name'] ?? '')), $kinds);
+            $out[$n] = $byKind !== null ? ['category' => $categories[$byKind]['key'], 'by' => 'words', 'side' => $side]
                 : ['category' => null, 'by' => 'none', 'side' => $side];
         }
 
         return $out;
+    }
+
+    /**
+     * Kinds of fixed assets by the words that name them, Arabic and English (trial balances often name each asset in
+     * English: «Dell inspiron 15», «Conference table with 8 chairs», «Accumulated Depreciation - Car»). Words compared
+     * normalised (ImportNormalizer). «معدات» is left out: «أجهزة كمبيوتر ومعدات تكنولوجيا المعلومات» is not machinery.
+     */
+    public const KINDS = [
+        'furniture'  => ['اثاث', 'اثاثات', 'مفروشات', 'مفروشه', 'تجهيزات', 'ديكور', 'ديكورات', 'furniture', 'furnitures', 'furnishing', 'furnishings', 'fixtures',
+            'office', 'offices', 'table', 'tables', 'chair', 'chairs', 'desk', 'desks', 'cabinet', 'cabinets', 'sofa'],
+        'computers'  => ['حاسب', 'حاسبات', 'حاسوب', 'كمبيوتر', 'كمبيوترات', 'تكنولوجيا', 'برمجيات', 'computer', 'computers', 'laptop', 'laptops', 'pc', 'software',
+            'printer', 'printers', 'dell', 'hp', 'lenovo', 'macbook', 'server', 'servers', 'it'],
+        'vehicles'   => ['سيارات', 'سياره', 'نقل', 'شاحنات', 'شاحنه', 'car', 'cars', 'vehicle', 'vehicles', 'truck', 'trucks', 'bus', 'van', 'hyundai', 'toyota',
+            'nissan', 'kia', 'ford', 'isuzu'],
+        'machinery'  => ['الات', 'عدد', 'ادوات', 'machine', 'machines', 'machinery', 'machinary', 'equipment', 'equipments', 'tools', 'scale', 'scales', 'generator'],
+        'electrical' => ['كهربائيه', 'كهربائيات', 'كهربيه', 'مكيفات', 'مكيف', 'تكييف', 'electrical', 'electric', 'electronics', 'electronic', 'appliances',
+            'conditioner', 'conditioners', 'conditioning', 'ac', 'fans', 'fan'],
+        'buildings'  => ['مباني', 'مبنى', 'انشاءات', 'building', 'buildings'],
+        'land'       => ['اراضي', 'ارض', 'land', 'lands'],
+    ];
+
+    /** The kinds of asset a name says (KINDS). @return list<string> */
+    public static function kinds(string $text): array
+    {
+        static $words = null;
+        if ($words === null) {
+            $words = [];
+            foreach (self::KINDS as $kind => $list) {
+                foreach ($list as $w) {
+                    $words[\App\Support\ImportNormalizer::text($w)][] = $kind;
+                }
+            }
+        }
+        $out = [];
+        foreach (explode(' ', \App\Support\ImportNormalizer::text($text)) as $t) {
+            foreach ($words[$t] ?? [] as $kind) {
+                $out[$kind] = true;
+            }
+        }
+
+        return array_keys($out);
+    }
+
+    /** The one category (index) sharing the most kinds with these, or null (none, or two as much). */
+    public static function byKind(array $mine, array $kinds): ?int
+    {
+        if ($mine === []) {
+            return null;
+        }
+        $scores = array_map(fn ($k) => count(array_intersect($mine, $k)), $kinds);
+        arsort($scores);
+        $best = array_key_first($scores);
+        if ($best === null || $scores[$best] === 0 || (array_values($scores)[1] ?? 0) === $scores[$best]) {
+            return null;
+        }
+
+        return $best;
     }
 
     /**
@@ -533,7 +600,7 @@ final class PriorPpe
         // wins where both say one.
         foreach ($doc['sections'] ?? [] as $sec) {
             foreach ($sec['paragraphs'] ?? [] as $text) {
-                foreach (self::textRates((string) $text) as [$label, $rate]) {
+                foreach ([...self::textRates((string) $text), ...self::listedRates((string) $text)] as [$label, $rate]) {
                     $out[StatementSynonyms::wording($fix($label))] ??= $rate;
                 }
             }
@@ -573,6 +640,45 @@ final class PriorPpe
         }
 
         return [];
+    }
+
+    /**
+     * Rates listed within a sentence (2026-12-21, the full-cycle example): «… بطريقة القسط الثابت بالنسب التالية: الأثاث
+     * والمفروشات 10%، السيارات 20%، أجهزة الحاسب الآلي 20%.» — each item after the colon (or the whole text), split at
+     * «،» / «؛» / «,», read as a rate line. Two items at least, so a percentage in prose is never taken for a category's.
+     *
+     * @return list<array{0: string, 1: array{0: float, 1: float}}>
+     */
+    public static function listedRates(string $text): array
+    {
+        $text = trim((string) preg_replace('/\s+/u', ' ', AmountParser::asciiDigits($text)));
+        if (! preg_match('/[%٪]/u', $text)) {
+            return [];
+        }
+        $out = [];
+        foreach (preg_split('/(?<=[.:])\s+(?=\D)/u', $text) ?: [] as $sentence) {
+            $list = str_contains($sentence, ':') ? mb_substr($sentence, mb_strrpos($sentence, ':') + 1) : $sentence;
+            $found = [];
+            $bare = [];   // an item whose «%» the PDF's right-to-left text moved away («… الآلي 20» with «%.» at the sentence's start)
+            foreach (preg_split('/\s*[،,؛;]\s*|(?<=[%٪])\s+و(?=\S)/u', trim($list, " .")) ?: [] as $item) {
+                $item = trim($item, " .");
+                if ($item !== '' && ($rate = self::textRates($item)) !== []) {
+                    $found[] = $rate[0];
+                } elseif (preg_match('/^\D{2,50}\s\d+(?:\.\d+)?$/u', $item)) {
+                    $bare[] = $item;
+                }
+            }
+            if (count($found) >= 2) {
+                foreach ($bare as $item) {
+                    $found = [...$found, ...self::textRates($item.'%')];
+                }
+            }
+            if (count($found) >= 2) {
+                $out = [...$out, ...$found];
+            }
+        }
+
+        return $out;
     }
 
     /** A category's name before its rate: a few words, not a sentence («يتم احتساب …»). */

@@ -175,6 +175,8 @@ final class Wording
      */
     public static function apply(string $text, array $corrections, array $choices = []): string
     {
+        // A bracketed percentage read in the page's drawing order: «(%الزكاة المستحقة (2.5» is «الزكاة المستحقة (2.5%)» (2026-12-21).
+        $text = (string) preg_replace('/^\(%\s*(\p{L}.*?)\s*\((\d+(?:[.,]\d+)?)$/u', '$1 ($2%)', $text);
         foreach ($corrections as $c) {
             if (($choices[$c['id']] ?? null) !== 'original') {
                 // The word alone, or with a joined «و» or preposition («وخزابات»).

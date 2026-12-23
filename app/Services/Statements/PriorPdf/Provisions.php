@@ -37,14 +37,24 @@ final class Provisions
         }
         $out = [];
         foreach ($schedules as $key => $cfg) {
-            if (($cfg['kind'] ?? null) !== 'provision' || ! isset($cfg['line'])) {
+            // A provision with no line of its own (the receivables' impairment, netted on them): the note of the line it is
+            // netted on, whose movement table is the one that rolls (the note's first table is the receivables' net).
+            $line = $cfg['line'] ?? $cfg['note_line'] ?? null;
+            if (($cfg['kind'] ?? null) !== 'provision' || $line === null) {
                 continue;
             }
-            $section = PriorNoteItems::section($doc, $file, $fileRows, [$cfg['line']]) ?? self::titled($doc, $file, $fileRows, $cfg['line']);
+            $section = PriorNoteItems::section($doc, $file, $fileRows, [$line]) ?? self::titled($doc, $file, $fileRows, $line);
             if ($section === null) {
                 continue;
             }
-            foreach (Sections::tablesOf($section, $doc['sections'], $doc['tables']) as $t) {
+            $tables = Sections::tablesOf($section, $doc['sections'], $doc['tables']);
+            // Zakat and income tax in one note (2026-12-20): the zakat provision's movement is the table after the zakat
+            // base, not the income tax's before it; the tables before it are read only when none after it rolls.
+            if ($key === 'zakat' && ($base = \App\Services\Statements\ZakatBase::zakatTable(array_values(array_filter($tables, fn ($t) => ! ($t['movement'] ?? false))))) !== null) {
+                $at = array_search($base, $tables, true);
+                $tables = [...array_slice($tables, $at + 1), ...array_slice($tables, 0, $at)];
+            }
+            foreach ($tables as $t) {
                 $rows = self::read($t, $cfg);
                 if ($rows !== null) {
                     foreach ($rows as $row => $amount) {

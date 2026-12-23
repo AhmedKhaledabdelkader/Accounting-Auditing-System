@@ -14,9 +14,14 @@ return [
     'documents' => [
         'bank' => ['label' => 'رصيد البنك', 'classes' => ['نقدية لدى البنوك', 'البنوك', 'النقد ومافي حكمه'], 'side' => 'debit'],
         'cash' => ['label' => 'النقدية بالصندوق', 'classes' => ['نقدية بالصندوق', 'الصندوق'], 'side' => 'debit'],
-        'customer' => ['label' => 'رصيد العميل', 'classes' => ['عملاء', 'أوراق قبض', 'الذمم المدينة التجارية'], 'side' => 'debit'],
-        'supplier' => ['label' => 'رصيد المورد', 'classes' => ['موردون', 'الذمم الدائنة التجارية'], 'side' => 'credit'],
+        // `total_label`: the parties a control account holds (none an account of its own) are compared together with it.
+        'customer' => ['label' => 'رصيد العميل', 'total_label' => 'مجموع أرصدة العملاء', 'classes' => ['عملاء', 'أوراق قبض', 'الذمم المدينة التجارية'], 'side' => 'debit'],
+        'supplier' => ['label' => 'رصيد المورد', 'total_label' => 'مجموع أرصدة الموردين', 'classes' => ['موردون', 'الذمم الدائنة التجارية'], 'side' => 'credit'],
         'loan' => ['label' => 'رصيد القرض', 'classes' => ['قروض', 'تمويل', 'مرابحة'], 'side' => 'credit'],
+        // A partner's share in the capital (a confirmation of the partners' shares): never the partner's current account. `pattern`:
+        // a balance of no known kind whose label says it is of this kind.
+        'capital' => ['label' => 'حصة الشريك في رأس المال', 'total_label' => 'مجموع حصص الشركاء في رأس المال', 'classes' => ['رأس المال'], 'side' => 'credit',
+            'pattern' => '/رأس\s*(ال)?مال|حص[ةه]\s*(الشريك\s*)?(في\s*)?(رأس|راس)/u'],
         'related_party' => ['label' => 'رصيد الطرف ذو العلاقة', 'classes' => ['اطراف ذات علاقة', 'جاري الشريك', 'جاري الشركاء'], 'side' => null],
         'zakat' => ['label' => 'الزكاة المستحقة', 'classes' => ['مخصص الزكاة'], 'side' => 'credit'],
         'vat' => ['label' => 'ضريبة القيمة المضافة', 'classes' => ['ضريبة القيمة المضافة'], 'side' => null],

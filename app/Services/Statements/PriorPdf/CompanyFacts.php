@@ -12,6 +12,20 @@ use App\Services\AmountParser;
 final class CompanyFacts
 {
     /** @return array<string, array{value: string, page: int}> company field (Company::EDITABLE) or `approval.body` → fact */
+    /**
+     * A fact's text up to the next sentence (2026-12-21): the right-to-left text may move a sentence's full stop away
+     * («… في .المواد الغذائية والاستهلاكية. يقع المركز الرئيسي …»), so a stray stop inside is dropped and the text ends
+     * where a sentence about something else starts.
+     */
+    private static function untilNextSentence(string $text): string
+    {
+        $text = (string) preg_replace('/\s\.(?=\p{Arabic})/u', ' ', $text);
+
+        $first = (string) preg_split('/\s*\.?\s*(?=(?:و?يقع|المركز\s+الرئيسي|و?لها\s+فرع|و?للشركة\s+فرع|و?يبلغ\s+رأس)\s)/u', $text)[0];
+
+        return (string) preg_replace('/^[\s.،]+|[\s.،]+$/u', '', $first);   // «،» is two bytes: never trim()
+    }
+
     public static function of(array $doc, array $corrections = [], array $choices = []): array
     {
         $out = [];
@@ -35,8 +49,12 @@ final class CompanyFacts
                     $put('name_ar', self::name($m[1]), $s['page']);
                     $put('legal_form', 'llc', $s['page']);
                 }
-                if (preg_match('/السجل\s+التجاري\s*(?:رقم|برقم)?\s*\(?\s*(\d{10})/u', $digits, $m)) {
+                if (preg_match('/السجل\s+التجاري\s*(?:رقم|برقم)?\s*[:(]?\s*(\d{10})/u', $digits, $m)) {
                     $put('cr_number', $m[1], $s['page']);
+                }
+                // 2026-12-19: the unified national number («الرقم الوطني الموحد (700…)»).
+                if (preg_match('/(?:الرقم\s+)?(?:الوطني\s+)?الموحد\s*(?:رقم)?\s*[:(]?\s*(7\d{9})/u', $digits, $m)) {
+                    $put('unified_number', $m[1], $s['page']);
                 }
                 // «هـ», or «ه» with its stroke lost.
                 if (preg_match('/بتاريخ\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(1[34]\d\d)\s*هـ?(?![ء-ي])/u', $digits, $m)) {
@@ -53,15 +71,18 @@ final class CompanyFacts
                     $put('legal_form', 'sole_proprietorship', $s['page']);
                 }
                 if (preg_match('/(?:حدد|يتمثل|ويتمثل|يتمثل)\s+نشاط\s+الشركة\s+(?:في|فى)\s*:?-?\s*(.+)/u', $text, $m)) {
-                    $put('activity', $m[1], $s['page']);
+                    $put('activity', self::untilNextSentence($m[1]), $s['page']);
                 }
                 // «ويتمثل غرض الشركة في :-» (or «نشاط المؤسسة»), the activity on the line after it.
                 if (preg_match('/(?:غرض|نشاط|أغراض|اغراض)\s+(?:ال)?(?:شركة|مؤسس[ةه]|منشأ[ةه])\s+(?:في|فى)\s*:?\s*-?\s*(.*)(?:\n(.+))?/u', $text, $m)) {
-                    $put('activity', trim($m[1]) !== '' ? $m[1] : ($m[2] ?? null), $s['page']);
+                    $put('activity', self::untilNextSentence(trim($m[1]) !== '' ? $m[1] : (string) ($m[2] ?? '')), $s['page']);
                 }
                 // «عنوان الشركة :-» with the address on the line after it: the head office, and its first part the city.
-                if (preg_match('/(?:عنوان|مقر|المركز\s+الرئيسي\s+ل)\s*(?:ال)?(?:شركة|مؤسس[ةه]|منشأ[ةه])\s*(?:هو|في|فى)?\s*:?\s*-?\s*(.*)(?:\n(.+))?/u', $text, $m)) {
+                // «يقع المركز الرئيسي للشركة في مدينة الرياض، ولها فرع في مدينة جدة» (2026-12-21: «للشركة» was not read):
+                // the address up to what the sentence adds (its branches), without «مدينة».
+                if (preg_match('/(?:عنوان|مقر|المركز\s+الرئيسي\s+لل?)\s*(?:ال)?(?:شركة|مؤسس[ةه]|منشأ[ةه])\s*(?:هو|في|فى)?\s*:?\s*-?\s*(.*)(?:\n(.+))?/u', $text, $m)) {
                     $address = trim($m[1]) !== '' ? $m[1] : ($m[2] ?? '');
+                    $address = trim((string) preg_replace('/^(?:في\s+)?مدينة\s+/u', '', self::untilNextSentence((string) preg_split('/\s*[،,]\s*(?=و?(?:لها|له|للشركة|كما)\s)/u', $address)[0])));
                     if (trim($address) !== '' && mb_strlen($address) <= 120) {
                         $put('head_office', $address, $s['page']);
                         $city = trim((string) preg_split('/\s*[-–،,]\s*/u', trim($address))[0]);
@@ -84,8 +105,13 @@ final class CompanyFacts
             if (preg_match(self::SMES, $text)) {
                 $smes ??= $s['page'];
             }
-            if (preg_match('/(?:قامت|قام|اعتمدت|اعتمد)\s+(.{2,40}?)\s+(?:ب?الموافقة|باعتماد|اعتماد|على\s+القوائم|القوائم)/u', $text, $m) && preg_match('/اعتماد|الموافقة/u', $top['title'])) {
-                $put('approval.body', $m[1], $s['page']);
+            // Who approved: «من قبل الشركاء» in the passive («اعتمدت هذه القوائم المالية من قبل الشركاء بتاريخ …», 2026-12-21:
+            // it read «هذه»), else the active «اعتمد مجلس الإدارة القوائم». A demonstrative is never the body.
+            if (preg_match('/اعتماد|الموافقة/u', $top['title'])
+                && (preg_match('/(?:اعتمدت|اعتمد|اعتماد|أقرت|اقرت|ووفق|الموافقة)[^.]{0,80}?من\s+(?:قبل|طرف|جانب)\s+(.{2,40}?)\s*(?:بتاريخ|في\s+(?:تاريخ|\d)|،|,|\.|$)/u', $text, $m)
+                    || (preg_match('/(?:قامت|قام|اعتمدت|اعتمد)\s+(.{2,40}?)\s+(?:ب?الموافقة|باعتماد|اعتماد|على\s+القوائم|القوائم)/u', $text, $m)
+                        && preg_match('/^(هذه|هذا|تلك|ذلك)(\s|$)/u', trim($m[1])) !== 1))) {
+                $put('approval.body', trim($m[1]), $s['page']);
             }
         }
 

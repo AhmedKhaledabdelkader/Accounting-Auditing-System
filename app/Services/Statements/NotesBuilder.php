@@ -28,6 +28,9 @@ final class NotesBuilder
     /** «حصة» as a count gives it (ArabicNumberWords::counted). */
     private const SHARE_NOUN = ['gender' => 'f', 'singular' => 'حصة', 'dual' => ['حصتان', 'حصتين'], 'plural' => 'حصص'];
 
+    /** The unified number's value when the company has none: its clause is taken out of the incorporation sentence. */
+    private const NO_UNIFIED = "\u{2063}";
+
     private const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
     /** Template rows of the asset tables → schedule rows; per table the placeholder prefix and the depreciation words. */
@@ -137,7 +140,7 @@ final class NotesBuilder
         $priorFile = ($report->prior_figures['source'] ?? null) === 'statements' ? ($report->prior_figures['file'] ?? null) : null;
         // This year's zakat calculation (the accountants' sheet, ZakatCalculator) gives the base's additions, deductions and net base.
         try {
-            $zakatCalc = ZakatCalculator::of($built['statements'], (array) ($report->zakat_tax['inputs'] ?? []),
+            $zakatCalc = ZakatCalculator::of($built['statements'], ZakatCalculator::answers($report, $built['schedules'])['inputs'],
                 ['start' => $report->period_start->format('Y-m-d'), 'end' => $report->period_end->format('Y-m-d')]);
         } catch (\Throwable) {
             $zakatCalc = null;
@@ -183,6 +186,8 @@ final class NotesBuilder
         $proposals = self::partiesFromArticles($proposals, [...(array) ($report->company?->profile['articles']['partners'] ?? []),
             ...array_filter((array) ($shown['partners'] ?? []), 'is_array')]);
         $parties = is_array($in('related_parties')) ? $in('related_parties') : $proposals;
+        // The related parties among the customers and suppliers, from their accepted analyses (2026-12-21).
+        $parties = PartyBalances::intoRelatedParties($parties, $report->party_analysis ?? null);
         $volumes = array_filter($parties, fn ($p) => abs((float) ($p['volume_cy'] ?? 0)) > $tol || abs((float) ($p['volume_py'] ?? 0)) > $tol) !== [];
 
         // Visibility and numbers. A note last year's file printed for one of its lines stays, «-» or not (R11).
@@ -287,6 +292,8 @@ final class NotesBuilder
             'contract_balances'           => $any(['sofp.contract_assets', 'sofp.contract_liabilities']),
             'cost_periodic_inventory'     => ($built['breakdowns']['cost_of_revenue']['build_up'] ?? null) !== null,
             'zakat_zero'                  => ZakatBase::none($inputs, $cur),
+            // Saudi and foreign partners together: the zakat is on the Saudi share of the base, said (the user, 2026-12-21).
+            'zakat_share'                 => ! ZakatBase::none($inputs, $cur) && ($zs = ZakatCalculator::answers($report, [])['share']) !== null && $zs > 0.005 && $zs < 99.995,
             'subsequent_events_none'      => $in('events.subsequent') === null,
             // Going concern: a material uncertainty (indicators, not excluded), else no doubt (the office's model, 2026-12-03).
             'going_concern_uncertainty'   => $indicators !== [] && $gcDecision !== 'exclude',
@@ -297,6 +304,8 @@ final class NotesBuilder
             'contingencies_none'          => $in('contingencies.description') === null && $in('lawsuit.description') === null,
             'subsequent_events'           => $in('events.subsequent') !== null,
         ];
+        // Leases: the section's heading and opening paragraph only with one of its parts (lessee or lessor).
+        $blocks['policy_leases'] = $policy('policy_leases', $blocks['policy_leases_lessee'] || $blocks['policy_leases_lessor']);
         foreach (ReportIntake::REVENUE_STREAMS as $stream) {
             $blocks["revenue_{$stream}"] = in_array($stream, $revenue, true);
         }
@@ -315,6 +324,35 @@ final class NotesBuilder
             'zakat_base_py' => $firstYear ? new Figure(0.0, 'derived') : new Figure((float) $r['prior'], 'prior_year_statements')], $zakatBase['rows'] ?? []);
 
         $rendered = $this->renderer->render($template, $keys, $meta, $blocks, $values, $items, $options['texts'] ?? [], $firstYear);
+        // 2026-12-19 (the accountant: «مسميات الايضاحات تبقي هي نفس المسميات اللي موجودة في الميزان و القوايم المالية السابقة»):
+        // a note about one statement line is titled as the statements print that line (its name from the trial balance and
+        // last year's statements), not the template's general title. Notes of several lines of their own (related parties,
+        // loans) keep the template's.
+        $labels = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($built['statements'][$st] as $r) {
+                if (isset($r['current'], $r['label_ar'])) {
+                    $labels[$r['key']] = trim((string) $r['label_ar']);
+                }
+            }
+        }
+        foreach ($rendered['notes'] as $i => $n) {
+            $first = $config[$n['key']]['lines'][0] ?? null;
+            if ($first !== null && ! in_array($n['key'], ['related_parties', 'loans'], true) && ($labels[$first] ?? '') !== '' && $any([$first])) {
+                $rendered['notes'][$i]['title_ar'] = $labels[$first];
+            }
+            $rendered['notes'][$i]['title_ar'] = trim((string) preg_replace('/\s*[:：]\s*$/u', '', $rendered['notes'][$i]['title_ar']));
+        }
+        // A registration without a unified number: «، والرقم الوطني الموحد (…)» goes from the incorporation sentence.
+        foreach ($rendered['notes'] as $i => $n) {
+            foreach ($n['blocks'] as $j => $b) {
+                foreach (['text_ar', 'template_ar'] as $field) {
+                    if (isset($b[$field]) && is_string($b[$field]) && str_contains($b[$field], self::NO_UNIFIED)) {
+                        $rendered['notes'][$i]['blocks'][$j][$field] = trim((string) preg_replace('/\s*[،,]?\s*و?\s*الرقم\s+الوطني\s+الموحد\s*\(?\s*'.self::NO_UNIFIED.'\s*\)?/u', '', $b[$field]));
+                    }
+                }
+            }
+        }
         // The template's incorporation sentence names a limited liability company: a sole proprietorship says so.
         if (($values['legal_form'] ?? null) !== null && $values['legal_form'] !== Company::LEGAL_FORMS['llc']) {
             foreach ($rendered['notes'] as $i => $n) {
@@ -392,6 +430,10 @@ final class NotesBuilder
             ...array_map(fn ($r) => $this->check('zakat_base_derived', 'warning', null, $r['current']->amount, null,
                 ReportChecks::msg('zakat_base_derived', ['line' => $r['label'], 'components' => implode(' + ', $r['components'])]), ['note' => 'zakat']),
                 array_values(array_filter($zakatBase['rows'] ?? [], fn ($r) => $r['from'] === 'derived'))),
+            // The base the note prints isn't the one the year's zakat was calculated on: said, with both.
+            ...(($zb = ZakatBase::mismatch($zakatBase, $zakatCalc, $cur)) !== null ? [$this->check('zakat_base_mismatch', 'warning', $zb['calculated'], $zb['shown'],
+                round($zb['shown'] - $zb['calculated'], 2), ReportChecks::msg('zakat_base_mismatch', ['line' => $zb['label'], 'shown' => ReportChecks::money($zb['shown']),
+                    'calculated' => ReportChecks::money($zb['calculated'])]), ['note' => 'zakat'])] : []),
             ...$this->samePartyCheck($ctx, $parties, $inputs),
             // Last year's PPE categories whose figures don't add up to the note's own: the tables by the note's own (P3).
             ...($ppeOwn !== null && $meta['ppe']['visible'] ? [$this->check('ppe_columns_own', 'warning', null, null, null,
@@ -531,6 +573,11 @@ final class NotesBuilder
                     }
                 }
             }
+            // A party found in the customers' or suppliers' analysis (PartyBalances): this year's balance from it.
+            foreach ((array) ($p['party_cy'] ?? []) as $table => $amount) {
+                $bal[$table][0] += (float) $amount;
+                $refs[$table][] = ['type' => 'party_analysis', 'kind' => $p['party_kind'] ?? null];
+            }
             $typedPy = isset($p['balance_py']) && is_numeric($p['balance_py']) ? (float) $p['balance_py'] : null;
             $num = fn ($k) => isset($p[$k]) && is_numeric($p[$k]) ? new Figure((float) $p[$k], 'user_input', 'ok', [['type' => 'input', 'key' => "related_parties.{$i}.{$k}"]]) : Figure::missing();
             $tables = array_keys(array_filter($bal, fn ($b) => abs($b[0]) > 0.005 || abs($b[1]) > 0.005));
@@ -558,6 +605,8 @@ final class NotesBuilder
                     // is due on it at the year end, whatever last year's balance was.
                     $cy = match (true) {
                         ($refs[$table] ?? []) === [] => new Figure(0.0, 'trial_balance'),
+                        // The analysis gives the year-end balance itself (its accounts' openings are the control account's).
+                        isset($p['party_cy'][$table]) => new Figure(round($bal[$table][0], 2) + 0.0, 'trial_balance', 'ok', $refs[$table]),
                         $py->isMissing()             => Figure::missing(),
                         default                      => new Figure(round($py->amount + $moved, 2) + 0.0, 'trial_balance', 'ok', $refs[$table]),
                     };
@@ -782,18 +831,50 @@ final class NotesBuilder
         $facts = isset($priorFile['document']) ? PriorPdf\CompanyFacts::of($priorFile['document'], $priorFile['document']['corrections'] ?? [], $priorFile['wording_choices'] ?? []) : [];
         // Only the company's own statements: a file naming another company (its name or registration differs) gives nothing
         // (the identity check says so, and the facts are offered in step 2, never filled on their own).
-        if ($facts !== [] && PriorPdf\CompanyIdentity::of($company, $facts)['differs'] !== []) {
-            $facts = [];
+        // 2026-12-19: a name spelled differently while the registration number is the same is still the company's file.
+        if ($facts !== []) {
+            $identity = PriorPdf\CompanyIdentity::of($company, $facts);
+            $differs = array_column($identity['differs'], 'field');
+            // A registration number that is another company's in the app is that company's file.
+            $another = array_filter($identity['matches'] ?? [], fn ($m) => ($m['id'] ?? null) !== $company?->id) !== [];
+            if (in_array('cr_number', $differs, true) || ($differs !== [] && (! isset($facts['cr_number']) || $another))) {
+                $facts = [];
+            }
         }
-        foreach (['company_name' => [$company?->name_ar, 'name_ar'], 'city' => [$company?->city, 'city'], 'cr_number' => [$company?->cr_number, 'cr_number'],
-            'cr_date_hijri' => [$company?->cr_date_hijri, 'cr_date_hijri'], 'unified_number' => [$company?->unified_number, null],
-            'activity' => [$company?->activity, 'activity'], 'head_office' => [$company?->head_office, 'head_office']] as $k => [$value, $fact]) {
+        // 2026-12-19 (the accountant: «حتة التكوين و النشاط يقراها كويس و يقرا رقم السجل التجاري كويس ملقيش حاجة عاملة كده [ناقص]»):
+        // the commercial registration as the app read it (profile.registration) comes before last year's notes.
+        $reg = (array) ($company?->profile['registration'] ?? []);
+        $regDate = $text($reg['issue_date_hijri'] ?? null);
+        foreach (['company_name' => [$company?->name_ar, null, 'name_ar'], 'city' => [$company?->city, $reg['city'] ?? null, 'city'],
+            'cr_number' => [$company?->cr_number, $reg['number'] ?? null, 'cr_number'],
+            'cr_date_hijri' => [$company?->cr_date_hijri, $regDate, 'cr_date_hijri'], 'unified_number' => [$company?->unified_number, $reg['unified_number'] ?? null, 'unified_number'],
+            'activity' => [$company?->activity, $reg['activity'] ?? null, 'activity'], 'head_office' => [$company?->head_office, null, 'head_office']] as $k => [$value, $fromReg, $fact]) {
             $v[$k] = $text($value);
             $src[$k] = 'company';
+            if ($v[$k] === null && $text($fromReg) !== null) {
+                $v[$k] = $text($fromReg);
+                $src[$k] = 'registration';
+            }
             if ($v[$k] === null && $fact !== null && isset($facts[$fact])) {
                 $v[$k] = $text($facts[$fact]['value']);
                 $src[$k] = 'prior_pdf';
             }
+        }
+        // No Hijri date anywhere: the registration's Gregorian date. No city: the head office's first part.
+        if ($v['cr_date_hijri'] === null) {
+            $greg = $company?->cr_date ?? (isset($reg['issue_date']) ? \Carbon\CarbonImmutable::make($reg['issue_date']) : null);
+            if ($greg !== null) {
+                $v['cr_date_hijri'] = $date($greg);
+                $src['cr_date_hijri'] = 'company';
+            }
+        }
+        if ($v['city'] === null && $v['head_office'] !== null) {
+            $first = trim((string) preg_split('/\s*[-–،,\n]\s*/u', $v['head_office'])[0]);
+            $v['city'] = $first !== '' && mb_strlen($first) <= 30 ? $first : null;
+        }
+        // An old registration has no unified number: its clause goes rather than «[ناقص]» (NotesBuilder::withoutUnified).
+        if ($v['unified_number'] === null && $v['cr_number'] !== null) {
+            $v['unified_number'] = self::NO_UNIFIED;
         }
         $v['legal_form'] = $company?->legal_form !== null || ! isset($facts['legal_form']) ? ($company?->legalFormText() ?? Company::LEGAL_FORMS['llc'])
             : Company::LEGAL_FORMS[$facts['legal_form']['value']] ?? Company::LEGAL_FORMS['llc'];
@@ -802,6 +883,10 @@ final class NotesBuilder
         // period's days, art. 15), to four places as the zakat step shows it: the template's fixed «2.5776%» disagreed (2.5777).
         $v['zakat_rate'] = number_format(ZakatCalculator::RATE * ZakatCalculator::days($report->period_start->format('Y-m-d'), $report->period_end->format('Y-m-d'))
             / ZakatCalculator::HIJRI_DAYS * 100, 4);
+        $share = ZakatCalculator::answers($report, [])['share'];
+        $percent = fn (float $x) => rtrim(rtrim(number_format($x, 2, '.', ''), '0'), '.');
+        $v['zakat_saudi_share'] = $share === null ? null : $percent($share);
+        $v['zakat_foreign_share'] = $share === null ? null : $percent(100 - $share);
         $v['branches_clause'] = $branches ? '، وللشركة الفروع التالية: '.implode('، ', $branches) : '';
 
         // Period: the fiscal year from the period end (a short or long first period keeps the company's usual year).

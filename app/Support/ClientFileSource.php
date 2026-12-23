@@ -30,8 +30,8 @@ final class ClientFileSource
         if ($id === null || $id === '' || $request->files->has('file')) {
             return;
         }
-        // Scoped to the signed-in office; only what a client uploaded.
-        $file = ClientFile::where('from_client', true)->find((int) $id);
+        // Scoped to the signed-in office; a file on the client's requests, the client's or the office's (2026-12-19).
+        $file = ClientFile::find((int) $id);
         if ($file === null || ! Storage::disk('local')->exists($file->path)) {
             abort(response()->json(['message' => __('portal.pick.gone'), 'errors' => ['client_file_id' => [__('portal.pick.gone')]]], 422));
         }
@@ -45,7 +45,7 @@ final class ClientFileSource
     }
 
     /**
-     * The client's files that can serve a purpose (their extension fits), the likeliest first: the request the purpose names,
+     * The files on the client's requests (the client's and the office's) that can serve a purpose (their extension fits), the likeliest first: the request the purpose names,
      * the AI's verdict (fine before remarks), the period asked for ($year: the year the fiscal period ends in), the newest.
      *
      * @return array{files: list<array>, suggested: ?int}
@@ -53,7 +53,9 @@ final class ClientFileSource
     public static function forPurpose(string $companyId, string $purpose, ?int $year = null): array
     {
         $rule = self::PURPOSES[$purpose] ?? ['extensions' => [], 'words' => []];
-        $files = ClientFile::where('company_id', $companyId)->where('from_client', true)->with('documentRequest')->orderByDesc('id')->get()
+        // The client's uploads and the office's on the client's requests alike (2026-12-19, the accountant: the office
+        // uploaded the trial balance and the page said the client had uploaded nothing).
+        $files = ClientFile::where('company_id', $companyId)->with('documentRequest')->orderByDesc('id')->get()
             ->filter(fn (ClientFile $f) => in_array(strtolower(pathinfo($f->path, PATHINFO_EXTENSION)), $rule['extensions'], true));
         $rows = $files->map(function (ClientFile $f) use ($rule, $year) {
             /** @var DocumentRequest|null $r */
@@ -63,7 +65,7 @@ final class ClientFileSource
             $verdict = $f->review['status'] ?? null;
             $score = ($named ? 100 : 0) + ($year !== null && $r && $r->year === $year ? 50 : 0) + ($verdict === 'ok' ? 20 : ($verdict === null || $verdict === 'unavailable' ? 5 : 0)) + ($r && $r->status === DocumentRequest::ACCEPTED ? 10 : 0);
 
-            return ['id' => $f->id, 'name' => $f->original_name, 'size' => $f->size, 'uploaded_at' => $f->created_at?->toIso8601String(),
+            return ['id' => $f->id, 'name' => $f->original_name, 'size' => $f->size, 'from_client' => (bool) $f->from_client, 'uploaded_at' => $f->created_at?->toIso8601String(),
                 'request' => $r ? ['id' => $r->id, 'title' => $title, 'year' => $r->year, 'status' => $r->status] : null,
                 'review' => $verdict, 'type' => $f->review['read']['document_type'] ?? null, 'matches' => $named, 'score' => $score];
         })->sortByDesc(fn ($r) => [$r['score'], $r['id']])->values();

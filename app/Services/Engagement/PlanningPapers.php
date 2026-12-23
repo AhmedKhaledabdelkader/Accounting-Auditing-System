@@ -251,9 +251,29 @@ final class PlanningPapers
                 'sources' => ['trial_balance']];
         }
 
-        // Customers and suppliers: how many accounts, the largest balances.
+        // Customers and suppliers: how many accounts, the largest balances. The customers' and suppliers' analyses the
+        // client uploaded, once tied to the trial balance (2026-12-21, the full-cycle example: one control account read
+        // «1 customer, the three largest 100%»): each party, the largest, and those on the other side.
         $cs = [];
-        foreach (['customers' => 'العملاء', 'suppliers' => 'الموردين'] as $kind => $word) {
+        $sources = ['trial_balance'];
+        $analyses = (array) (($m['report'] ?? null)?->party_analysis['kinds'] ?? []);
+        foreach (['customers' => ['العملاء', 'receivables'], 'suppliers' => ['الموردين', 'payables']] as $kind => [$word, $analysisKind]) {
+            $a = $analyses[$analysisKind] ?? null;
+            if (($a['status'] ?? null) === 'reconciled' && ($a['parties'] ?? []) !== []) {
+                $natural = $analysisKind === 'receivables' ? 'debit' : 'credit';
+                $own = array_values(array_filter($a['parties'], fn ($x) => ($x['side'] ?? null) === $natural));
+                usort($own, fn ($x, $y) => abs((float) $y['balance']) <=> abs((float) $x['balance']));
+                $top = array_slice($own, 0, 3);
+                $sum = array_sum(array_map(fn ($x) => abs((float) $x['balance']), $own));
+                $topSum = array_sum(array_map(fn ($x) => abs((float) $x['balance']), $top));
+                $other = count($a['parties']) - count($own);
+                $cs[] = 'عدد '.$word.' بأرصدة في نهاية السنة حسب تحليل '.$word.' المطابق لميزان المراجعة '.count($a['parties'])
+                    .'، أكبرها: '.implode('، ', array_map(fn ($x) => $x['name'].' ('.$n(abs((float) $x['balance'])).')', $top))
+                    .($sum > 0 && count($own) > 3 ? '، وتمثل الثلاثة الأكبر '.round($topSum * 100 / $sum).'% من الأرصدة.' : '.')
+                    .($other > 0 ? ' منهم '.$other.' برصيد بعكس طبيعته ('.(($a['accepted'] ?? false) ? 'أعيد تبويبه' : 'يحتاج إعادة تبويب').').' : '');
+                $sources = ['party_analysis', 'trial_balance'];
+                continue;
+            }
             $parties = $facts->parties($kind);
             if ($parties !== []) {
                 $top = array_slice($parties, 0, 3);
@@ -264,7 +284,7 @@ final class PlanningPapers
             }
         }
         if ($cs !== []) {
-            $out['customers_suppliers'] = ['text' => implode("\n", $cs), 'sources' => ['trial_balance']];
+            $out['customers_suppliers'] = ['text' => implode("\n", $cs), 'sources' => $sources];
         }
 
         // The ownership: the articles' partners and capital.
@@ -525,12 +545,27 @@ final class PlanningPapers
         $tb = RevenueSampling::trialBalanceAccounts($this->run($company, $m));
         $out = [];
         $against = array_values(array_filter($tb, fn ($a) => $a['sub_class'] !== null && $a['balance'] < -0.005));
+        usort($against, fn ($x, $y) => $x['balance'] <=> $y['balance']);
+        $listed = array_map(fn ($a) => $a['name'].' ('.number_format(abs($a['balance']), 0).')', $against);
+        // A customer in credit or a supplier in debit inside one control account shows only in the customers' and suppliers'
+        // analyses (2026-12-21, the full-cycle example: the bank overdraft was the only one named).
+        foreach ((array) (($m['report'] ?? null)?->party_analysis['kinds'] ?? []) as $kind => $a) {
+            if (($a['status'] ?? null) !== 'reconciled') {
+                continue;
+            }
+            $natural = $kind === 'receivables' ? 'debit' : 'credit';
+            foreach ($a['parties'] ?? [] as $x) {
+                if (($x['side'] ?? $natural) !== $natural) {
+                    $listed[] = $x['name'].' ('.($kind === 'receivables' ? 'عميل دائن' : 'مورد مدين').' '.number_format(abs((float) $x['balance']), 0).')';
+                    $against[] = $x;
+                }
+            }
+        }
         if ($against !== []) {
-            usort($against, fn ($x, $y) => $x['balance'] <=> $y['balance']);
-            $names = implode('، ', array_map(fn ($a) => $a['name'].' ('.number_format(abs($a['balance']), 0).')', array_slice($against, 0, 5)));
+            $names = implode('، ', array_slice($listed, 0, 6));
             $out[] = ['source' => 'tb_reverse_balances', 'component' => 'information', 'severity' => count($against) >= 10 ? 'significant' : 'other', 'count' => count($against),
-                'finding' => count($against).' حساب في ميزان المراجعة رصيده عكس طبيعته، منها: '.$names.'.',
-                'weakness' => 'وجود '.count($against).' حساب برصيد عكس طبيعته في ميزان المراجعة (مثل عملاء دائنين أو موردين مدينين)، مما يدل على قصور في التسويات الدورية والتوجيه المحاسبي.',
+                'finding' => 'أرصدة عكس طبيعتها في ميزان المراجعة وتحليلات العملاء والموردين (العدد: '.count($against).')، منها: '.$names.'.',
+                'weakness' => 'وجود أرصدة عكس طبيعتها (العدد: '.count($against).'، مثل عملاء دائنين أو موردين مدينين)، مما يدل على قصور في التسويات الدورية والتوجيه المحاسبي.',
                 'recommendation' => 'مراجعة الحسابات ذات الأرصدة العكسية وتسويتها أو إعادة تبويبها، وإجراء تسويات شهرية لحسابات العملاء والموردين.'];
         }
         $unclassified = ($run = $this->run($company, $m)) ? count(array_filter((array) ($run->result['data'] ?? []), fn ($r) => ($r['row_type'] ?? 'account') === 'account' && ($r['sub_class'] ?? null) === null)) : 0;

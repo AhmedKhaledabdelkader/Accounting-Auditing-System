@@ -78,6 +78,25 @@ final class SalesListReader
         if ($headerAt === null) {
             return null;
         }
+        // A journal or a ledger with the account on each line (رقم الحساب, اسم الحساب; 2026-12-21, the demo's full cycle: the
+        // general journal sent for the customers' sample was read as one account, every debit of the year its population). The
+        // description and the entry's number are then the other columns: «اسم الحساب» is not the party, «رقم الحساب» not the number.
+        $lineAccount = self::accountColumns($grid[$headerAt], $grid, $headerAt);
+        if ($lineAccount !== null) {
+            $taken = array_filter([$lineAccount['number'], $lineAccount['name']], fn ($c) => $c !== null);
+            foreach (['number', 'party'] as $key) {
+                if (isset($map[$key]) && in_array($map[$key], $taken, true)) {
+                    unset($map[$key]);
+                    foreach ($grid[$headerAt] as $c => $v) {
+                        $text = trim((string) $v);
+                        if (! in_array($c, $taken, true) && ! in_array($c, $map, true) && $text !== '' && mb_strlen($text) <= 60 && preg_match($patterns[$key], $text) === 1) {
+                            $map[$key] = $c;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         $statement = isset($map['credit']);
         $amountCol = $map['net'] ?? ($statement ? $map['credit'] : $map['amount']);
         $skip = array_filter([$map['date'] ?? null, $map['number'] ?? null, $amountCol, $map['debit'] ?? null], fn ($c) => $c !== null);
@@ -86,18 +105,25 @@ final class SalesListReader
         // kept with its entries (their debit and credit), so a sample can be drawn on any account of the trial balance; the
         // revenue accounts are named (their credits sales, their debits returns; the sales returns accounts' debits returns) for
         // the reconciliation with the revenue.
-        $blocks = self::accountBlocks($grid);
+        $blocks = $lineAccount === null ? self::accountBlocks($grid) : [];
         $accounts = [];
         if (count(array_unique(array_column($blocks, 'number'))) >= 2) {
             foreach ($blocks as $b) {
                 $accounts[$b['number']] ??= ['number' => $b['number'], 'name' => $b['name'], 'role' => self::salesRole($b['name']), 'rows' => 0];
             }
-            // A chart numbered by class (revenue under 4): the sales and returns accounts are the revenue class's only.
-            if (array_filter($accounts, fn ($a) => $a['role'] === 'sales' && str_starts_with($a['number'], '4')) !== []) {   // other revenue under 4 too
-                foreach ($accounts as $n => $a) {
-                    if ($a['role'] !== null && ! str_starts_with($a['number'], '4')) {
-                        $accounts[$n]['role'] = null;
-                    }
+        } elseif ($lineAccount !== null) {
+            foreach (array_slice($grid, $headerAt + 1, null, true) as $cells) {
+                if (($n = self::lineAccount($cells, $lineAccount)) !== null) {
+                    $name = $lineAccount['name'] !== null ? self::text($cells[$lineAccount['name']] ?? null) : null;
+                    $accounts[$n] ??= ['number' => $n, 'name' => $name ?? $n, 'role' => self::salesRole($name ?? ''), 'rows' => 0];
+                }
+            }
+        }
+        // A chart numbered by class (revenue under 4): the sales and returns accounts are the revenue class's only.
+        if (array_filter($accounts, fn ($a) => $a['role'] === 'sales' && str_starts_with($a['number'], '4')) !== []) {   // other revenue under 4 too
+            foreach ($accounts as $n => $a) {
+                if ($a['role'] !== null && ! str_starts_with($a['number'], '4')) {
+                    $accounts[$n]['role'] = null;
                 }
             }
         }
@@ -118,7 +144,7 @@ final class SalesListReader
         foreach (array_slice($grid, $headerAt + 1, null, true) as $r => $cells) {
             $account = null;
             if ($accounts !== []) {
-                $account = $accounts[$blockAt($r)['number'] ?? ''] ?? null;
+                $account = $accounts[$lineAccount !== null ? (self::lineAccount($cells, $lineAccount) ?? '') : ($blockAt($r)['number'] ?? '')] ?? null;
                 if ($account === null) {
                     continue;   // before the first account
                 }
@@ -184,6 +210,45 @@ final class SalesListReader
      *
      * @return list<array{row: int, number: string, name: string}>
      */
+    /**
+     * The account columns of a header (its number, and its name if any), when the lines under it are of two accounts or more: a
+     * journal or a ledger with the account on each line. Null otherwise.
+     *
+     * @return array{number: int, name: ?int}|null
+     */
+    private static function accountColumns(array $header, array $grid, int $headerAt): ?array
+    {
+        $number = $name = null;
+        foreach ($header as $c => $v) {
+            $text = trim((string) $v);
+            if ($number === null && preg_match('/^(رقم|كود|رمز)\s*(ال)?حساب$|^account\s*(no\.?|number|code)$/iu', $text) === 1) {
+                $number = $c;
+            } elseif ($name === null && preg_match('/^(اسم|إسم)\s*(ال)?حساب$|^account(\s*name)?$/iu', $text) === 1) {
+                $name = $c;
+            }
+        }
+        if ($number === null) {
+            return null;
+        }
+        $seen = [];
+        foreach (array_slice($grid, $headerAt + 1, 500, true) as $cells) {
+            ($n = self::lineAccount($cells, ['number' => $number])) !== null && $seen[$n] = true;
+            if (count($seen) >= 2) {
+                return ['number' => $number, 'name' => $name];
+            }
+        }
+
+        return null;
+    }
+
+    /** The account number on a line of a journal (its digits), or null. */
+    private static function lineAccount(array $cells, array $columns): ?string
+    {
+        $n = AmountParser::asciiDigits(trim((string) ($cells[$columns['number']] ?? '')));
+
+        return preg_match('/^\d{2,}$/', $n) === 1 ? $n : null;
+    }
+
     private static function accountBlocks(array $grid): array
     {
         $out = [];

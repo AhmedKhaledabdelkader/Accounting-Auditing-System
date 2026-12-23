@@ -44,23 +44,19 @@ class Workspace
         $have = DocumentRequest::where('company_id', $company->id)->where('year', $year)->whereNotNull('number')->pluck('number')->all();
         $period = self::periodOf($company, $year);
         $position = (int) DocumentRequest::where('company_id', $company->id)->where('year', $year)->max('position');
-        $number = 0;
         $added = 0;
         $noArticles = $company->articlesRequired() === false;   // a sole proprietorship has no articles of association
-        DB::transaction(function () use ($company, $year, $by, $have, $period, $noArticles, &$position, &$number, &$added) {
-            foreach (config('audit_requirements') as $section => $lines) {
-                foreach ($lines as [$title, $format, $optional]) {
-                    $number++;
-                    if (in_array($number, $have, true)) {
-                        continue;
-                    }
-                    DocumentRequest::create([
-                        'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $section, 'period_start' => $period['start'], 'period_end' => $period['end'],
-                        'number' => $number, 'title' => strtr($title, ['{end}' => self::dateText($period['end']), '{year}' => (string) $year]), 'format' => $format,
-                        'optional' => $optional, 'position' => ++$position, 'created_by' => $by?->id,
-                    ] + ($noArticles && self::isArticles($title) ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note')] : []));
-                    $added++;
+        DB::transaction(function () use ($company, $year, $by, $have, $period, $noArticles, &$position, &$added) {
+            foreach (self::checklist() as ['number' => $number, 'section' => $section, 'title' => $title, 'format' => $format, 'optional' => $optional]) {
+                if (in_array($number, $have, true)) {
+                    continue;
                 }
+                DocumentRequest::create([
+                    'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $section, 'period_start' => $period['start'], 'period_end' => $period['end'],
+                    'number' => $number, 'title' => self::checklistTitle($title, $period['end'], $year), 'format' => $format,
+                    'optional' => $optional, 'position' => ++$position, 'created_by' => $by?->id,
+                ] + ($noArticles && self::isArticles($title) ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note')] : []));
+                $added++;
             }
             // The statutory letters sent with the requests (config/letters.php): the client downloads each filled, signs and
             // stamps it and uploads it back. A company's own (the appointment, the partners' capital) don't apply to a sole
@@ -81,6 +77,45 @@ class Workspace
         });
 
         return $added;
+    }
+
+    /**
+     * The checklist's lines, numbered across its sections as in the engagement letter (the numbers clients' requests carry).
+     *
+     * @return list<array{number: int, section: string, title: string, format: ?string, optional: bool}>
+     */
+    public static function checklist(): array
+    {
+        $lines = [];
+        foreach ((array) config('audit_requirements') as $section => $rows) {
+            foreach ($rows as [$title, $format, $optional]) {
+                $lines[] = ['number' => count($lines) + 1, 'section' => $section, 'title' => $title, 'format' => $format, 'optional' => (bool) $optional];
+            }
+        }
+
+        return $lines;
+    }
+
+    /** A checklist line's title for a year: {end} the date the period ends on, {year} the year. */
+    public static function checklistTitle(string $title, \DateTimeInterface $end, int $year): string
+    {
+        return strtr($title, ['{end}' => self::dateText($end), '{year}' => (string) $year]);
+    }
+
+    /** Requests one line of the checklist (a line of self::checklist()), numbered as in it, unless the year already has that number. */
+    public function addChecklistLine(Company $company, int $year, array $line, ?User $by): ?DocumentRequest
+    {
+        if (DocumentRequest::where('company_id', $company->id)->where('year', $year)->where('number', $line['number'])->exists()) {
+            return null;
+        }
+        $period = self::periodOf($company, $year);
+
+        return DocumentRequest::create([
+            'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $line['section'],
+            'period_start' => $period['start'], 'period_end' => $period['end'], 'number' => $line['number'],
+            'title' => self::checklistTitle($line['title'], $period['end'], $year), 'format' => $line['format'], 'optional' => $line['optional'],
+            'position' => (int) DocumentRequest::where('company_id', $company->id)->where('year', $year)->max('position') + 1, 'created_by' => $by?->id,
+        ]);
     }
 
     /** Whether a request's title asks for the articles of association. */
@@ -146,6 +181,16 @@ class Workspace
     {
         $client = $by->isClient();
         $reviews = [];
+        // 2026-12-21: what the client sends to a request sent back replaces the files it was sent back for: they stay in the
+        // file (marked), and no longer decide the request's status (DocumentReviewer::settle), or it could never be accepted.
+        if ($client && $files && $request->status === DocumentRequest::RETURNED) {
+            foreach ($request->files()->where('from_client', true)->get() as $old) {
+                $review = (array) ($old->review ?? []);
+                if (! in_array($review['status'] ?? null, [null, 'ok', 'unavailable'], true) || ($review['issues'] ?? []) !== []) {
+                    $old->update(['review' => $review + ['superseded' => now()->toIso8601String()]]);
+                }
+            }
+        }
         foreach ($files as $file) {
             $name = Str::limit(basename(str_replace(chr(92), '/', $file->getClientOriginalName())), 200, '');
             $path = $file->storeAs("client-files/{$request->office_id}/{$request->company_id}", Str::uuid().'.'.strtolower($file->getClientOriginalExtension()), 'local');

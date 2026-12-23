@@ -30,7 +30,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  */
 final class DocumentReviewer
 {
-    public const VERSION = 2;   // 2: the balances the document shows, matched against the trial balance
+    public const VERSION = 3;   // 3: a document keeps the request it was uploaded to when it answers it too; 2: the balances the document shows, matched against the trial balance
 
     /** What a problem is called, for the client and the accountant (lang portal.ai.issue.*). */
     public const PROBLEMS = ['unreadable', 'unrecognised', 'mismatch', 'company_mismatch', 'period_mismatch', 'expired', 'unsigned', 'unsupported',
@@ -250,7 +250,8 @@ final class DocumentReviewer
     /** The request's status from its files' verdicts: any problem sends it back, all good accepts it; otherwise it waits. */
     private function settle(DocumentRequest $request): void
     {
-        $files = $request->files()->where('from_client', true)->get();
+        // A file the client replaced after the request was sent back (Workspace::upload marks it) no longer counts.
+        $files = $request->files()->where('from_client', true)->get()->reject(fn ($f) => isset($f->review['superseded']))->values();
         $problems = [];
         foreach ($files as $f) {
             $status = $f->review['status'] ?? null;
@@ -412,7 +413,7 @@ final class DocumentReviewer
                     'properties' => ['label' => ['type' => 'string'], 'value' => ['type' => 'number']]]],
                 'balances' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false,
                     'required' => ['kind', 'label', 'reference', 'counterparty', 'as_of', 'amount', 'side'],
-                    'properties' => ['kind' => ['type' => 'string', 'enum' => ['bank', 'cash', 'customer', 'supplier', 'loan', 'related_party', 'zakat', 'vat', 'gosi', 'inventory', 'other']],
+                    'properties' => ['kind' => ['type' => 'string', 'enum' => ['bank', 'cash', 'customer', 'supplier', 'loan', 'capital', 'related_party', 'zakat', 'vat', 'gosi', 'inventory', 'other']],
                         'label' => ['type' => 'string'], 'reference' => ['type' => ['string', 'null']], 'counterparty' => ['type' => ['string', 'null']],
                         'as_of' => ['type' => ['string', 'null']], 'amount' => ['type' => 'number'], 'side' => ['type' => ['string', 'null'], 'enum' => ['debit', 'credit', null]]]]],
                 'summary' => ['type' => 'string'],
@@ -425,7 +426,8 @@ final class DocumentReviewer
         - readable: false when the text can't be read; pages_unclear: true when part of it can't be.
         - document_type: the document's own title as printed, in Arabic.
         - matching_request_ids: the ids of the client's requests (listed below) this document answers; empty if none. Several only
-          when it really answers several.
+          when it really answers several. The request it was uploaded to is one of them whenever the document answers it, even in
+          part (one file holding the bank statements and their reconciliation answers both requests).
         - company_name, registration_number (commercial registration, unified or tax number as printed), period_year (the financial
           year the document is about, or the year it is dated), document_date and expiry_date (as printed, YYYY-MM-DD), issuer: copy,
           null when not printed.
@@ -434,7 +436,7 @@ final class DocumentReviewer
         - amounts: up to six key totals printed (a closing balance, a total), label as printed.
         - balances: every balance of an account the client keeps books for that the document states (a bank statement's closing balance,
           a customer's or a supplier's balance confirmation, a loan statement's outstanding amount, a zakat or VAT assessment, an inventory
-          count's total): kind; label as printed; reference (the account number or IBAN as printed, else null); counterparty (the bank,
+          count's total, a partner's share in the capital — kind capital, never related_party): kind; label as printed; reference (the account number or IBAN as printed, else null); counterparty (the bank,
           customer, supplier or lender's name); as_of (the date of the balance, YYYY-MM-DD); amount positive the usual way (money in the
           bank, owed TO the client by a customer, owed BY the client to a supplier or lender), negative the other way (an overdraft, a
           customer in credit); side only for a related party, VAT or social insurance (debit: owed to the client, credit: owed by it),

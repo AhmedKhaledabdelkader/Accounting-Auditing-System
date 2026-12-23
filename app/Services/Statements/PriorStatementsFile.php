@@ -321,37 +321,97 @@ final class PriorStatementsFile
             '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9']);
     }
 
-    /** Each row's proposed line or total of the statement, and how sure the wording makes it. */
+    /**
+     * Each row's proposed line or total of the statement, and how sure the wording makes it. In the cash flow a row is
+     * matched within the activity it is printed under (2026-12-21): «مستحق إلى أطراف ذات علاقة» under the financing
+     * activities is not the operating change of the same name; a wording found only in another activity is at most probable.
+     */
     private static function match(array $rows, string $statement, LineCatalogue $catalogue, array $synonyms): array
     {
-        $targets = array_map(fn ($w) => explode(' ', $w), StatementSynonyms::own($catalogue, $statement));
+        $all = array_map(fn ($w) => explode(' ', $w), StatementSynonyms::own($catalogue, $statement));
+        $sections = $statement === 'cash_flows' ? self::cashSections($catalogue) : [];
+        $section = null;
 
-        return array_map(function ($r) use ($targets, $synonyms) {
+        return array_map(function ($r) use ($all, $synonyms, $sections, &$section) {
             $words = explode(' ', StatementSynonyms::wording($r['label']));
             $r = array_diff_key($r, ['match' => 1, 'certainty' => 1]);
-            $scores = [];
-            // Equal wording: exact, unless two lines share it (the partners' current accounts in equity and in liabilities).
-            $equal = array_keys(array_filter($targets, fn ($t) => $t === $words));
-            if ($equal) {
-                return $r + ['match' => $equal[0], 'certainty' => count($equal) === 1 ? 'exact' : 'probable'];
+            if ($sections !== [] && ($heading = self::activityOf($r['label'])) !== null) {
+                $section = $heading;
             }
-            $synonym = $synonyms[implode(' ', $words)] ?? null;
-            if ($synonym !== null && isset($targets[$synonym])) {
-                return $r + ['match' => $synonym, 'certainty' => 'synonym'];
-            }
-            foreach ($targets as $key => $t) {
-                $union = count(array_unique([...$words, ...$t]));
-                $scores[$key] = $union ? count(array_intersect($words, $t)) / $union : 0.0;
-            }
-            arsort($scores);
-            [$best, $second] = [array_slice($scores, 0, 1, true), array_values(array_slice($scores, 1, 1))[0] ?? 0.0];
-            $key = array_key_first($best);
-            if ($key !== null && $best[$key] >= self::PROBABLE && $best[$key] - $second >= self::MARGIN) {
-                return $r + ['match' => $key, 'certainty' => 'probable'];
+            $targets = $section === null ? $all : array_filter($all, fn ($k) => ($sections[$k] ?? null) === null || $sections[$k] === $section, ARRAY_FILTER_USE_KEY);
+            $found = self::best($words, $targets, $synonyms);
+            if ($found === null && count($targets) !== count($all) && ($elsewhere = self::best($words, $all, $synonyms)) !== null) {
+                return $r + ['match' => $elsewhere['match'], 'certainty' => 'probable'];
             }
 
-            return $r + ['match' => null, 'certainty' => 'none'];
+            return $r + ($found ?? ['match' => null, 'certainty' => 'none']);
         }, $rows);
+    }
+
+    /** The cash flow's lines by the activity whose total they come before (operating, investing, financing); the rest none. */
+    private static function cashSections(LineCatalogue $catalogue): array
+    {
+        $out = [];
+        $pending = [];
+        foreach ($catalogue->statement('cash_flows') as $i) {
+            $key = $i['key'] ?? null;
+            if ($key === null) {
+                continue;
+            }
+            if (in_array($key, ['cf.net_operating', 'cf.net_investing', 'cf.net_financing'], true)) {
+                foreach ([...$pending, $key] as $k) {
+                    $out[$k] = substr($key, 7);
+                }
+                $pending = [];
+                continue;
+            }
+            $pending[] = $key;
+        }
+
+        return $out;
+    }
+
+    /** The activity a heading or a total of the cash flow names («… من الأنشطة التمويلية»), else null. */
+    private static function activityOf(string $label): ?string
+    {
+        $t = \App\Support\ImportNormalizer::text($label);
+        if (! str_contains($t, 'انشطه') && ! str_contains($t, 'نشاط')) {
+            return null;
+        }
+
+        return match (true) {
+            str_contains($t, 'تشغيل') => 'operating',
+            str_contains($t, 'استثمار') => 'investing',
+            str_contains($t, 'تمويل') => 'financing',
+            default => null,
+        };
+    }
+
+    /** @return ?array{match: string, certainty: string} the row's line among the targets, or null */
+    private static function best(array $words, array $targets, array $synonyms): ?array
+    {
+        $scores = [];
+        // Equal wording: exact, unless two lines share it (the partners' current accounts in equity and in liabilities).
+        $equal = array_keys(array_filter($targets, fn ($t) => $t === $words));
+        if ($equal) {
+            return ['match' => $equal[0], 'certainty' => count($equal) === 1 ? 'exact' : 'probable'];
+        }
+        $synonym = $synonyms[implode(' ', $words)] ?? null;
+        if ($synonym !== null && isset($targets[$synonym])) {
+            return ['match' => $synonym, 'certainty' => 'synonym'];
+        }
+        foreach ($targets as $key => $t) {
+            $union = count(array_unique([...$words, ...$t]));
+            $scores[$key] = $union ? count(array_intersect($words, $t)) / $union : 0.0;
+        }
+        arsort($scores);
+        [$best, $second] = [array_slice($scores, 0, 1, true), array_values(array_slice($scores, 1, 1))[0] ?? 0.0];
+        $key = array_key_first($best);
+        if ($key !== null && $best[$key] >= self::PROBABLE && $best[$key] - $second >= self::MARGIN) {
+            return ['match' => $key, 'certainty' => 'probable'];
+        }
+
+        return null;
     }
 
     /**

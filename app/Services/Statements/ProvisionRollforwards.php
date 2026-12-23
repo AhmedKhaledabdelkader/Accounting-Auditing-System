@@ -26,6 +26,11 @@ final class ProvisionRollforwards
         $rows  = $line !== null ? $ctx->rowsOn($line) : $ctx->rowsOf($cfg['sub_classes']);
         $sum   = $ctx->sum($rows, 'credit');
         $posts = $ctx->postingsOn($rows, 'credit', $line, $line !== null ? [$line] : []);
+        // A re-measured allowance (input receivables.allowance, posted against the impairment lines): its decrease is a
+        // reversal through profit or loss, not a write-off (and so a non-cash adjustment in the cash flow).
+        $remeasured = fn (Figure $f) => ($f->refs[0]['type'] ?? null) === 'input' && ($f->refs[0]['key'] ?? null) === 'receivables.allowance';
+        $reversalPosts = array_values(array_filter($posts['decrease'], $remeasured));
+        $posts['decrease'] = array_values(array_filter($posts['decrease'], fn (Figure $f) => ! $remeasured($f)));
         if ($rows === [] && $posts['increase'] === [] && $posts['decrease'] === []) {
             return null;
         }
@@ -54,7 +59,7 @@ final class ProvisionRollforwards
             default                                                                        => $s->entered($cellKey('opening')),
         };
         $c['closing'] = AssetNotesBuilder::plus(new Figure($sum['closing'], 'trial_balance', 'ok', $refs),
-            [...$posts['increase'], ...array_map([AssetNotesBuilder::class, 'neg'], $posts['decrease'])]);
+            [...$posts['increase'], ...array_map([AssetNotesBuilder::class, 'neg'], [...$posts['decrease'], ...$reversalPosts])]);
         if ($cfg['prior_year_adjustments'] ?? false) {
             $c['prior_year_adjustments'] = $s->fact($cellKey('prior_year_adjustments'), new Figure(0.0, 'derived'));
         }
@@ -77,6 +82,13 @@ final class ProvisionRollforwards
             $c['reversal'] = $s->fact($cellKey('reversal'), $reversal !== null ? new Figure($reversal['closing'], 'trial_balance', 'ok', $reversal['refs']) : new Figure(0.0, 'derived'));
             $c[$down] = Figure::sum([$c['opening'], $c[$up], $c['prior_year_adjustments'] ?? new Figure(0.0, 'derived'),
                 AssetNotesBuilder::neg($c['reversal']), AssetNotesBuilder::neg($c['closing'])]);
+        }
+
+        if ($reversalPosts !== []) {
+            $c['reversal'] = AssetNotesBuilder::plus($c['reversal'], $reversalPosts);
+            if (! $ctx->movements()) {   // the decrease is what is left: less the reversal now shown on its own
+                $c[$down] = AssetNotesBuilder::plus($c[$down], array_map([AssetNotesBuilder::class, 'neg'], $reversalPosts));
+            }
         }
 
         $order = ['opening', $up, ...(isset($c['prior_year_adjustments']) ? ['prior_year_adjustments'] : []), $down, 'reversal', 'closing'];

@@ -75,6 +75,7 @@ final class LineMapper
         }
 
         $this->bySiblings($rows, $result['rows']);
+        $this->capContras($rows, $result['rows'], $profile, (array) ($options['analysed'] ?? []) + (array) ($options['contra_amounts'] ?? []));
 
         // Periodic-inventory safety net (Q32b): proposals only; the rows stay where they are, pending.
         foreach ($this->pairs->find($rows, $result['rows'], $profile) as $proposal) {
@@ -200,11 +201,18 @@ final class LineMapper
             $reasons[] = ['code' => $flag['type'], 'message' => $flag['message'] ?? null];
         }
 
-        // Side rules, per column group: the balance decides (a credit bank balance is an overdraft).
+        // Side rules, per column group: the balance decides (a credit bank balance is an overdraft). Then no line nets a debit
+        // against a credit (2026-12-20): an account on the other side of its line goes to that side's line (`opposite_lines`).
+        // A contra account (an allowance, accumulated depreciation) is never moved: it is deducted on its own line.
         $lines = [];
+        $contra = $this->isContra($row);
         foreach (['closing' => $profile->closing($row), 'opening' => $profile->opening($row)] as $group => $net) {
             $side = $net === null || abs($net) <= $this->materiality() ? null : ($net > 0 ? 'debit' : 'credit');
-            $moved = $side !== null ? $this->catalogue->sideRule($row['main_class'], $side, $row['sub_class'] ?? null) : null;
+            // A control account whose analysis per party was accepted (PartyBalances) stays on its own line: its parties
+            // on the other side leave it by the reclassification entries, never the account as a whole.
+            $analysed = $group === 'closing' && array_key_exists($n, (array) ($options['analysed'] ?? []));
+            $moved = $side !== null && ! $contra && ! $analysed
+                ? ($this->catalogue->sideRule($row['main_class'], $side, $row['sub_class'] ?? null) ?? $this->catalogue->opposite($line, $side)) : null;
             $lines[$group] = [($moved ?? $line) => 1.0];
             if ($moved !== null && $group === 'closing') {
                 $source = 'side_rule';
@@ -212,6 +220,50 @@ final class LineMapper
         }
 
         return ['rows' => $this->mapping($n, $lines, $source, $reasons === [] ? 'ok' : 'pending_confirmation', $reasons, $extra)];
+    }
+
+    /**
+     * 2026-12-20 (the accountant: «مدين مع المدين و الدائن مع الدائن»): a contra account never takes its line to the other
+     * side. An allowance for doubtful debts larger than the customers' balances leaves the receivables at nil and its excess,
+     * a credit, on the credit side (`contra_excess_line`): no asset is printed in brackets. The row keeps `contra_excess`
+     * (per year) for the check that asks for the adjusting entry. Overrides are the user's and are left alone.
+     */
+    private function capContras(array $rows, array &$mapped, LayoutProfile $profile, array $analysed = []): void
+    {
+        $excessLine = $this->catalogue->contraExcessLine();
+        if ($excessLine === null) {
+            return;
+        }
+        $byRow = array_column($rows, null, 'row');
+        foreach (['closing', 'opening'] as $group) {
+            $lines = [];
+            foreach ($mapped as $n => $m) {
+                $r = $byRow[$n] ?? null;
+                $share = $m['lines'][$group] ?? [];
+                $net = $r === null ? null : ($group === 'closing' ? $profile->closing($r) : $profile->opening($r));
+                // An analysed control account counts as what is left on its line after its parties' reclassification; an
+                // allowance the accountant re-measured (input receivables.allowance) as its new amount.
+                $net = $group === 'closing' && array_key_exists($n, $analysed) ? (float) $analysed[$n] : $net;
+                if ($net === null || count($share) !== 1 || ! str_starts_with($line = (string) array_key_first($share), 'sofp.') || ! $this->catalogue->has($line)) {
+                    continue;
+                }
+                $signed = $net * ($this->catalogue->side($line) === 'debit' ? 1 : -1);
+                $contra = ($m['source'] ?? null) !== 'override' && $this->isContra($r) && $signed < 0;
+                $lines[$line][$contra ? 'contra' : 'gross'][] = [$n, $signed];
+            }
+            foreach ($lines as $line => $parts) {
+                $contra = array_sum(array_column($parts['contra'] ?? [], 1));
+                $total = array_sum(array_column($parts['gross'] ?? [], 1)) + $contra;
+                if (($parts['contra'] ?? []) === [] || $total >= -$this->materiality() || $line === $excessLine) {
+                    continue;
+                }
+                $f = min(1.0, -$total / -$contra);   // the part of each contra account beyond the line
+                foreach ($parts['contra'] as [$n, $signed]) {
+                    $mapped[$n]['lines'][$group] = $f >= 0.999999 ? [$excessLine => 1.0] : [$line => 1 - $f, $excessLine => $f];
+                    $mapped[$n]['contra_excess'][$group] = ['line' => $line, 'to' => $excessLine, 'amount' => round(-$signed * $f, 2)];
+                }
+            }
+        }
     }
 
     private function mapping(int $n, array $lines, string $source, string $status, array $reasons = [], array $extra = []): array
@@ -250,6 +302,38 @@ final class LineMapper
     private function hasFlag(array $row, string $type): bool
     {
         return in_array($type, array_column($row['data_flags'] ?? [], 'type'), true);
+    }
+
+    /**
+     * A contra account: its class is the other side of most of its main class's (the taxonomy: «مخصص ديون مشكوك في تحصيلها»
+     * among the receivables, «مجمع إهلاك» among the fixed assets), or its class or name says an allowance or accumulated
+     * depreciation.
+     */
+    private ?LineAggregator $contras = null;
+
+    /** @var array<string, bool> */
+    private array $contraCache = [];
+
+    private function isContra(array $row): bool
+    {
+        $sub = $row['sub_class'] ?? null;
+        try {
+            $this->contras ??= new LineAggregator($this->catalogue, app(\App\Repositories\Contracts\TaxonomyRepositoryInterface::class));
+            if ($sub !== null && ($this->contraCache[$sub] ??= $this->contras->isContra($sub))) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // no taxonomy (a unit test): the words decide
+        }
+
+        return self::contraByWords($row);
+    }
+
+    /** A contra account by its class's or its name's words: an allowance, accumulated depreciation (no taxonomy needed). */
+    public static function contraByWords(array $row): bool
+    {
+        return (bool) preg_match('/مخصص\s+(ال)?(ديون|انخفاض|خسائر\s+ائتمان|هبوط|تقادم)|مجمع\s+(ال)?(إهلاك|اهلاك|استهلاك|إطفاء|اطفاء)|allowance|bad\s+debt|doubtful|accumulated\s+(depreciation|amortisation|amortization)/iu',
+            ($row['sub_class'] ?? '').' '.($row['account_name'] ?? ''));
     }
 
     private function materiality(): float

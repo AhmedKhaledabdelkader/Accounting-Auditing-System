@@ -26,9 +26,7 @@ class AssistantController extends Controller
         ]],
     ];
 
-    public function __construct(private ClassifierDriver $driver) {}
-
-    public function ask(Request $request): JsonResponse
+    public function ask(Request $request, ClassifierDriver $driver): JsonResponse   // per call: the route keeps its controller
     {
         $data = $request->validate(['question' => ['required', 'string', 'min:3', 'max:1500'],
             'sources' => ['nullable', 'array', 'max:8'], 'sources.*.id' => ['required', 'string', 'max:60'], 'sources.*.code' => ['nullable', 'string', 'max:60'],
@@ -43,7 +41,7 @@ class AssistantController extends Controller
             .'You advise only: the auditor\'s professional judgment decides, and you never approve, sign or conclude on a file.'
             ."\n\nLibrary entries:\n".($lib !== '' ? $lib : '(none matched)');
         try {
-            $answer = $this->driver->classify(new ToolCall([['text' => $system]], self::TOOL, $data['question'], 2000))->wait();
+            $answer = $driver->classify(new ToolCall([['text' => $system]], self::TOOL, $data['question'], 2000))->wait();
         } catch (ProviderException $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         } catch (\Throwable $e) {

@@ -65,7 +65,7 @@ final class RelatedParties
                     }
                     continue;
                 }
-                $columns = self::columns($t);
+                $columns = self::columns($t, $doc['years']['current'] ?? null);
                 foreach ($t['rows'] as $r) {
                     $name = $fix($r['label']);
                     if ($name === '' || ($r['kind'] ?? null) === 'total' || preg_match(self::NOT_A_PARTY, ImportNormalizer::text($name)) === 1) {
@@ -73,7 +73,7 @@ final class RelatedParties
                     }
                     $amount = fn (?int $c) => $c === null ? null : ($r['cells'][$c]['amount'] ?? null);
                     $words = fn (?int $c) => $c === null || ($r['cells'][$c]['status'] ?? null) !== 'text' ? null : $fix((string) $r['cells'][$c]['raw']);
-                    $key = ImportNormalizer::text($name);
+                    $key = self::partyKey($name, $parties);
                     $p = $parties[$key] ?? ['name' => $name, 'relationship' => null, 'nature' => null, 'volume_py' => null, 'balance_py' => null, 'side' => null, 'page' => $t['page']];
                     $p['relationship'] ??= $words($columns['relationship']);
                     $p['nature'] ??= $words($columns['nature']);
@@ -304,29 +304,53 @@ final class RelatedParties
      *
      * @return array{relationship: ?int, nature: ?int, volume: ?int, year: ?int}
      */
-    private static function columns(array $t): array
+    private static function columns(array $t, ?int $year = null): array
     {
         $out = ['relationship' => null, 'nature' => null, 'volume' => null, 'year' => null];
+        $volumes = [];
         foreach ($t['columns'] as $i => $c) {
             $h = $c['header'];
             $role = $t['roles']['roles'][$i] ?? null;
             if (preg_match('/علاق/u', $h)) {
                 $out['relationship'] ??= $i;
             } elseif (preg_match('/حجم/u', $h)) {
-                $out['volume'] ??= $i;
+                // The volume of each year printed (2026-12-21: «حجم المعاملات 2024م | 2023م»): the file's year's, never the
+                // earlier year's taken as the balance.
+                $volumes[] = $i;
+                if ($role === 'current' || ($year !== null && in_array($year, Tables::years($h), true))) {
+                    $out['volume'] ??= $i;
+                }
             } elseif (preg_match('/طبيعة|نوع/u', $h)) {
                 $out['nature'] ??= $i;
             } elseif ($role === 'current') {
                 $out['year'] ??= $i;
             }
         }
-        // No header says the year: the one amount column left.
+        $out['volume'] ??= $volumes[0] ?? null;
+        // No header says the year: the one amount column left (no volume column is a balance).
         if ($out['year'] === null) {
-            $amounts = array_values(array_diff(array_keys($t['columns']), array_filter([$out['relationship'], $out['nature'], $out['volume']], fn ($v) => $v !== null)));
+            $amounts = array_values(array_diff(array_keys($t['columns']), [...$volumes, ...array_filter([$out['relationship'], $out['nature']], fn ($v) => $v !== null)]));
             $out['year'] = count($amounts) === 1 ? $amounts[0] : null;
         }
 
         return $out;
+    }
+
+    /**
+     * A party's key: its name normalised; a partner's current account («جاري الشريك أحمد سالم العتيبي», 2026-12-21) is the
+     * party already listed by its name («أحمد سالم العتيبي»), not a second one.
+     */
+    private static function partyKey(string $name, array $parties): string
+    {
+        $key = ImportNormalizer::text($name);
+        $bare = trim((string) preg_replace('/^(حساب\s+)?(ال)?جاري(\s+(ال)?(شريك|شركاء|مساهم|مالك))?\s+/u', '', $key));
+        foreach ([$bare, $key] as $k) {
+            if ($k !== '' && isset($parties[$k])) {
+                return $k;
+            }
+        }
+
+        return $key;
     }
 
     /** The note titled as the related parties' note, when no statement line links to one. */

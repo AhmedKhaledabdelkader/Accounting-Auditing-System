@@ -65,6 +65,11 @@ final class FileClosure
         };
 
         $add('report_issued', ! empty($plan->release['issued_at']), empty($plan->release['issued_at']) ? 'لم يُصدر تقرير المراجع بعد.' : '', 'release');
+        // The statements the report is on, issued as a final version (2026-12-21, the demo's full cycle: the file was closed
+        // with the report issued but no final version of the statements, so nothing the archive held was what was signed).
+        $report = \App\Services\Audit\Materiality::report($company, $year);
+        $final = $report !== null && \App\Models\FinancialReportVersion::where('report_id', $report->id)->where('kind', 'final')->exists();
+        $add('final_version', $final, $final ? '' : 'لم يُصدر إصدار نهائي للقوائم المالية بعد.', 'statements');
         $notDone = array_values(array_filter($s['steps'], fn ($x) => ! in_array($x['step_key'], ['archive'], true)
             && ! ($x['step_key'] === 'materiality' ? $x['status'] === 'approved' : in_array($x['status'], ['ready_for_review', 'approved'], true))));
         $add('steps_done', $notDone === [], $notDone === [] ? '' : 'خطوات لم تكتمل: '.implode('، ', array_map(fn ($x) => __("engagement.steps.{$x['step_key']}", [], 'ar'), $notDone)),

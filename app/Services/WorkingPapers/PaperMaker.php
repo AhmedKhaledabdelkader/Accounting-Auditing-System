@@ -59,18 +59,48 @@ final class PaperMaker
         return $paper;
     }
 
-    /** The client's documents the paper is prepared from: the uploads (not the office's) of the requirements in its sections, for the year. */
+    /**
+     * The documents the paper is prepared from, for the year. A recalculation reads the requests it needs (RecalcGuide: found by
+     * their titles, the main ones first); a working paper, or a recalculation none of whose requests is in the client's list, the
+     * requests of its sections (config/paper_sources.php). The client's uploads and the office's (uploaded for the client: «رفع ملف
+     * من المكتب», the office's zip) both count (2026-12-19: office uploads were left out and the recalculation waited for ever).
+     * A request sent back to the client is not read.
+     */
     public function sources(Company $company, int $year, string $key): array
     {
-        $words = (array) (config('paper_sources.sources')[$key] ?? []);   // not a dot path: the keys have dots
-        $files = ClientFile::withoutGlobalScopes()->where('company_id', $company->id)->where('from_client', true)
-            ->whereHas('documentRequest', fn ($q) => $q->where('year', $year)->where('status', '<>', 'returned')->where(function ($q) use ($words) {
-                foreach ($words as $w) {
-                    $q->orWhere('section', 'like', "%{$w}%");
-                }
-            }))->orderBy('id')->get();
+        [$kind, $paperKey] = array_pad(explode('.', $key, 2), 2, '');
+        $linked = $kind === 'recalc' ? app(RecalcGuide::class)->linked($company, $year, $paperKey) : null;
+        $files = collect();
+        if ($linked !== null) {
+            $order = array_flip(array_map(fn ($r) => $r->id, $linked));
+            $files = ClientFile::withoutGlobalScopes()->where('company_id', $company->id)
+                ->whereIn('document_request_id', array_keys($order))
+                ->whereHas('documentRequest', fn ($q) => $q->where('status', '<>', 'returned'))
+                ->orderBy('id')->get()->sortBy(fn ($f) => [$order[$f->document_request_id], $f->id])->values();
+        }
+        // Nothing uploaded on a recalculation's own requests (all optional since 2026-12-20): what the client gave in the paper's
+        // sections (the fixed assets, the receivables, …) is read instead, so it is prepared from whatever there is.
+        if ($files->isEmpty()) {
+            $words = (array) (config('paper_sources.sources')[$key] ?? []);   // not a dot path: the keys have dots
+            $files = ClientFile::withoutGlobalScopes()->where('company_id', $company->id)
+                ->whereHas('documentRequest', fn ($q) => $q->where('year', $year)->where('status', '<>', 'returned')->where(function ($q) use ($words) {
+                    foreach ($words as $w) {
+                        $q->orWhere('section', 'like', "%{$w}%");
+                    }
+                }))->orderBy('id')->get();
+        }
+
+        // One file sent for two requests (the payroll for the salaries and for the end of service) is read once: the same
+        // bytes, the same rows, never counted or paid for twice.
+        $seen = [];
 
         return $files->filter(fn ($f) => in_array(strtolower(pathinfo($f->path, PATHINFO_EXTENSION)), ['pdf', 'jpg', 'jpeg', 'png', 'xlsx', 'xls', 'csv', 'docx', 'txt'], true))
+            ->filter(function ($f) use (&$seen) {
+                $disk = Storage::disk('local');
+                $hash = $disk->exists($f->path) ? md5((string) $disk->get($f->path)) : 'missing:'.$f->id;
+
+                return ! isset($seen[$hash]) && ($seen[$hash] = true);
+            })
             ->take((int) config('paper_sources.max_files', 12))->values()->all();
     }
 
@@ -88,14 +118,75 @@ final class PaperMaker
         $spec = $this->spec($paper);
         $period = Workspace::periodOf($company, $paper->year);
         $end = Carbon::parse($period['end'])->toDateString();
+        if ($spec['columns'] === []) {
+            // A paper with no table to copy rows into (an analytical one: payroll analytics, equity): the AI has nothing to
+            // fill (its tool would have no columns, and the service refuses an empty one). The firm's form, the company's
+            // details in, for the auditor to fill.
+            $stored = "papers/{$company->office_id}/{$company->id}/{$paper->year}/{$paper->kind}-{$paper->key}.xlsx";
+            $full = Storage::disk('local')->path($stored);
+            @mkdir(dirname($full), 0777, true);
+            $this->write($paper, $spec, $company, $end, [], null, $full);
+            $paper->update(['status' => PreparedPaper::DONE, 'path' => $stored, 'analysis' => WorkingPaperReader::analyse($full),
+                'notes' => [__('portal.maker.no_table', [], 'ar')], 'prepared_at' => now(), 'error' => null, 'progress_done' => count($files)]);
+
+            return;
+        }
         $system = $this->rules($spec, $paper, $end).$this->trialBalance($company);
         $rows = [];
+        $rowFile = [];
         $notes = [];
         $tbTotal = null;
+        if ($paper->kind === 'recalc' && ($gaps = app(RecalcGuide::class)->notUploaded($company, $paper->year, $paper->key)) !== []) {
+            // Prepared from what was uploaded: the files it would have read too, said (their columns may be empty).
+            $notes[] = __('portal.maker.prepared_without', ['files' => implode('، ', $gaps)], 'ar');
+        }
+        $byKey = [];
         foreach ($files as $i => $file) {
             $answer = $this->read($file, $spec, $system, $paper, $end);
+            $taken = [];
             foreach ((array) ($answer['rows'] ?? []) as $row) {
-                is_array($row) && trim((string) ($row[$spec['key']] ?? '')) !== '' && $rows[] = $row;
+                if (! is_array($row) || trim((string) ($row[$spec['key']] ?? '')) === '') {
+                    continue;
+                }
+                // The same employee, asset, contract or customer in an earlier file: this file fills the columns it lacks (the
+                // employee schedule's dates, the GOSI print's wage; the payroll, the payments and the bank on one row), never a
+                // second row. Within one file every row is its own (two assets of one name), and a row is filled once per file.
+                $k = self::rowKey((string) $row[$spec['key']]);
+                $at = null;
+                foreach ($byKey[$k] ?? [] as $j) {
+                    if ($rowFile[$j] !== $i && ! isset($taken[$j])) {
+                        $at = $j;
+                        break;
+                    }
+                }
+                // Named shorter or longer in this file («التأمين الطبي» for «وثيقة التأمين الطبي للموظفين»): the one row of
+                // another file whose name holds all the words of the other (two words at least); none or several, a row of its own.
+                if ($at === null && ! isset($byKey[$k])) {
+                    $words = array_values(array_unique(explode(' ', $k)));
+                    $like = [];
+                    foreach ($byKey as $other => $js) {
+                        $theirs = array_values(array_unique(explode(' ', (string) $other)));
+                        $small = count($words) <= count($theirs) ? $words : $theirs;
+                        if (count($small) >= 2 && array_diff($small, count($words) <= count($theirs) ? $theirs : $words) === []) {
+                            foreach ($js as $j) {
+                                $rowFile[$j] !== $i && ! isset($taken[$j]) && $like[] = $j;
+                            }
+                        }
+                    }
+                    $at = count($like) === 1 ? $like[0] : null;
+                }
+                if ($at === null) {
+                    $rows[] = $row;
+                    $rowFile[count($rows) - 1] = $i;
+                    $byKey[$k][] = count($rows) - 1;
+                    continue;
+                }
+                $taken[$at] = true;
+                foreach ($row as $col => $value) {
+                    if (($rows[$at][$col] ?? null) === null || $rows[$at][$col] === '') {
+                        $rows[$at][$col] = $value;
+                    }
+                }
             }
             $tbTotal ??= is_numeric($answer['trial_balance_total'] ?? null) ? (float) $answer['trial_balance_total'] : null;
             foreach ((array) ($answer['notes'] ?? []) as $n) {
@@ -105,7 +196,11 @@ final class PaperMaker
         }
         // The books' figure the paper is compared with: the trial balance's own (its accounts by their classification), the AI's copy only
         // where the paper has no such accounts.
-        if (($fromBooks = self::booksTotal($company, $paper->year, "{$paper->kind}.{$paper->key}")) !== null) {
+        // A paper the trial balance has no figure for (config: null; the payroll is compared with the payments and the bank) takes none.
+        $papers = (array) config('tb_matching.papers');
+        if (array_key_exists("{$paper->kind}.{$paper->key}", $papers) && $papers["{$paper->kind}.{$paper->key}"] === null) {
+            $tbTotal = null;
+        } elseif (($fromBooks = self::booksTotal($company, $paper->year, "{$paper->kind}.{$paper->key}")) !== null) {
             $tbTotal = $fromBooks;
         } elseif ($tbTotal !== null) {
             $notes[] = __('portal.maker.tb_from_ai');
@@ -119,6 +214,9 @@ final class PaperMaker
         $stored = "papers/{$company->office_id}/{$company->id}/{$paper->year}/{$paper->kind}-{$paper->key}.xlsx";
         $full = Storage::disk('local')->path($stored);
         @mkdir(dirname($full), 0777, true);
+        if ($paper->kind === 'recalc') {
+            $rows = Recalculations::tidy($paper->key, $rows, Carbon::parse($period['start'])->toDateString());
+        }
         $this->write($paper, $spec, $company, $end, $rows, $tbTotal, $full);
         $analysis = $paper->kind === 'recalc' ? (new Recalculations())->analyse($paper->key, $full) : WorkingPaperReader::analyse($full);
 
@@ -161,9 +259,12 @@ final class PaperMaker
             ."RULES. Copy only what the document shows, row by row: one row for each employee, asset, contract, customer, account or item the paper is about. "
             ."Never calculate, estimate or invent a figure or a date; a field the document does not show is null. Dates as Gregorian YYYY-MM-DD (convert a Hijri date). "
             ."Amounts as plain numbers (no currency, no thousands separators), in the document's own currency and unit. Text exactly as printed. "
+            ."The document may give only some of the columns (another document of the client may give the rest: a GOSI print the wages, a bank statement the "
+            ."amounts paid): still give a row for each person or item it names, with what it shows and the rest null; name each row exactly as printed. "
             ."If this document has nothing for this paper, return no rows and say so in notes. Put anything the accountant should know (a column missing, unreadable parts, "
             ."a doubt) in notes, in Arabic. trial_balance_total: copy from the trial balance below the closing balance of the accounts this paper is compared with "
-            ."(the sum of those accounts), or null if you cannot tell. The columns of each row:\n{$cols}\n";
+            ."(the sum of those accounts), or null if you cannot tell. The columns of each row:\n{$cols}\n"
+            .(($extra = config("recalculations.read_rules.{$paper->key}")) && $paper->kind === 'recalc' ? "{$extra}\n" : '');
     }
 
     /** The closing balances of the client's latest classified trial balance, for the AI to copy the books' figure from. */
@@ -228,6 +329,16 @@ final class PaperMaker
                 'trial_balance_total' => ['type' => ['number', 'null']],
                 'notes' => ['type' => 'array', 'items' => ['type' => 'string']],
             ]]];
+    }
+
+    /** A row's name as compared across files: normalised, without diacritics, hamza forms and extra spaces. */
+    private static function rowKey(string $name): string
+    {
+        // A word in brackets («(سنة)») is not the name: the same contract in another file goes without it. A code in brackets
+        // («(F5)», «(V1)»: it has a digit) tells two assets apart, and stays.
+        $name = trim(preg_replace('/\s*[(（\[][^)）\]\d]*[)）\]]\s*/u', ' ', $name)) ?: $name;
+
+        return RecalcGuide::plain(preg_replace('/\s+/u', ' ', mb_strtolower(trim($name))));
     }
 
     /** The rows go into the firm's form (the recalculation paper's own, or the blank of the working paper), the entity and the period with them. */

@@ -42,7 +42,9 @@ final class LineAggregator
                     $amount = round($this->signed($line, $net) * $share, 2);
                     $this->add($acc, $line, $group, $amount, $n, $share, $pending);
                     $sub = $row['sub_class'] ?? null;
-                    $expected = ($m['contra'] ?? false) || $this->isContra($sub) || in_array($sub, $amortisation, true) ? -1 : 1;
+                    // A contra account's excess over its line, moved to the credit side (LineMapper::capContras), is on its side there.
+                    $excess = ($m['contra_excess'][$group]['to'] ?? null) === $line;
+                    $expected = ! $excess && (($m['contra'] ?? false) || $this->isContra($sub) || in_array($sub, $amortisation, true)) ? -1 : 1;
                     if ($amount * $expected < -$tolerance && ! in_array($sub, $eitherSide, true)) {
                         $acc[$line]['wrong_side'][] = ['row' => $n, 'group' => $group, 'amount' => $amount];
                     }

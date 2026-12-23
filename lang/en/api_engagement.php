@@ -16,6 +16,7 @@ return [
         'letter' => 'Unknown letter.',
         'request_letter' => 'No such request for this client, or it carries no letter.',
         'request' => 'This client has no such request.',
+        'trial_request' => 'No such trial request.',
         'file' => 'This client has no such file.',
         'office' => 'No such office.',
     ],

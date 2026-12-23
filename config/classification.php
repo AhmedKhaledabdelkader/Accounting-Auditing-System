@@ -47,8 +47,9 @@ return [
     'request_timeout'  => (int) env('CLASSIFIER_REQUEST_TIMEOUT', 240),
     'batch_size'       => (int) env('CLASSIFIER_BATCH_SIZE', 100),   // data rows per classification call
     // A trial balance (full or partial) whose opening, movement or closing debits and credits differ by this or more is
-    // refused (ClassificationService::fileChecks): only rounding below it passes.
-    'reject_unbalanced_from' => (float) env('CLASSIFIER_REJECT_UNBALANCED_FROM', 1.00),
+    // refused (ClassificationService::fileChecks): rounding below it passes with a warning. 2026-12-19: up to 5 riyals is
+    // rounding (financial_statements.rounding_limit), so 5.00 passes and 5.01 is refused.
+    'reject_unbalanced_from' => (float) env('CLASSIFIER_REJECT_UNBALANCED_FROM', 5.01),
     // Classification requests in flight at once (batches + the matching call); a finished one frees its slot for the next.
     // Invalid or below 1 → 4.
     'concurrency'      => filter_var(env('CLASSIFIER_CONCURRENCY', 4), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'default' => 4]]),
@@ -510,6 +511,10 @@ return [
                 'دعاية وإعلان'                     => 'debit',
                 'تسويق ومبيعات'                    => 'debit',
                 'عمولات بيع'                       => 'debit',
+                // 2026-12-21 (the full-cycle example): the sales staff's pay and the delivery costs, the two largest selling
+                // natures, had no class of their own (the AI put delivery under general and administrative «بريد وشحن»).
+                'رواتب ومزايا موظفي المبيعات'      => 'debit',
+                'مصروفات نقل وتوزيع'               => 'debit',
             ],
 
             'مصروفات أخرى' => [

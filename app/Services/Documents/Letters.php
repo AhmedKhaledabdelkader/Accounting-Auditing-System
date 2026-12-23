@@ -59,6 +59,11 @@ final class Letters
         }
         $doc = Docx::open($path);
         $values = array_map(fn ($v) => trim((string) $v) === '' ? self::BLANK : (string) $v, $facts->values($date));
+        // The partners who sign (the appointment's table): their names from the articles; a slot no partner takes stays empty.
+        $partners = array_column($facts->partners(), 'name');
+        foreach ([1, 2, 3] as $n) {
+            $values["partner_{$n}"] = trim((string) ($partners[$n - 1] ?? '')) ?: ($partners === [] ? self::BLANK : '');
+        }
 
         $doc->rows($this->lists($key, $facts));
         if ($per = $l['per'] ?? null) {

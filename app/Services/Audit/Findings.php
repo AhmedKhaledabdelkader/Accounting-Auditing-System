@@ -30,7 +30,7 @@ final class Findings
     {
         $end = Carbon::parse(Workspace::periodOf($company, $year)['end'])->toDateString();
         $book = TrialBalanceBook::for($company, $year);
-        $out = [...$this->documents($company, $year), ...$this->papers($company, $year)];
+        $out = [...$this->documents($company, $year, $book, $end), ...$this->papers($company, $year)];
 
         $kept = AuditFinding::withoutGlobalScopes()->where('company_id', $company->id)->where('year', $year)->get()->keyBy('key');
         foreach ($out as &$f) {
@@ -61,7 +61,7 @@ final class Findings
     }
 
     /** The documents: their balances against the books, and their problems still open. */
-    private function documents(Company $company, int $year): array
+    private function documents(Company $company, int $year, ?TrialBalanceBook $book, string $end): array
     {
         $files = ClientFile::withoutGlobalScopes()->where('company_id', $company->id)->where('from_client', true)
             ->whereHas('documentRequest', fn ($q) => $q->withoutGlobalScopes()->where('year', $year))->with(['documentRequest' => fn ($q) => $q->withoutGlobalScopes()])->orderBy('id')->get();
@@ -69,7 +69,11 @@ final class Findings
         foreach ($files as $file) {
             $review = (array) $file->review;
             $source = ['type' => 'document', 'id' => $file->id, 'name' => $file->original_name, 'request' => $file->documentRequest?->title];
-            foreach ((array) ($review['tb'] ?? []) as $i => $m) {
+            // Matched again with the trial balance as it is now (2026-12-21, the demo's full cycle: a document read before the trial
+            // balance was classified said «no trial balance» for good); the match kept on the review only when the balances read aren't.
+            $read = (array) ($review['read']['balances'] ?? []);
+            $matches = $read !== [] && $book !== null ? DocumentMatch::compare($book, $read, $end) : (array) ($review['tb'] ?? []);
+            foreach ($matches as $i => $m) {
                 if ($m['status'] === 'matched') {
                     continue;
                 }

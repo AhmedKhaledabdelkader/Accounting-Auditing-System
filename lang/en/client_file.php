@@ -68,6 +68,10 @@ return [
         'period' => 'Period', 'status' => 'Status', 'charged' => 'Entered in the statements', 'charged_yes' => 'Entered', 'charged_no' => 'Not entered', 'open' => 'Open the zakat calculation', 'none' => 'There are no financial statements for this client yet; start by preparing them.',
         'statuses' => ['draft' => 'Draft', 'final' => 'Final'],
     ],
+    'recalc' => [
+        'unknown' => 'Unknown recalculation.',
+        'added' => '{0} Every request it needs is already there.|{1} One request was added for the client.|[2,*] :count requests were added for the client.',
+    ],
     'prepared' => [
         'paper' => ['title' => 'Working papers', 'sub' => 'The AI reviewer prepares the working papers from the documents the client uploaded and from the trial balance; neither the accountant nor the client prepares them. The client only sends the documents asked for in «Requirements».'],
         'recalc' => ['title' => 'Recalculation', 'sub' => 'The AI reviewer reads the documents of the client and recalculates end-of-service benefits, depreciation, prepaid expenses, the receivables allowance and the payroll matching, then compares with the books; neither the accountant nor the client prepares them.'],

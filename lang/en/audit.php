@@ -56,6 +56,7 @@ return [
         'customer' => 'Reconcile the customer\'s statement with the books and find the items missing or different.',
         'supplier' => 'Reconcile the supplier\'s statement with the books: invoices or payments may be unrecorded.',
         'loan' => 'Reconcile the loan statement (principal and accrued finance cost) with the books and record the difference.',
+        'capital' => 'Match the partners\' shares with the articles of association and the capital account.',
         'related_party' => 'Ask for the related party\'s confirmation and reconcile the year\'s movement.',
         'zakat' => 'Review the zakat return/assessment against the provision and adjust it in the «Zakat and income tax» step.',
         'vat' => 'Reconcile the VAT returns with the account\'s balance.',

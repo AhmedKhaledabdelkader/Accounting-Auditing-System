@@ -1270,9 +1270,9 @@ class ClassificationService
      * the note derived again from what is left, so no note outlives the doubt it was about (a still-valid flag, the
      * file's own note keep theirs).
      */
-    public function reviewForChosenClass(array $row, array $groups): array
+    public function reviewForChosenClass(array $row, array $groups, bool $confirmed = false): array
     {
-        $row['data_flags'] = $this->flagsForChosenClass($row, $groups);
+        $row['data_flags'] = $this->flagsForChosenClass($row, $groups, $confirmed);
         // The user gave the class: no «no score» note (an internal field, left as the row had it).
         $reviewed = $this->finalizeRow(['confidence_missing' => false] + $row);
 
@@ -1411,12 +1411,16 @@ class ClassificationService
      * the class go, the user answered them; the balance is checked again against the class chosen, so a balance on that
      * class's wrong side stays flagged. Flags about the row itself (numbers, parents, use) stay as they are.
      */
-    public function flagsForChosenClass(array $row, array $groups): array
+    public function flagsForChosenClass(array $row, array $groups, bool $confirmed = false): array
     {
         $flags = array_values(array_filter($row['data_flags'] ?? [], fn ($f) => ! in_array($f['type'] ?? null, self::CLASS_DOUBTS, true)));
         [[$checked]] = $this->flagAccountMisuse([['data_flags' => $this->abnormalBalanceFlags($row, (string) $row['sub_class'], $groups)] + $row]);
+        // A bank in credit the user confirmed as a bank, the balance as it stands (2026-12-21, the full-cycle example): the
+        // flag asked «is it an overdraft?», and it shows as one; asked again, the row could never be cleared. A cash box in
+        // credit stays (it can't be), and so does a bank whose balance a later edit turned.
+        $answered = $confirmed && in_array($row['sub_class'] ?? null, config('classification.cash_classes.bank', []), true);
         foreach ($checked['data_flags'] as $f) {
-            if (in_array($f['type'], ['abnormal_opening', 'abnormal_closing', 'cash_credit'], true)) {
+            if (in_array($f['type'], ['abnormal_opening', 'abnormal_closing', 'cash_credit'], true) && ! ($answered && $f['type'] === 'cash_credit')) {
                 $flags[] = $f;
             }
         }
@@ -1754,12 +1758,21 @@ class ClassificationService
         return ($row['classification_source'] ?? null) === 'rule' || in_array('side_flip', array_column($row['data_flags'], 'type'), true);
     }
 
+    /**
+     * The difference from which a trial balance is refused: never below the 5-riyal rounding rule (2026-12-19, the
+     * accountant: «طالما الفرق اقل من خمس ريال يبقي عادي مع اي رفع ميزان»), whatever an older .env still says (1.00).
+     */
+    public static function rejectFrom(): float
+    {
+        return max((float) config('classification.reject_unbalanced_from', 5.01), (float) config('financial_statements.rounding_limit', 5) + 0.01);
+    }
+
     /** The refusal of an unbalanced trial balance: each group off and by how much. */
     private function unbalanced(array $reject): LocalizedException
     {
         return new LocalizedException(self::m('errors.unbalanced', [
             'groups' => array_map(fn ($g) => self::m('errors.unbalanced_group', ['group' => self::m("groups.{$g}"), 'diff' => self::money($reject[$g])]), array_keys($reject)),
-            'limit'  => self::money((float) config('classification.reject_unbalanced_from', 1.00)),
+            'limit'  => self::money((float) config('financial_statements.rounding_limit', 5)),
         ]));
     }
 
@@ -1774,7 +1787,7 @@ class ClassificationService
      */
     private function clearlyUnbalanced(array $extracted, array $subtotalRows, array $groups): array
     {
-        $limit = (float) config('classification.reject_unbalanced_from', 1.00);
+        $limit = self::rejectFrom();
         $tb    = array_values(array_intersect(['opening', 'period', 'closing'], $groups));
         $rows  = array_diff_key(array_map(fn ($e) => $e['account'], $extracted), $subtotalRows);
         if (! $tb || ! $rows) {
@@ -1823,7 +1836,7 @@ class ClassificationService
      */
     private function rescueParents(array $labels, array $extracted, array $dataRows, array $subtotalRows, array $zero, array $groups): array
     {
-        $limit = (float) config('classification.reject_unbalanced_from', 1.00);
+        $limit = self::rejectFrom();
         $tb    = array_values(array_intersect(['opening', 'period', 'closing'], $groups));
         $sum   = function (array $rows) use ($tb, $extracted) {
             $out = [];
@@ -2165,7 +2178,7 @@ class ClassificationService
         }
 
         $reject  = [];
-        $limit   = (float) config('classification.reject_unbalanced_from', 1.00);
+        $limit   = self::rejectFrom();
         $settled = TrialBalanceTotals::sums(array_filter($rows, fn ($r) => ! in_array(ParentRows::AMOUNTS, array_column($r['data_flags'], 'type'), true)), $groups);
         foreach (array_intersect(['opening', 'period', 'closing'], $groups) as $g) {
             $diff = round(abs($settled[$g][0] - $settled[$g][1]), 2);

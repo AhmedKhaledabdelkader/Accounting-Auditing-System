@@ -114,6 +114,9 @@ final class NotesDocx
                 case 'title':
                     if (! $notes[$n['note']]['visible']) {
                         $remove[] = $node;
+                    } elseif (($notes[$n['note']]['title_ar'] ?? '') !== '') {
+                        // The title the version shows: a line's note is named as the statements name the line (2026-12-19).
+                        $this->replaceText($dom, $xp, $node, $notes[$n['note']]['title_ar']);
                     } else {
                         $this->fill($xp, $node, $this->values);
                     }

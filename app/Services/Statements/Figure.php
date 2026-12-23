@@ -12,7 +12,7 @@ final class Figure
 {
     public const ORIGINS = [
         'trial_balance', 'trial_balance_opening', 'derived_from_movement', 'suggested_from_movement',
-        'derived', 'user_input', 'user_adjustment', 'prior_year_report', 'prior_year_trial_balance', 'prior_year_manual', 'prior_year_statements', 'missing',
+        'derived', 'user_input', 'user_adjustment', 'prior_year_report', 'prior_year_trial_balance', 'prior_year_manual', 'prior_year_statements', 'party_reclassification', 'missing',
     ];
     public const STATUSES = ['ok', 'pending_confirmation', 'missing', 'check_failed'];
 

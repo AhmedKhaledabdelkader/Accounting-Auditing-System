@@ -24,7 +24,8 @@ final class ReportStatements
         $built   = $this->statements->build($report->run, $report->template_version, $options + ['prior' => $prior]);
         $built['checks'] = [...$built['checks'], ...$this->checks->period($report->period_start, $report->period_end,
             $report->comparative_start, $report->comparative_end, $options['inputs']['approval.date'] ?? null),
-            ...$this->checks->priorFileTotals($prior['file_totals'] ?? [], $built['statements'], ($report->prior_figures['expenses_shown_positive'] ?? false) === true)];
+            ...$this->checks->priorFileTotals($prior['file_totals'] ?? [], $built['statements'], ($report->prior_figures['expenses_shown_positive'] ?? false) === true, new LineCatalogue($report->template_version)),
+            ...$this->checks->chargesPresentedApart($prior, $built['statements'])];
 
         // Profit or loss in a label by its figures' sign (R11 keeps last year's lines, not a wrong sign).
         $built = ProfitLossWording::apply($built);

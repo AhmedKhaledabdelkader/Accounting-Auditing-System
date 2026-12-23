@@ -29,5 +29,5 @@ Route::get('/profitability', [\App\Http\Controllers\Api\PracticeController::clas
 // 2026-12-09 (feature 7): the knowledge library's assistant (on the office's AI provider and budget).
 Route::post('/assistant', [\App\Http\Controllers\Api\AssistantController::class, 'ask'])->middleware('can:clients.view')->middleware('ai.budget')->name('api.office.assistant');
 // 2026-12-09: the demo requests from the first page (the system admin's; the controller checks).
-Route::get('/trial-requests', [\App\Http\Controllers\Api\TrialRequestController::class, 'index'])->name('api.office.trial-requests');
-Route::put('/trial-requests/{id}', [\App\Http\Controllers\Api\TrialRequestController::class, 'update'])->whereNumber('id')->name('api.office.trial-requests.update');
+Route::get('/trial-requests', [\App\Http\Controllers\Api\TrialRequestController::class, 'index'])->middleware('can:users.manage')->name('api.office.trial-requests');
+Route::put('/trial-requests/{id}', [\App\Http\Controllers\Api\TrialRequestController::class, 'update'])->whereNumber('id')->middleware('can:users.manage')->name('api.office.trial-requests.update');

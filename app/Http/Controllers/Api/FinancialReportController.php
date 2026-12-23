@@ -24,7 +24,6 @@ use App\Services\Statements\MovementSuggester;
 use App\Services\Statements\NarrativeRenderer;
 use App\Services\Statements\NoteComparatives;
 use App\Services\Statements\OpeningCheck;
-use App\Services\Statements\ArticlesOfAssociation;
 use App\Services\Statements\ZakatCalculator;
 use App\Services\Statements\ComparableLines;
 use App\Services\Statements\ScheduleContext;
@@ -36,6 +35,7 @@ use App\Services\Statements\Figure;
 use App\Services\Statements\ReportIntake;
 use App\Services\Statements\ReportChecks;
 use App\Services\Statements\ReportSource;
+use App\Services\Statements\PartyBalances;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -460,12 +460,8 @@ class FinancialReportController extends Controller
         };
         // The Saudi and Gulf owners' share: the accountant's answer, else the owners' (the articles of association's partners, notes 10–12;
         // a sole proprietorship is a Saudi's: all of it).
-        $inputs = (array) ($report->zakat_tax['inputs'] ?? []);
-        $share = isset($inputs['saudi_share']) ? null : ArticlesOfAssociation::zakatShare($report->company?->owners() ?? []);
-        if ($share !== null) {
-            $inputs['saudi_share'] = $share;
-        }
-        $calc = ZakatCalculator::of($built['statements'], $inputs,
+        $answers = ZakatCalculator::answers($report, $built['schedules']);
+        $calc = ZakatCalculator::of($built['statements'], $answers['inputs'],
             ['start' => $report->period_start->format('Y-m-d'), 'end' => $report->period_end->format('Y-m-d')],
             ['zakat_source' => $zakatSource, 'tax_source' => $taxSource, 'applied' => $applied]);
         $adopt = (array) ($report->zakat_tax['adopt'] ?? []);
@@ -477,7 +473,7 @@ class FinancialReportController extends Controller
             'income_tax' => ['calculated' => $calc['income_tax']['amount'], 'booked' => round((float) ($books['income_tax'] ?? 0.0), 2), 'manual' => isset($manual['income_tax']) ? (float) $manual['income_tax'] : null],
         ];
         $calc['in_statements'] = ['zakat' => round($booked('is.zakat'), 2) + 0.0, 'income_tax' => round($booked('is.income_tax'), 2) + 0.0];
-        $calc['saudi_share_from'] = isset($report->zakat_tax['inputs']['saudi_share']) ? 'user' : ($share !== null ? $report->company->ownersSource() : 'default');
+        $calc['saudi_share_from'] = $answers['share_from'];
         // FE-04 (2026-12-04): zakat or income tax is decided by the owners: the articles of association's partners (their
         // nationalities and shares), or a sole proprietorship's owner. A company whose articles aren't in yet is not charged
         // (nothing posted, the zakat step not complete) until they are: an assumed 100% is no longer charged.
@@ -492,6 +488,20 @@ class FinancialReportController extends Controller
             $calc['warnings'][] = 'post_closing_tb';
         }
         $calc['entry'] = $this->zakatEntry($report, $built, $calc);
+        // 2026-12-21 (the demo's full cycle): the provisions formed in the year (end of service, the receivables' impairment, others),
+        // and what was used of them, as the notes show them: the adjusted profit adds the one and takes off the other (they are
+        // allowed when paid or written off, not when formed). Shown, and said while the profit is not adjusted at all.
+        // Since the user's decision the same day, what was formed is added by itself (ZakatCalculator::answers), and that is said; what was
+        // used of them is the accountant's to take off.
+        $calc['provisions'] = $answers['provisions'];
+        $calc['profit_additions_from'] = $answers['additions_from'];
+        if ($answers['additions_from'] === 'provisions') {
+            $calc['warnings'][] = 'provisions_added';
+            $answers['provisions']['used'] > 0.005 && abs($calc['inputs']['profit_deductions']) < 0.005 && $calc['warnings'][] = 'provisions_used';
+        } elseif (round($answers['provisions']['formed'] - $answers['provisions']['used'], 2) > 0.005 && abs($calc['inputs']['profit_additions']) < 0.005
+            && abs($calc['inputs']['profit_deductions']) < 0.005) {
+            $calc['warnings'][] = 'provisions_not_adjusted';
+        }
 
         return $calc;
     }
@@ -1530,6 +1540,65 @@ class FinancialReportController extends Controller
         return response()->json($this->state($report->fresh(), $report->run));
     }
 
+    /** Reads the analyses again (PartyBalances::refresh); whether the report's party analysis changed. */
+    private function refreshParties(FinancialReport $report, array $built): bool
+    {
+        try {
+            $rows = app(ReportSource::class)->result($report->run)['data'] ?? [];
+
+            return app(PartyBalances::class)->refresh($report, $rows, $built['profile'], new LineCatalogue($report->template_version));
+        } catch (\Throwable $e) {
+            report($e);   // an unreadable upload never stops the statements
+
+            return false;
+        }
+    }
+
+    /** The party analysis as the page shows it: each kind with its lines' names and whether its entries are applied. */
+    private static function partyAnalysisShown(FinancialReport $report): array
+    {
+        $state = (array) ($report->party_analysis ?? []);
+        $catalogue = new LineCatalogue($report->template_version);
+        $kinds = [];
+        foreach ((array) ($state['kinds'] ?? []) as $kind => $a) {
+            $named = fn (?string $line) => $line !== null && $catalogue->has($line) ? $catalogue->label($line) : null;
+            $a['parties'] = array_map(fn ($p) => $p + ['line_label' => $named($p['line'])], $a['parties'] ?? []);
+            $a['entries'] = array_map(fn ($e) => $e + ['line_label' => $named($e['line'])], $a['entries'] ?? []);
+            $kinds[$kind] = $a + ['accepted' => PartyBalances::isAccepted($state, $kind), 'decision' => $state['decisions'][$kind] ?? null];
+        }
+
+        return ['kinds' => (object) $kinds];
+    }
+
+    /**
+     * The accountant accepts a kind's reclassification entries per party (the analysis must tie to the trial balance), or
+     * takes the acceptance back. Accepted for the analysis as it is: a new analysis waits for its own acceptance.
+     */
+    public function partyAnalysis(Request $request, string $id): JsonResponse
+    {
+        $request->validate(['kind' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(PartyBalances::kinds()))],
+            'decision' => ['required', 'string', \Illuminate\Validation\Rule::in(['accept', 'undo'])]]);
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $kind = $request->input('kind');
+        $state = (array) ($report->party_analysis ?? []);
+        $a = $state['kinds'][$kind] ?? null;
+        if ($request->input('decision') === 'accept') {
+            if (($a['status'] ?? null) !== 'reconciled' || ($a['entries'] ?? []) === []) {
+                return response()->json(['message' => __('report_messages.errors.party_not_reconciled'),
+                    'errors' => ['kind' => [__('report_messages.errors.party_not_reconciled')]]], 422);
+            }
+            $state['decisions'][$kind] = ['status' => 'accepted', 'fingerprint' => $a['fingerprint'], 'by' => $request->user()?->id, 'at' => now()->toIso8601String()];
+        } else {
+            unset($state['decisions'][$kind]);
+        }
+        $report->update(['party_analysis' => $state, 'last_computed_at' => now()]);
+
+        return response()->json($this->state($report->fresh(), $report->run));
+    }
+
     public function updateAcknowledgements(Request $request, string $id): JsonResponse
     {
         $request->validate([
@@ -1906,6 +1975,11 @@ class FinancialReportController extends Controller
     private function state(FinancialReport $report, ClassificationRun $run): array
     {
         $built = $this->statements->build($report);
+        // The customers' and suppliers' analyses (2026-12-21): read again from the client's uploads, the missing ones asked
+        // for; the statements built again when that changed what they show. A final report is left as it was issued.
+        if ($report->status === FinancialReport::DRAFT && $this->refreshParties($report, $built)) {
+            $built = $this->statements->build($report);
+        }
         [$report, $built] = $this->autoCharge($report, $built);
         $names = array_column(array_map(fn ($r) => [$r['row'], ['account_number' => $r['account_number'] ?? null, 'account_name' => $r['account_name'] ?? null]], $run->result['data']), 1, 0);
         $named = fn (array $items) => array_values(array_map(fn ($i) => $i + ($names[$i['row']] ?? ['account_number' => null, 'account_name' => null]), $items));
@@ -1975,6 +2049,9 @@ class FinancialReportController extends Controller
             'zakat_base'        => $built['zakat_base'] ?? null,
             // The zakat and income tax of the year, calculated from the statements (ZakatCalculator) with the accountant's answers.
             'zakat_tax'         => $this->zakatTax($report, $built),
+            // The customers' and suppliers' analyses per party (PartyBalances): each kind's file, its tie to the trial
+            // balance, its parties (side, line, related party and where it was found) and its reclassification entries.
+            'party_analysis'    => self::partyAnalysisShown($report),
             'comparative'       => [
                 'source'           => $built['comparative']['source'],
                 'prior_report_id'  => $report->prior_report_id,

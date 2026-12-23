@@ -15,7 +15,7 @@ use App\Support\ImportNormalizer;
  */
 final class TrialBalanceBook
 {
-    /** @param list<array{row: int, number: string, name: string, main: string, sub: string, balance: float}> $accounts */
+    /** @param list<array{row: int, number: string, name: string, main: string, sub: string, balance: float, income: bool}> $accounts */
     private function __construct(public readonly string $runId, public readonly bool $latest, public readonly array $accounts) {}
 
     public static function for(Company $company, int $year): ?self
@@ -41,6 +41,7 @@ final class TrialBalanceBook
             }
             $accounts[] = ['row' => (int) ($r['row'] ?? 0), 'number' => trim((string) ($r['account_number'] ?? '')), 'name' => trim((string) ($r['account_name'] ?? '')),
                 'main' => (string) ($r['main_class'] ?? ''), 'sub' => (string) ($r['sub_class'] ?? ''),
+                'income' => preg_match('/الدخل|الأرباح والخسائر|income|profit/iu', (string) ($r['financial_statement'] ?? '')) === 1,
                 'balance' => round((float) ($r['closing_debit'] ?? 0) - (float) ($r['closing_credit'] ?? 0), 2)];
         }
 
@@ -49,7 +50,10 @@ final class TrialBalanceBook
 
     /**
      * The accounts classified under any of the classes (a sub class or a main class; a class's words are enough). `subOnly`: the sub
-     * class only («مصروفات مدفوعة مقدماً» is also part of a main class «…وأرصدة مدينة أخرى» that holds much more).
+     * class only («مصروفات مدفوعة مقدماً» is also part of a main class «…وأرصدة مدينة أخرى» that holds much more). What is matched is
+     * a balance, so the income statement's accounts are never in it (2026-12-21, the demo's full cycle: «الأصول الثابتة» took in the
+     * depreciation expense, sub class «إهلاك الأصول الثابتة», and the gain on a sale, «أرباح بيع أصول ثابتة»: the net book value
+     * compared with was 198,500, not 139,600).
      */
     public function in(array $classes, bool $subOnly = false): array
     {
@@ -59,6 +63,9 @@ final class TrialBalanceBook
         }
 
         return array_values(array_filter($this->accounts, function ($a) use ($wanted, $subOnly) {
+            if ($a['income'] ?? false) {
+                return false;
+            }
             $sub = ImportNormalizer::text($a['sub']);
             $main = ImportNormalizer::text($a['main']);
             foreach ($wanted as $w) {

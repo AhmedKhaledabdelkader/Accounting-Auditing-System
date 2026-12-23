@@ -41,7 +41,9 @@ class EnsureFileOpen
         } elseif ($kind === 'financial-reports' && $paper !== null && ($report = FinancialReport::find($id)) !== null && $report->period_end) {
             [$companyId, $year] = [$report->company_id, (int) $report->period_end->format('Y')];
         }
-        if ($companyId !== null && $year !== null && FileClosure::closed($companyId, $year)) {
+        // The archive's own sign-off is the review of the closed file, so it is made after the closure (2026-12-21).
+        $archiveSign = $kind === 'clients' && implode('/', array_slice($segments, $base + 3)) === 'engagement/steps/archive/sign';
+        if ($companyId !== null && $year !== null && ! $archiveSign && FileClosure::closed($companyId, $year)) {
             $closure = \App\Models\AuditPlan::withoutGlobalScopes()->where('company_id', $companyId)->where('year', $year)->value('closure');
             $closure = is_string($closure) ? json_decode($closure, true) : (array) $closure;
 

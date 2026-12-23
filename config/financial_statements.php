@@ -248,6 +248,36 @@ return [
                 ['main_class' => null, 'sub_class' => 'جاري الشريك', 'side' => 'debit', 'line' => 'sofp.due_from_related_parties'],
             ],
 
+            // 2026-12-20 (the accountant: «مدخليش المدين مع الدائن و العكس صحيح كل واحد يبقي لوحده»; the office's approved
+            // statements of التوجه الحديث 2025): no balance-sheet line nets a debit against a credit. An account whose balance is
+            // the other side of its line's goes, by itself, to the line of that side (after the side rules above): a supplier in
+            // debit is an advance to suppliers, a customer in credit an advance from customers, a related party by its side, an
+            // accrual in debit another receivable. Never a contra account (an allowance for doubtful debts, accumulated
+            // depreciation): it is deducted on its own line, as the statements print «يخصم: مخصص ديون مشكوك في تحصيلها».
+            'opposite_lines' => [
+                'sofp.trade_receivables'                  => 'sofp.contract_liabilities',
+                'sofp.contract_assets'                    => 'sofp.contract_liabilities',
+                'sofp.prepayments_other_receivables'      => 'sofp.accruals_other_payables',
+                'sofp.due_from_related_parties'           => 'sofp.due_to_related_parties',
+                'sofp.cash'                               => 'sofp.bank_overdraft',
+                'sofp.murabaha_deposits'                  => 'sofp.bank_overdraft',
+                'sofp.trade_payables'                     => 'sofp.prepayments_other_receivables',
+                'sofp.accruals_other_payables'            => 'sofp.prepayments_other_receivables',
+                'sofp.contract_liabilities'               => 'sofp.trade_receivables',
+                'sofp.due_to_related_parties'             => 'sofp.due_from_related_parties',
+                'sofp.due_to_related_parties_non_current' => 'sofp.due_from_related_parties',
+                'sofp.partners_current_liability'         => 'sofp.due_from_related_parties',
+                'sofp.bank_overdraft'                     => 'sofp.cash',
+                'sofp.zakat_provision'                    => 'sofp.prepayments_other_receivables',
+                'sofp.income_tax_provision'               => 'sofp.prepayments_other_receivables',
+                'sofp.dividends_payable'                  => 'sofp.prepayments_other_receivables',
+            ],
+
+            // 2026-12-20: a contra account larger than its line (an allowance for doubtful debts above the customers' balances)
+            // leaves the line at nil; its excess is a credit and is presented on the credit side, here, never as an asset in
+            // brackets. A warning asks for the adjusting entry (LineMapper::capContras, ReportChecks contra_excess).
+            'contra_excess_line' => 'sofp.other_provisions',
+
             // Function → line (expenses by function, Q4).
             'functions' => [
                 'cost'          => 'is.cost_of_revenue',
@@ -314,7 +344,8 @@ return [
                     'charge' => ['main_classes' => ['مصروف الزكاة الشرعية']]],
                 'other_provisions' => ['kind' => 'provision', 'line' => 'sofp.other_provisions', 'increase' => 'charge', 'decrease' => 'used',
                     'charge' => ['tag' => 'provision_charge']],
-                'receivables_impairment' => ['kind' => 'provision', 'sub_classes' => ['مخصص ديون مشكوك في تحصيلها'], 'increase' => 'charge', 'decrease' => 'written_off',
+                // `note_line`: the line whose note in last year's statements prints its movement (2026-12-21: it was never read).
+                'receivables_impairment' => ['kind' => 'provision', 'sub_classes' => ['مخصص ديون مشكوك في تحصيلها'], 'note_line' => 'sofp.trade_receivables', 'increase' => 'charge', 'decrease' => 'written_off',
                     'charge' => ['sub_classes' => ['مصروف ديون مشكوك في تحصيلها']], 'reversal' => ['sub_classes' => ['رد خسائر الانخفاض']]],
                 'dividends_payable' => ['kind' => 'provision', 'line' => 'sofp.dividends_payable', 'increase' => 'declared', 'decrease' => 'paid', 'counterpart' => false],
 
@@ -563,6 +594,16 @@ return [
                 'policy_associates'          => ['sofp.associates'],
                 'policy_cwip'                => ['ppe:cwip'],
                 'policy_leases_lessee'       => ['sofp.lease_liabilities_non_current', 'sofp.lease_liabilities_current'],
+                // 2026-12-19 (the accountant: «اي حاجة لا تنطبق علي الشركة ميحطهاش»): the policies the template printed for every
+                // company now show only with their lines, like the ones above.
+                'policy_receivables'         => ['sofp.trade_receivables', 'sofp.prepayments_other_receivables', 'sofp.due_from_related_parties'],
+                'policy_payables'            => ['sofp.trade_payables', 'sofp.accruals_other_payables', 'sofp.due_to_related_parties', 'sofp.due_to_related_parties_non_current'],
+                'policy_loans'               => ['sofp.murabaha_loans_non_current', 'sofp.murabaha_loans_current', 'sofp.bank_overdraft'],
+                'policy_employee_benefits'   => ['sofp.employee_benefits'],
+                'policy_revenue'             => ['is.revenue', 'sofp.contract_assets', 'sofp.contract_liabilities'],
+                'policy_cost_of_revenue'     => ['is.cost_of_revenue'],
+                'estimate_useful_lives'      => ['sofp.ppe', 'sofp.intangible_assets'],
+                'estimate_receivables'       => ['sofp.trade_receivables', 'sofp.prepayments_other_receivables'],
             ],
 
             // The cost-of-revenue build-up of a periodic inventory system (Q32, block cost_periodic_inventory): the

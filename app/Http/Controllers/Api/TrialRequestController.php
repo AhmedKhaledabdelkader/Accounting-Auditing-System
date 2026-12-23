@@ -70,6 +70,10 @@ class TrialRequestController extends Controller
             return response()->json(['message' => 'Forbidden'], 403);
         }
         $data = $request->validate(['status' => ['required', Rule::in(self::STATUSES)], 'note' => ['nullable', 'string', 'max:2000']]);
+        // An unknown request: 404, as documented (2026-12-21: it answered 200 having changed nothing).
+        if (! DB::table('trial_requests')->where('id', $id)->exists()) {
+            return response()->json(['message' => __('api_engagement.not_found.trial_request')], 404);
+        }
         DB::table('trial_requests')->where('id', $id)->update(['status' => $data['status'], 'note' => $data['note'] ?? null, 'updated_at' => now()]);
 
         return $this->index($request);

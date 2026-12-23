@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\FindingsController;
 use App\Http\Controllers\Api\LettersController;
 use App\Http\Controllers\Api\MaterialityController;
 use App\Http\Controllers\Api\PreparedPaperController;
+use App\Http\Controllers\Api\RecalculationsController;
 use App\Http\Controllers\Api\ProceduresController;
 use App\Http\Controllers\Api\RequestsController;
 use App\Http\Controllers\Api\RisksController;
@@ -38,6 +39,10 @@ Route::post('/{id}/follow-up/send', [ClientFollowUpController::class, 'send'])->
 Route::post('/{id}/follow-up/replies', [ClientFollowUpController::class, 'reply'])->middleware('can:clients.manage')->middleware('ai.budget')->name('api.clients.follow-up.reply');
 Route::get('/{id}/prepared-papers', [PreparedPaperController::class, 'index'])->middleware('can:clients.view')->name('api.clients.papers');
 Route::post('/{id}/prepared-papers', [PreparedPaperController::class, 'prepare'])->middleware('can:clients.manage')->middleware('ai.budget')->middleware('once')->name('api.clients.papers.prepare');
+// «إعادة الاحتساب» in the client's requests: each recalculation explained with the requests it is prepared from (RecalcGuide).
+Route::get('/{id}/recalculations', [RecalculationsController::class, 'index'])->middleware('can:clients.view')->name('api.clients.recalculations');
+Route::get('/{id}/recalculations/{key}', [RecalculationsController::class, 'show'])->where('key', '[a-z_]+')->middleware('can:clients.view')->name('api.clients.recalculations.show');
+Route::post('/{id}/recalculations/{key}/requests', [RecalculationsController::class, 'addRequests'])->where('key', '[a-z_]+')->middleware('can:clients.manage')->middleware('once')->name('api.clients.recalculations.requests');
 // The audit findings: the documents and the recalculations matched with the trial balance, and the accountant's word on each.
 Route::get('/{id}/findings', [FindingsController::class, 'index'])->middleware('can:clients.view')->name('api.clients.findings');
 Route::get('/{id}/findings/export', [FindingsController::class, 'export'])->middleware('can:clients.view')->name('api.clients.findings.export');

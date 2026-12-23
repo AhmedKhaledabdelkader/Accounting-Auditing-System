@@ -46,7 +46,7 @@ final class Recalculations
                 ['name', 'اسم الأصل', 'text'], ['category', 'البند / الفئة', 'text'], ['cost', 'تكلفة الشراء', 'num'], ['additions', 'الإضافات', 'num'], ['disposals', 'الاستبعادات', 'num'],
                 ['bought', 'تاريخ الشراء', 'date'], ['rate', 'نسبة الإهلاك (مثال 10%)', 'num'], ['opening', 'مجمع الإهلاك أول المدة', 'num'], ['disposal_dep', 'مجمع إهلاك الاستبعادات', 'num'],
                 ['total', 'إجمالي قيمة الأصل', 'calc', '=IF({name}{r}="","",{cost}{r}+{additions}{r}-{disposals}{r})'],
-                ['charge', 'إهلاك العام', 'calc', '=IF({name}{r}="","",MAX(0,MIN({total}{r},{total}{r}*{rate}{r}*($D$4-{bought}{r})/365)-{opening}{r}))'],
+                ['charge', 'إهلاك العام', 'calc', '=IF({name}{r}="","",MAX(0,MIN({total}{r},{total}{r}*IF({rate}{r}>1,{rate}{r}/100,{rate}{r})*($D$4-{bought}{r})/365)-{opening}{r}))'],
                 ['closing', 'مجمع الإهلاك آخر المدة', 'calc', '=IF({name}{r}="","",{opening}{r}+{charge}{r}-{disposal_dep}{r})'],
                 ['nbv', 'الصافي (إعادة الاحتساب)', 'calc', '=IF({name}{r}="","",{total}{r}-{closing}{r})'],
                 ['book', 'الصافي حسب الدفاتر', 'num'],
@@ -87,6 +87,44 @@ final class Recalculations
         }
 
         return $out;
+    }
+
+    /**
+     * The rows read, put the way the paper's formulas take them (2026-12-21, the demo's full cycle): a depreciation rate
+     * written as a percentage (10 for 10%) as its fraction, else the year's charge was the whole cost; an asset bought within
+     * the period has its cost as the year's addition, once (the register's cost and the invoices' addition of one asset, read
+     * from two files, are the same money). An asset gone within the period (its disposals the whole of its cost) has nothing charged on
+     * it by the paper, so what is removed with it is its opening accumulated depreciation: its net book value nil, whatever the
+     * register's accumulated depreciation to the date of the sale.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    public static function tidy(string $key, array $rows, string $periodStart): array
+    {
+        if ($key !== 'depreciation') {
+            return $rows;
+        }
+        foreach ($rows as &$r) {
+            if (is_numeric($r['rate'] ?? null) && (float) $r['rate'] > 1) {
+                $r['rate'] = round((float) $r['rate'] / 100, 6);
+            }
+            $bought = is_string($r['bought'] ?? null) ? substr($r['bought'], 0, 10) : null;
+            if ($bought !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bought) && $bought >= $periodStart && is_numeric($r['cost'] ?? null) && (float) $r['cost'] > 0) {
+                $added = is_numeric($r['additions'] ?? null) ? (float) $r['additions'] : 0.0;
+                if ($added == 0.0) {
+                    $r['additions'] = (float) $r['cost'];
+                }
+                if ($added == 0.0 || abs($added - (float) $r['cost']) < 0.01) {
+                    $r['cost'] = null;
+                }
+            }
+            $total = (float) ($r['cost'] ?? 0) + (float) ($r['additions'] ?? 0);
+            if ($total > 0 && is_numeric($r['disposals'] ?? null) && (float) $r['disposals'] >= $total - 0.01) {
+                $r['disposal_dep'] = (float) ($r['opening'] ?? 0);
+            }
+        }
+
+        return $rows;
     }
 
     public static function has(string $key): bool

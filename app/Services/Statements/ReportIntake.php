@@ -51,7 +51,7 @@ final class ReportIntake
      */
     public function fields(LayoutProfile $profile, array $mapping, float $tbZakat, float $entriesZakat, ?float $profitBeforeZakat, array $inputs, LineCatalogue $catalogue,
         array $schedules = [], float $longTermLoans = 0.0, bool $overdraft = false, float $retainedMovement = 0.0, ?string $priorPartners = null,
-        array $tbProceeds = []): array
+        array $tbProceeds = [], ?float $allowanceBook = null): array
     {
         $tolerance = (float) config('classification.balance_tolerance', 0.01);
         $fields    = [];
@@ -99,6 +99,13 @@ final class ReportIntake
         // Q36: the part of long-term loans due within 12 months.
         if ($longTermLoans > $tolerance) {
             $fields[] = $this->field('loans.current_portion', 'number', true);
+        }
+
+        // 2026-12-21: the receivables' allowance after re-measurement (expected credit losses), when the trial balance has
+        // one: the difference from the books is posted (a reversal or a charge). Empty: the allowance as the books have it.
+        if ($allowanceBook !== null) {
+            $fields[] = $this->field('receivables.allowance', 'number', false, ['check' => 'contra_excess',
+                'help' => Phrase::make('report_messages.intake.receivables.allowance.help', ['book' => number_format($allowanceBook, 2)])]);
         }
 
         // Q25: an overdraft that is part of cash management counts in cash in the cash flow (no by default).
@@ -279,7 +286,7 @@ final class ReportIntake
                     ? (is_string($value) && mb_strlen($value) <= 20 && UsefulLife::read($value) !== null ? null : self::error('useful_life'))
                     : (is_string($value) && mb_strlen(trim($value)) >= 3 && mb_strlen($value) <= ($max = self::maxLength($key)) ? null : self::error('text_length', ['max' => $max])),
             };
-            if ($error === null && (str_ends_with($key, '.disposal_proceeds') || in_array($key, ['loans.current_portion', 'supplier_finance.carrying_amount', 'supplier_finance.paid_by_provider'], true)) && $value < 0) {
+            if ($error === null && (str_ends_with($key, '.disposal_proceeds') || in_array($key, ['loans.current_portion', 'supplier_finance.carrying_amount', 'supplier_finance.paid_by_provider', 'receivables.allowance'], true)) && $value < 0) {
                 $error = self::error('not_negative');
             }
             if ($error === null && $key === 'zakat.charge' && $value <= 0) {
