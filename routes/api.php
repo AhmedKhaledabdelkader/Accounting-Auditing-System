@@ -22,10 +22,29 @@ Route::middleware(['auth:sanctum', 'active', 'ai.payer', 'throttle:api', 'thrott
     Route::get('engagements/{id}/status', [\App\Http\Controllers\Api\EngagementController::class, 'status'])->middleware('can:clients.view')->name('api.engagements.status');
     Route::prefix('account')->group(base_path('routes/apis/account.php'));
     Route::prefix('office')->group(base_path('routes/apis/office.php'));
+    // 2026-12-25: the client's own portal (React): their company's documents only, whatever the id.
+    Route::prefix('portal')->middleware('can:portal.use')->controller(\App\Http\Controllers\Api\PortalController::class)->group(function () {
+        Route::get('/', 'show')->name('api.portal.show');
+        Route::post('requests/{id}/files', 'upload')->whereNumber('id')->name('api.portal.requests.upload');
+        Route::put('requests/{id}/declare', 'declare')->whereNumber('id')->name('api.portal.requests.declare');
+        Route::get('requests/{id}/letter', 'letter')->whereNumber('id')->name('api.portal.requests.letter');
+        Route::get('files/{id}', 'download')->whereNumber('id')->name('api.portal.files.download');
+        Route::delete('files/{id}', 'destroyFile')->whereNumber('id')->name('api.portal.files.destroy');
+        Route::post('archive', 'archive')->name('api.portal.archive');
+        Route::get('messages', 'messages')->name('api.portal.messages');
+        Route::post('messages', 'send')->name('api.portal.messages.send');
+    });
+    // 2026-12-24: the dashboard of the system's owner (the platform's office only): the accounting offices and their owners.
+    Route::prefix('platform')->middleware('can:offices.manage')->controller(\App\Http\Controllers\Api\PlatformController::class)->group(function () {
+        Route::get('overview', 'overview')->name('api.platform.overview');
+        Route::post('offices', 'store')->middleware('once')->name('api.platform.offices.store');
+        Route::put('offices/{id}', 'update')->whereNumber('id')->middleware('once')->name('api.platform.offices.update');
+        Route::put('offices/{id}/owners/{user}/password', 'ownerPassword')->whereNumber(['id', 'user'])->name('api.platform.owners.password');
+    });
     // The classification tree, as the classifier page has it; «apply to the group» (a client's code prefix → a rule).
     Route::get('taxonomy', [\App\Http\Controllers\Api\TaxonomyController::class, 'index'])->middleware('can:classify.view')->name('api.taxonomy');
-    Route::post('classification-rules/code-groups', [\App\Http\Controllers\Api\CodeGroupsController::class, 'store'])->middleware('can:taxonomy.manage')->name('api.code-groups.store');
-    Route::delete('classification-rules/code-groups/{mark}', [\App\Http\Controllers\Api\CodeGroupsController::class, 'destroy'])->middleware('can:taxonomy.manage')->name('api.code-groups.destroy');
+    Route::post('classification-rules/code-groups', [\App\Http\Controllers\Api\CodeGroupsController::class, 'store'])->middleware('can:classify.correct')->name('api.code-groups.store');
+    Route::delete('classification-rules/code-groups/{mark}', [\App\Http\Controllers\Api\CodeGroupsController::class, 'destroy'])->middleware('can:classify.correct')->name('api.code-groups.destroy');
 });
 
 // Before signing in (the sign-up page): the roles a new account may ask for. Limited like the sign-in.
@@ -33,3 +52,4 @@ Route::get('signup/roles', [\App\Http\Controllers\Api\SignupController::class, '
 
 // 2026-12-09: the first page's «ابدأ تجربتك الآن» (no account). At most 5 requests per 10 minutes per visitor.
 Route::post('trial-requests', [\App\Http\Controllers\Api\TrialRequestController::class, 'store'])->middleware('throttle:5,10')->name('api.trial-requests.store');
+Route::get('fx-rate', [\App\Http\Controllers\Api\FxRateController::class, 'show'])->middleware(['auth:sanctum', 'active', 'throttle:api'])->name('api.fx-rate');

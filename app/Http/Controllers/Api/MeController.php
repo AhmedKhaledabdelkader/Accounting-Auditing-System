@@ -34,6 +34,8 @@ class MeController extends Controller
             'locale' => $user->locale ?: config('app.locale'),
             'status' => $user->status,
             'kind' => $user->isClient() ? 'client' : 'staff',
+            // 2026-12-24: whose dashboard opens (super_admin, office_owner, employee, client).
+            'account_type' => $user->accountType(),
             'is_admin' => $user->isAdmin(),
             'office' => $office ? ['id' => $office->id, 'code' => $office->code, 'name_ar' => $office->name_ar, 'name_en' => $office->name_en, 'is_platform' => (bool) $office->is_platform] : null,
             'company' => $company ? ['id' => $company->id, 'name_ar' => $company->name_ar] : null,

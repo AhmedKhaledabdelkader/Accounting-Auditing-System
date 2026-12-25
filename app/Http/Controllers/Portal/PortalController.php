@@ -15,10 +15,13 @@ class PortalController extends Controller
 {
     public function __construct(private readonly Workspace $workspace) {}
 
-    public function home(Request $request): View
+    public function home(Request $request): View|RedirectResponse
     {
         $company = $request->user()->company;
         abort_unless($company, 403);
+        if (config('portal.react')) {
+            return redirect()->away(rtrim((string) config('app.frontend_url'), '/').'/portal');
+        }
         $years = Workspace::years($company);
         $year = (int) $request->query('year', $years[0]);
         $requests = DocumentRequest::where('company_id', $company->id)->where('year', $year)->with('files')->orderBy('position')->orderBy('id')->get();

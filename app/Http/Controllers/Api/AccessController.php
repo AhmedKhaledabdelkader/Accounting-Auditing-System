@@ -42,7 +42,7 @@ class AccessController extends Controller
         $files = EngagementMember::withoutGlobalScopes()->whereIn('user_id', $users->pluck('id'))->selectRaw('user_id, count(*) as n')->groupBy('user_id')->pluck('n', 'user_id');
 
         return response()->json([
-            'users' => $users->map(fn (User $u) => $this->user($u, (int) ($files[$u->id] ?? 0)))->values()->all(),
+            'users' => $users->map(fn (User $u) => self::present($u, (int) ($files[$u->id] ?? 0)))->values()->all(),
             'counts' => ['pending' => $users->where('status', User::PENDING)->count(), 'active' => $users->where('status', User::ACTIVE)->count(),
                 'disabled' => $users->where('status', User::DISABLED)->count()],
         ]);
@@ -60,6 +60,11 @@ class AccessController extends Controller
             'status' => ['required', Rule::in([User::PENDING, User::ACTIVE, User::DISABLED])],
         ]);
         $data['role_id'] ??= $user->role_id;
+        OfficeDashboardController::mayTouch($request->user(), $user, 'status');
+        OfficeDashboardController::mayGive($request->user(), Role::find($data['role_id']));
+        if ($data['status'] === User::ACTIVE && $user->status !== User::ACTIVE && ($full = $user->office?->noRoomFor('users'))) {
+            throw ValidationException::withMessages(['status' => $full]);
+        }
         if ($data['status'] === User::ACTIVE && ! $data['role_id']) {
             throw ValidationException::withMessages(['role_id' => __('access.role_required')]);
         }
@@ -74,10 +79,10 @@ class AccessController extends Controller
             AccessChange::record('user', $user->id, $user->name, 'user_changed', $before, $after);
         }
         if ($user->status !== User::ACTIVE) {
-            $user->tokens()->delete();
+            $user->signOutEverywhere();
         }
 
-        return response()->json(['message' => __('access.saved'), 'user' => $this->user($user, EngagementMember::withoutGlobalScopes()->where('user_id', $user->id)->count())]);
+        return response()->json(['message' => __('access.saved'), 'user' => self::present($user, EngagementMember::withoutGlobalScopes()->where('user_id', $user->id)->count())]);
     }
 
     /** The office code and the sign-up link to send to a new member (they join pending, the admin approves). */
@@ -99,7 +104,9 @@ class AccessController extends Controller
 
     public function roles(Request $request): JsonResponse
     {
-        $roles = Role::where('is_client', false)->withCount('users')->orderByDesc('is_admin')->orderBy('id')->get();
+        // The counts are the office's own; the platform's, which manages the roles, counts every office's users.
+        $all = $request->user()->hasPermission('roles.manage');
+        $roles = Role::forOffice($request->user()->office)->withCount(['users' => fn ($q) => $all ? $q : $q->where('office_id', $request->user()->office_id)])->get();
         $groups = [];
         foreach (config('permissions') as $group => $keys) {
             $groups[] = ['key' => $group, 'name' => __("permissions.groups.{$group}"),
@@ -151,7 +158,7 @@ class AccessController extends Controller
 
     public function log(Request $request): JsonResponse
     {
-        $data = $request->validate(['subject' => ['nullable', Rule::in(['user', 'role', 'team'])], 'company_id' => ['nullable', 'uuid'],
+        $data = $request->validate(['subject' => ['nullable', Rule::in(['user', 'role', 'team', 'office'])], 'company_id' => ['nullable', 'uuid'],
             'per_page' => ['nullable', 'integer', 'between:1,100']]);
         // Role changes are shared by every office: each office sees them.
         $page = AccessChange::withoutGlobalScopes()->where(fn ($q) => $q->where('office_id', $request->user()->office_id)->orWhere('subject', 'role'))
@@ -234,7 +241,8 @@ class AccessController extends Controller
         ];
     }
 
-    private function user(User $u, int $files): array
+    /** A member of the office's staff, as the lists show them. */
+    public static function present(User $u, int $files): array
     {
         return [
             'id' => $u->id, 'name' => $u->name, 'username' => $u->username, 'email' => $u->email, 'status' => $u->status,

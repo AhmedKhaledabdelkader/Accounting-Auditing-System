@@ -14,8 +14,7 @@
       <strong>{{ __('portal.ws.cred_title') }}</strong>
       <span>{{ __('portal.ws.cred_once') }}</span>
       <dl class="cred">
-        <dt>{{ __('portal.ws.cred_link') }}</dt><dd>{{ url('/login') }}?office={{ $office?->code }}</dd>
-        <dt>{{ __('portal.main.office_code') }}</dt><dd>{{ $office?->code }}</dd>
+        <dt>{{ __('portal.ws.cred_link') }}</dt><dd>{{ rtrim((string) config('app.frontend_url'), '/') }}/login</dd>
         <dt>{{ __('portal.form.username') }}</dt><dd>{{ $cred['username'] }}</dd>
         <dt>{{ __('portal.form.password') }}</dt><dd>{{ $cred['password'] }}</dd>
       </dl>
@@ -54,8 +53,7 @@
           @else<span class="pill">{{ __('portal.main.no_login') }}</span>@endif</summary>
         @if ($portalUser)
           <dl class="cred">
-            <dt>{{ __('portal.ws.cred_link') }}</dt><dd>{{ url('/login') }}?office={{ $office?->code }}</dd>
-            <dt>{{ __('portal.main.office_code') }}</dt><dd>{{ $office?->code }}</dd>
+            <dt>{{ __('portal.ws.cred_link') }}</dt><dd>{{ rtrim((string) config('app.frontend_url'), '/') }}/login</dd>
             <dt>{{ __('portal.form.username') }}</dt><dd>{{ $portalUser->username }}</dd>
           </dl>
           @if ($canManage)

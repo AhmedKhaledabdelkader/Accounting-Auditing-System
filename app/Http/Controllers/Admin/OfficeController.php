@@ -31,13 +31,12 @@ class OfficeController extends Controller
         $data = $request->validate([
             'name_ar' => ['required', 'string', 'max:255'], 'name_en' => ['nullable', 'string', 'max:255'],
             'code' => ['required', Office::CODE_RULE, 'unique:offices,code'],
-            'admin_name' => ['required', 'string', 'max:255'], 'admin_username' => ['required', User::USERNAME_RULE],
+            'admin_name' => ['required', 'string', 'max:255'], 'admin_username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
             'admin_password' => ['required', Password::min(8)->letters()->numbers()],
         ]);
         DB::transaction(function () use ($data) {
-            $office = Office::create(['name_ar' => $data['name_ar'], 'name_en' => $data['name_en'] ?? null, 'code' => $data['code'], 'status' => Office::ACTIVE]);
-            $role = Role::where('is_admin', true)->where('is_client', false)->orderBy('id')->first()
-                ?? Role::create(['name_ar' => 'مدير', 'name_en' => 'Admin', 'is_admin' => true, 'open_for_signup' => false]);
+            $office = Office::create(['name_ar' => $data['name_ar'], 'name_en' => $data['name_en'] ?? null, 'code' => $data['code'], 'status' => Office::ACTIVE, 'assigned_only' => true]);
+            $role = Role::officeOwner();
             User::create(['office_id' => $office->id, 'name' => $data['admin_name'], 'username' => $data['admin_username'], 'password' => $data['admin_password'],
                 'role_id' => $role->id, 'status' => User::ACTIVE, 'locale' => app()->getLocale()]);
         });

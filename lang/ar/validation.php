@@ -169,6 +169,8 @@ return [
 
     'custom' => [
         'username' => ['regex' => 'يتكون اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو . أو - أو _.', 'unique' => 'اسم المستخدم هذا مستخدم من قبل.'],
+        'owner_username' => ['regex' => 'يتكون اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو . أو - أو _.'],
+        'code' => ['regex' => 'يتكون رمز المكتب من 2 إلى 20 حرفًا إنجليزيًا صغيرًا أو رقمًا أو شرطة (-)، ويبدأ بحرف أو رقم.', 'unique' => 'رمز المكتب هذا مستخدم لمكتب آخر.'],
     ],
 
     // Arabic names of the fields the API validates. `*` stands for one key segment or row number (a line key like
@@ -180,7 +182,7 @@ return [
         'prefix' => 'بادئة الكود', 'rule_id' => 'القاعدة', 'active' => 'حالة الحساب', 'section' => 'القسم', 'title' => 'عنوان الطلب',
         'format' => 'صيغة الملف', 'note' => 'الملاحظة', 'files' => 'الملفات', 'files.*' => 'الملف',
         // Accounts and roles
-        'name' => 'الاسم', 'username' => 'اسم المستخدم', 'password' => 'كلمة المرور', 'current_password' => 'كلمة المرور الحالية', 'role_id' => 'الدور', 'permissions' => 'الصلاحيات', 'locale' => 'اللغة',
+        'code' => 'رمز المكتب', 'owner_name' => 'اسم المالك', 'owner_username' => 'اسم مستخدم المالك', 'owner_password' => 'كلمة مرور المالك', 'email' => 'البريد الإلكتروني', 'phone' => 'الهاتف', 'access_until' => 'الوصول حتى', 'max_users' => 'حد المستخدمين', 'max_companies' => 'حد الشركات', 'app_password' => 'كلمة مرور التطبيق', 'name' => 'الاسم', 'username' => 'اسم المستخدم', 'password' => 'كلمة المرور', 'current_password' => 'كلمة المرور الحالية', 'role_id' => 'الدور', 'permissions' => 'الصلاحيات', 'locale' => 'اللغة',
 
         // Taxonomy page
         'statement' => 'القائمة', 'family' => 'المجموعة', 'normal_side' => 'طبيعة الرصيد', 'line_key' => 'السطر في القائمة',

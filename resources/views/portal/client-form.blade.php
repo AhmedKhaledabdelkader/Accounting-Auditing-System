@@ -71,7 +71,7 @@
     @unless ($editing)
       <div class="panel">
         <h2>{{ __('portal.form.login') }}</h2>
-        <p class="note">{{ __('portal.form.login_hint', ['code' => $office?->code]) }}</p>
+        <p class="note">{{ __('portal.form.login_hint') }}</p>
         <div class="row">
           <div class="field"><label for="username">{{ __('portal.form.username') }}</label>
             <input id="username" name="username" value="{{ old('username') }}" dir="ltr" required autocapitalize="none" spellcheck="false" autocomplete="off">

@@ -107,7 +107,7 @@ class ClientsController extends Controller
         if (! $login) {
             $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
             $data = $request->validate([
-                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $request->user()->office_id)],
+                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
                 'password' => ['required', Password::min(8)->letters()->numbers()],
             ]);
             $this->makeLogin($company, $data['username'], $data['password']);
@@ -148,7 +148,7 @@ class ClientsController extends Controller
         }
         $archive = $this->workspace->receiveArchive($company, $request->file('archive'), (int) $data['year'], $request->user());
 
-        return response()->json(['message' => __('portal.archive.queued'), 'archive' => $this->archive($archive->fresh())], 202);
+        return response()->json(['message' => __('portal.archive.queued'), 'archive' => self::archive($archive->fresh())], 202);
     }
 
     /** The general chat with the client (or one request's, `request`), the messages after `after`, and what is unread. */
@@ -251,22 +251,22 @@ class ClientsController extends Controller
         return implode(' · ', array_filter([$c->name_ar, $c->name_en, $c->cr_number ? __('portal.client_info.cr').' '.$c->cr_number : null]));
     }
 
-    /** The client's portal login: where to sign in, the office code and the username (never the password), and whether it is on. */
+    /** The client's portal login: where to sign in and the username (never the password), and whether it is on. */
     private function login(Company $company, ?string $officeCode): ?array
     {
         $login = User::where('company_id', $company->id)->first();
 
-        return $login ? ['username' => $login->username, 'office_code' => $officeCode, 'link' => url('/login').'?office='.$officeCode,
+        return $login ? ['username' => $login->username, 'office_code' => $officeCode, 'link' => rtrim((string) config('app.frontend_url'), '/').'/login',
             'active' => $login->status === User::ACTIVE] : null;
     }
 
     private function archiveList(Company $company): array
     {
-        return ClientArchive::where('company_id', $company->id)->orderByDesc('id')->limit(6)->get()->map(fn ($a) => $this->archive($a))->all();
+        return ClientArchive::where('company_id', $company->id)->orderByDesc('id')->limit(6)->get()->map(fn ($a) => self::archive($a))->all();
     }
 
     /** An archive as the page shows it: its state, and once sorted what came of it (or why it failed), in the request's language. */
-    private function archive(ClientArchive $a): array
+    public static function archive(ClientArchive $a): array
     {
         $s = $a->summary ?? [];
         $skipped = array_map(fn ($k) => ['name' => $k['name'], 'reason' => $k['reason'], 'text' => __('portal.archive.why.'.$k['reason'])], $s['skipped'] ?? []);

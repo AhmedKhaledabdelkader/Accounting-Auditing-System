@@ -5,7 +5,7 @@ return [
     'mark' => 'F',   // the logo's letter
     'login' => [
         'eyebrow' => 'Welcome back', 'title' => 'Sign in', 'sub' => 'Enter your details to reach your review files.',
-        'office_code' => 'Office code', 'office_code_ph' => 'e.g. main', 'office_code_hint' => "The accounting office's code. A client gets it from their office.", 'office_disabled' => 'This office is disabled. Contact the platform administrator.',
+        'office_code' => 'Office code', 'office_code_ph' => 'e.g. main', 'office_code_hint' => "The accounting office's code. A client gets it from their office.", 'office_expired' => 'The access period of this office has ended. Its data is kept; contact the platform to renew.', 'office_disabled' => 'This office is disabled. Contact the platform administrator.',
         'username' => 'Username', 'password' => 'Password', 'remember' => 'Remember me on this device', 'submit' => 'Sign in',
         'no_account' => "Don't have an account?", 'register' => 'Create an account', 'show' => 'Show', 'hide' => 'Hide',
         'failed' => 'The username or password is wrong.', 'pending' => 'Your account is waiting for the administrator to approve it.', 'disabled' => 'Your account is disabled. Contact the administrator.',

@@ -34,7 +34,7 @@ class CreateAdmin extends Command
         $password = $this->option('password') ?? $this->secret('Password');
 
         $v = Validator::make(compact('username', 'name', 'password'), [
-            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $office->id)],
+            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
             'name' => ['required', 'string', 'max:255'],
             'password' => ['required', Password::min(8)->letters()->numbers()],
         ]);
@@ -46,8 +46,7 @@ class CreateAdmin extends Command
             return self::FAILURE;
         }
 
-        $role = Role::where('is_admin', true)->where('is_client', false)->first()
-            ?? Role::create(['name_ar' => 'مدير النظام', 'name_en' => 'Administrator', 'is_admin' => true, 'open_for_signup' => false]);
+        $role = $office->is_platform ? Role::administrator() : Role::officeOwner();
         User::create(['office_id' => $office->id, 'name' => $name, 'username' => $username, 'password' => $password, 'role_id' => $role->id, 'status' => User::ACTIVE]);
         $this->info("Administrator {$username} created in the office {$office->code}.");
 

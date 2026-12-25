@@ -34,6 +34,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+          // Dusk adds /_dusk/login/{id}: a sign-in as anyone, with no password. Not discovered (composer.json): its routes exist
+          // only under the browser tests, elsewhere only its commands.
+          if (class_exists(\Laravel\Dusk\DuskServiceProvider::class)) {
+              $this->app->environment('testing') ? $this->app->register(\Laravel\Dusk\DuskServiceProvider::class)
+                  : ($this->app->runningInConsole() && $this->commands([\Laravel\Dusk\Console\DuskCommand::class, \Laravel\Dusk\Console\ChromeDriverCommand::class]));
+          }
        
           $this->app->bind(AccountClassifierRepositoryInterface::class, AccountClassifierRepository::class);
           // Read once per request or queued job (scoped: a worker reads the tables again for each job).

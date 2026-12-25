@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 /** A set of permissions the admin gives to users; an admin role has every permission. */
 class Role extends Model
 {
-    protected $fillable = ['name_ar', 'name_en', 'is_admin', 'open_for_signup', 'is_client', 'sign_level'];
+    protected $fillable = ['name_ar', 'name_en', 'is_admin', 'open_for_signup', 'is_client', 'sign_level', 'key'];
 
     protected $casts = ['is_admin' => 'boolean', 'open_for_signup' => 'boolean', 'is_client' => 'boolean'];
 
@@ -17,6 +17,30 @@ class Role extends Model
     public static function client(): ?self
     {
         return self::where('is_client', true)->orderBy('id')->first();
+    }
+
+    /** The role of an accounting office's owner: an administrator inside their office (User::PLATFORM_ONLY keeps the site's own out). */
+    public static function officeOwner(): self
+    {
+        return self::firstOrCreate(['key' => 'office_owner'], ['name_ar' => 'مالك المكتب', 'name_en' => 'Office owner', 'is_admin' => true, 'open_for_signup' => false]);
+    }
+
+    /** The administrator's role of the platform's own office. */
+    public static function administrator(): self
+    {
+        return self::where('is_admin', true)->where('is_client', false)->whereNull('key')->orderBy('id')->first()
+            ?? self::create(['name_ar' => 'مدير النظام', 'name_en' => 'Administrator', 'is_admin' => true, 'open_for_signup' => false]);
+    }
+
+    /** The staff roles an office gives: its own administrator's is «office owner», the platform's «administrator» (never both). */
+    public static function forOffice(?Office $office)
+    {
+        $platform = $office === null || $office->is_platform;
+
+        return self::where('is_client', false)->where(fn ($q) => $q->where('is_admin', false)
+            ->orWhere(fn ($w) => $platform ? $w->whereNull('key') : $w->where('key', 'office_owner'))
+            // One its people already hold stays listed.
+            ->orWhereHas('users', fn ($u) => $u->where('office_id', $office?->id)))->orderByDesc('is_admin')->orderBy('id');
     }
 
     /** Every permission key the app knows (config/permissions.php). */

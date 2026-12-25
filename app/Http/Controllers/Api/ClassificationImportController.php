@@ -29,7 +29,7 @@ class ClassificationImportController extends Controller
     /** Previous uploads, newest first. */
     public function index(): JsonResponse
     {
-        return response()->json(ClassificationImport::where('kind', ClassificationImport::FILE)->latest('id')->limit(100)->get()
+        return response()->json(ClassificationImport::visibleTo(auth()->user())->where('kind', ClassificationImport::FILE)->latest('id')->limit(100)->get()
             ->map(fn (ClassificationImport $i) => $this->summary($i))->all());
     }
 
@@ -59,7 +59,7 @@ class ClassificationImportController extends Controller
 
         $hash = hash_file('sha256', $file->getRealPath());
         // A failed import does not count: uploading the file again is the way to retry it.
-        $same = ClassificationImport::where('file_hash', $hash)->where('kind', ClassificationImport::FILE)
+        $same = ClassificationImport::visibleTo(auth()->user())->where('file_hash', $hash)->where('kind', ClassificationImport::FILE)
             ->where('status', '!=', ClassificationImport::FAILED)->latest('id')->first();
         if ($same && ! $request->boolean('force')) {
             return response()->json([
@@ -70,6 +70,7 @@ class ClassificationImportController extends Controller
 
         $path   = $file->storeAs('classification-imports', Str::uuid().'.'.($file->getClientOriginalExtension() ?: 'xlsx'), 'local');
         $import = ClassificationImport::create([
+            'office_id' => $request->user()->office_id,
             'file_name' => $file->getClientOriginalName(), 'status' => ClassificationImport::QUEUED, 'stage' => null,
             'file_path' => $path, 'file_hash' => $hash,
         ]);
@@ -82,7 +83,7 @@ class ClassificationImportController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $import = ClassificationImport::find($id);
+        $import = ClassificationImport::visibleTo(auth()->user())->find($id);
         if (! $import) {
             return response()->json(['message' => __('classification_messages.import.not_found')], 404);
         }
@@ -122,7 +123,7 @@ class ClassificationImportController extends Controller
     public function mappings(Request $request, int $id): JsonResponse
     {
         $request->validate(self::FILTER_RULES + ['per_page' => ['nullable', 'integer', 'min:1', 'max:500']]);
-        if (! ClassificationImport::whereKey($id)->exists()) {
+        if (! ClassificationImport::visibleTo(auth()->user())->whereKey($id)->exists()) {
             return response()->json(['message' => __('classification_messages.import.not_found')], 404);
         }
 
@@ -180,7 +181,7 @@ class ClassificationImportController extends Controller
             'all' => ['sometimes', 'boolean'],
             'ids' => [Rule::requiredIf(! $request->boolean('all')), 'array', 'min:1', 'max:1000'], 'ids.*' => ['integer'],
         ]);
-        $import = ClassificationImport::find($id);
+        $import = ClassificationImport::visibleTo(auth()->user())->find($id);
         if (! $import) {
             return response()->json(['message' => __('classification_messages.import.not_found')], 404);
         }
@@ -211,7 +212,7 @@ class ClassificationImportController extends Controller
     public function review(Request $request, int $mappingId): JsonResponse
     {
         $mapping = Mapping::find($mappingId);
-        if (! $mapping) {
+        if (! $mapping || ! ClassificationImport::visibleTo(auth()->user())->whereKey($mapping->import_id)->exists()) {
             return response()->json(['message' => __('classification_messages.import.mapping_not_found')], 404);
         }
         if (! $this->reviewable(ClassificationImport::find($mapping->import_id))) {
@@ -241,7 +242,7 @@ class ClassificationImportController extends Controller
     /** «تطبيق»: writes the rows whose mappings are all approved; the rest stays pending. Can run again. */
     public function apply(int $id): JsonResponse
     {
-        $import = ClassificationImport::find($id);
+        $import = ClassificationImport::visibleTo(auth()->user())->find($id);
         if (! $import) {
             return response()->json(['message' => __('classification_messages.import.not_found')], 404);
         }

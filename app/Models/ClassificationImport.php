@@ -23,8 +23,14 @@ class ClassificationImport extends Model
     public const STALE_MINUTES = 15;
 
     protected $fillable = [
-        'file_name', 'status', 'report', 'applied_at', 'kind', 'stage', 'progress_done', 'progress_total', 'error', 'error_phrase', 'file_path', 'file_hash', 'provider', 'model',
+        'office_id', 'file_name', 'status', 'report', 'applied_at', 'kind', 'stage', 'progress_done', 'progress_total', 'error', 'error_phrase', 'file_path', 'file_hash', 'provider', 'model',
     ];
+
+    /** An office reads its own imports; the platform's administrator reads all. */
+    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, User $user): void
+    {
+        $user->hasPermission('offices.manage') || $query->where('office_id', $user->office_id);
+    }
 
     protected function casts(): array
     {

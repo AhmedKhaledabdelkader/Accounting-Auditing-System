@@ -15,6 +15,18 @@ class Company extends Model
 {
     use BelongsToOffice, HasUuids;
 
+    protected static function booted(): void
+    {
+        // An employee who sees only their companies is put on the one they add, as its preparer; else it would vanish as saved.
+        static::created(function (self $company) {
+            $user = auth()->user();
+            if ($user instanceof User && $user->office_id === $company->office_id && $user->seesOnlyAssigned()) {
+                EngagementMember::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'user_id' => $user->id,
+                    'team_role' => 'preparer', 'added_by' => $user->id]);
+            }
+        });
+    }
+
     /** The legal forms a company can have, with their Arabic name (the notes' wording). */
     public const LEGAL_FORMS = ['llc' => 'شركة ذات مسؤولية محدودة', 'sole_proprietorship' => 'مؤسسة فردية'];
 
@@ -84,7 +96,8 @@ class Company extends Model
             return null;
         }
 
-        return static::where(fn ($q) => $q->whereIn('cr_number', $numbers)->orWhereIn('unified_number', $numbers))
+        // Also among the office's companies this employee isn't assigned to: the number is still taken.
+        return static::withoutGlobalScope('assigned')->where(fn ($q) => $q->whereIn('cr_number', $numbers)->orWhereIn('unified_number', $numbers))
             ->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->first();
     }
 

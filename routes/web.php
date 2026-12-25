@@ -27,9 +27,11 @@ Route::post('/mail/inbound', [FollowUpController::class, 'inbound'])->middleware
 // The server pages stay at their own paths (/portal, /clients…).
 Route::get('/', fn () => redirect()->away((string) config('app.frontend_url')))->name('root');
 
+// Not for guests only (2026-12-25): signing in from a second tab while someone is signed in was answered as if it had worked, and the
+// browser stayed the first user's. Whoever signs in with a right password is who the browser is.
+Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:20,1');
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
-    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:20,1');
     Route::get('/register', [RegisterController::class, 'show'])->name('register');
     Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:10,1');
 });
@@ -225,7 +227,7 @@ Route::middleware(['auth', 'active', 'ai.payer'])->group(function () {
     Route::view('/classification-memory', 'classification-memory')->middleware('can:cache.view')->name('classification-memory');
     // Review of an imported, accountant-classified file before it reaches the classification cache.
     Route::get('/classification-cache/imports/{id}/review', function (int $id, \App\Repositories\Contracts\TaxonomyRepositoryInterface $taxonomy) {
-        $import = \App\Models\ClassificationImport::findOrFail($id);
+        $import = \App\Models\ClassificationImport::visibleTo(auth()->user())->findOrFail($id);
 
         return view('classification-import-review', ['import' => $import, 'taxonomy' => $taxonomy->map(), 'policies' => config('classification.import.policies')]);
     })->whereNumber('id')->middleware('can:cache.view')->name('classification-cache.imports.review-page');

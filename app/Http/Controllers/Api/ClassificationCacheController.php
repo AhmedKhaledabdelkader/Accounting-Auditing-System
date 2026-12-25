@@ -42,7 +42,7 @@ class ClassificationCacheController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
-        $page = ClassificationCacheEntry::query()
+        $page = ClassificationCacheEntry::visibleTo($request->user())
             ->when($request->input('source'), fn ($q, $source) => $q->where('source', $source))
             ->when($request->input('status'), fn ($q, $status) => match ($status) {
                 'used' => $q->where('hit_count', '>', 0),
@@ -130,7 +130,7 @@ class ClassificationCacheController extends Controller
             'ids.*'     => ['integer', 'distinct'],
             'sub_class' => ['required', 'string', Rule::in($this->taxonomy->subClasses())],
         ]);
-        $entries = ClassificationCacheEntry::whereIn('id', $data['ids'])->get();
+        $entries = ClassificationCacheEntry::visibleTo($request->user())->whereIn('id', $data['ids'])->get();
         if ($missing = array_values(array_diff($data['ids'], $entries->pluck('id')->all()))) {
             return response()->json(['message' => __('classification_messages.errors.cache_entry_not_found'), 'ids' => $missing], 404);
         }

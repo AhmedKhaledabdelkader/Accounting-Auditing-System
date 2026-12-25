@@ -220,8 +220,16 @@ class Workspace
         Storage::disk('local')->delete($file->path);
         $request = $file->documentRequest;
         $file->delete();
-        if ($request && $request->status === DocumentRequest::UPLOADED && ! $request->files()->exists()) {
+        if (! $request || $request->status !== DocumentRequest::UPLOADED) {
+            return;
+        }
+        $left = $request->files()->get();
+        if ($left->isEmpty()) {
             $request->update(['status' => DocumentRequest::PENDING]);
+        } elseif ($request->note !== null && $left->every(fn (ClientFile $f) => isset($f->review['superseded']))) {
+            // 2026-12-25: the corrected copy was taken back, and only what was sent back is left: it waits for the client again.
+            $left->each(fn (ClientFile $f) => $f->update(['review' => \Illuminate\Support\Arr::except($f->review, 'superseded')]));
+            $request->update(['status' => DocumentRequest::RETURNED]);
         }
     }
 

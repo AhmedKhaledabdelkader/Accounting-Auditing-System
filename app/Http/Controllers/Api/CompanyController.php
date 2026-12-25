@@ -36,6 +36,9 @@ class CompanyController extends Controller
     {
         $request->merge(array_filter(['client_email' => $this->lowerEmail($request)], fn ($v) => $v !== null));
         $data = $request->validate($this->rules(false));
+        if ($full = $request->user()->office?->noRoomFor('companies')) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['name_ar' => $full]);
+        }
         $company = new Company($data);
         $this->chosenLegalForm($company, $data);
         if ($taken = $this->registrationTaken($company, null)) {

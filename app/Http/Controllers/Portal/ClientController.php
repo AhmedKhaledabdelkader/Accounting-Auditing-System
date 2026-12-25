@@ -107,11 +107,14 @@ class ClientController extends Controller
         $office = $request->user()->office_id;
         $request->merge(['username' => mb_strtolower(trim((string) $request->input('username'))), 'client_email' => mb_strtolower(trim((string) $request->input('client_email')))]);
         $data = $request->validate($this->rules(null, null) + [
-            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $office)],
+            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
             'password' => ['required', Password::min(8)->letters()->numbers()],
             'checklist' => ['nullable', 'boolean'],
         ]);
         $this->checkPeriod($data);
+        if ($full = $request->user()->office?->noRoomFor('companies')) {
+            throw ValidationException::withMessages(['name_ar' => $full]);
+        }
         $read = $this->documents()->readRegistration($request->file('registration_file'));
 
         $company = DB::transaction(function () use ($data, $request, $read) {
@@ -230,7 +233,7 @@ class ClientController extends Controller
         if (! $portalUser) {
             $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
             $data = $request->validate([
-                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $request->user()->office_id)],
+                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
                 'password' => ['required', Password::min(8)->letters()->numbers()],
             ]);
             $this->makeLogin($company, $data['username'], $data['password']);

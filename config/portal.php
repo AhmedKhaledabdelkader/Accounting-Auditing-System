@@ -2,6 +2,8 @@
 
 /* The client portal: what a client (or the office) may upload to a document request. */
 return [
+    // 2026-12-25: the client's portal is the React front's (/app/portal); Laravel's own page sends there. false = Laravel's page.
+    'react' => (bool) env('PORTAL_REACT', true),
     'max_file_kb' => (int) env('PORTAL_MAX_FILE_KB', 20480),
     // The AI reviews what a client uploads (DocumentReviewer): off | suggest (the verdict is kept and said, nothing changes) | auto
     // (accepts a good document, returns one with a problem and what to fix, moves one to the request it answers).

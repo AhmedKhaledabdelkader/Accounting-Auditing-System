@@ -77,8 +77,8 @@ class FinancialReportController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'classification_run_id' => ['required', 'uuid', 'exists:classification_runs,id'],
-            'company_id'            => ['nullable', 'uuid', 'exists:companies,id'],
+            'classification_run_id' => ['required', 'uuid', new \App\Rules\VisibleRow(\App\Models\ClassificationRun::class)],
+            'company_id'            => ['nullable', 'uuid', new \App\Rules\VisibleRow(\App\Models\Company::class)],
             'period_start'          => ['required', 'date_format:Y-m-d'],
             'period_end'            => ['required', 'date_format:Y-m-d', 'after:period_start'],
         ]);
@@ -143,7 +143,7 @@ class FinancialReportController extends Controller
     public function update(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'company_id'   => ['sometimes', 'nullable', 'uuid', 'exists:companies,id'],
+            'company_id'   => ['sometimes', 'nullable', 'uuid', new \App\Rules\VisibleRow(\App\Models\Company::class)],
             'period_start' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'period_end'   => ['sometimes', 'required', 'date_format:Y-m-d'],
             // BK-14: never silently ignored; a new trial balance has its own call, which says what it changed.
@@ -183,7 +183,7 @@ class FinancialReportController extends Controller
      */
     public function replaceTrialBalance(Request $request, string $id): JsonResponse
     {
-        $data = $request->validate(['classification_run_id' => ['required', 'uuid', 'exists:classification_runs,id']]);
+        $data = $request->validate(['classification_run_id' => ['required', 'uuid', new \App\Rules\VisibleRow(\App\Models\ClassificationRun::class)]]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();

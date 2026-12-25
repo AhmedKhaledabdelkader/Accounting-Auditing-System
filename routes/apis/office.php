@@ -10,6 +10,13 @@ Route::put('/profile', [OfficeProfileController::class, 'update'])->middleware('
 Route::get('/procedures', [OfficeProfileController::class, 'procedures'])->middleware('can:users.manage')->name('api.office.procedures');
 Route::put('/procedures', [OfficeProfileController::class, 'saveProcedures'])->middleware('can:users.manage')->name('api.office.procedures.save');
 
+// 2026-12-24: the office owner's dashboard: the employees (with their Gmail) and the companies (team, client's login), at once.
+Route::get('/overview', [\App\Http\Controllers\Api\OfficeDashboardController::class, 'overview'])->middleware('can:users.manage')->name('api.office.overview');
+Route::put('/settings', [\App\Http\Controllers\Api\OfficeDashboardController::class, 'settings'])->middleware('can:users.manage')->name('api.office.settings');
+Route::post('/users', [\App\Http\Controllers\Api\OfficeDashboardController::class, 'storeUser'])->middleware('can:users.manage')->middleware('once')->name('api.office.users.store');
+Route::put('/users/{id}/password', [\App\Http\Controllers\Api\OfficeDashboardController::class, 'password'])->whereNumber('id')->middleware('can:users.manage')->name('api.office.users.password');
+Route::put('/users/{id}/mailbox', [\App\Http\Controllers\Api\OfficeDashboardController::class, 'mailbox'])->whereNumber('id')->middleware('can:users.manage')->middleware('once')->name('api.office.users.mailbox');
+
 // B3 (2026-12-04): the office's users, the invite (office code + sign-up link), the permission table and the change log.
 Route::get('/users', [\App\Http\Controllers\Api\AccessController::class, 'users'])->middleware('can:users.manage')->name('api.office.users');
 Route::patch('/users/{id}', [\App\Http\Controllers\Api\AccessController::class, 'updateUser'])->whereNumber('id')->middleware('can:users.manage')->middleware('once')->name('api.office.users.update');

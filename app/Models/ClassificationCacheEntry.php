@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /** One remembered classification of a row (ClassificationCache). */
@@ -52,4 +53,19 @@ class ClassificationCacheEntry extends Model
         'created_at'       => 'وقت أول تخزين.',
         'updated_at'       => 'آخر وقت تم فيه تعديل السجل.',
     ];
+
+    /**
+     * The entries this user may read: the memory answers for every office, but an account's name and its file are the
+     * office's that brought them. The platform's administrator reads all; others those of the files they see, of their
+     * office's imports, and what they (or, for who sees every file, their colleagues) decided by hand.
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if ($user->hasPermission('offices.manage')) {
+            return;
+        }
+        $people = $user->seesOnlyAssigned() ? [$user->id] : User::where('office_id', $user->office_id)->select('id');
+        $query->where(fn ($q) => $q->whereIn('run_id', ClassificationRun::select('id'))->orWhereIn('approved_by', $people)
+            ->orWhereIn('import_id', ClassificationImport::visibleTo($user)->select('id')));
+    }
 }

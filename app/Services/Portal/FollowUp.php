@@ -133,7 +133,7 @@ final class FollowUp
                 $lines[] = '- '.$q;
             }
         }
-        array_push($lines, '', __('follow_up.how', ['link' => url('/login').'?office='.($company->office?->code ?? '')]), __('follow_up.reply_hint'), '', __('follow_up.signature'), "[{$ref}]");
+        array_push($lines, '', __('follow_up.how', ['link' => rtrim((string) config('app.frontend_url'), '/').'/login']), __('follow_up.reply_hint'), '', __('follow_up.signature'), "[{$ref}]");
 
         return implode("\n", $lines);
     }

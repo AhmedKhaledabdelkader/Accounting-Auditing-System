@@ -312,7 +312,7 @@
 
 <!-- Blade-generated configuration is kept outside JavaScript so editors parse the script as pure JavaScript. -->
 @inject('taxonomy', 'App\Repositories\Contracts\TaxonomyRepositoryInterface')
-<div id="app-config" data-submit-url="{{ route('classify.jobs.submit', [], false) }}" data-can-mark="{{ auth()->user()?->can('taxonomy.manage') ? '1' : '' }}" data-can-correct="{{ auth()->user()?->can('classify.correct') ? '1' : '' }}"
+<div id="app-config" data-submit-url="{{ route('classify.jobs.submit', [], false) }}" data-can-mark="{{ auth()->user()?->can('classify.correct') ? '1' : '' }}" data-can-correct="{{ auth()->user()?->can('classify.correct') ? '1' : '' }}"
      data-taxonomy="{{ json_encode($taxonomy->map(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}"
      data-groups="{{ json_encode(config('classification.display_groups'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}"
      data-t="{{ json_encode(__('classifier_page.js'), JSON_UNESCAPED_UNICODE) }}" hidden></div>

@@ -40,6 +40,11 @@ class UserController extends Controller
         if ($user->is($request->user()) && ($data['status'] !== User::ACTIVE || ! Role::find($data['role_id'])?->is_admin)) {
             throw ValidationException::withMessages(['admin' => __('auth_pages.users.self')]);
         }
+        \App\Http\Controllers\Api\OfficeDashboardController::mayTouch($request->user(), $user, 'admin');
+        \App\Http\Controllers\Api\OfficeDashboardController::mayGive($request->user(), Role::find($data['role_id']));
+        if ($data['status'] === User::ACTIVE && $user->status !== User::ACTIVE && ($full = $user->office?->noRoomFor('users'))) {
+            throw ValidationException::withMessages(['admin' => $full]);
+        }
         $approving = $user->status === User::PENDING && $data['status'] === User::ACTIVE;
         KeepAnAdmin::run(fn () => $user->update($data), __('auth_pages.users.last_admin'), $user->office_id);
 
@@ -49,6 +54,7 @@ class UserController extends Controller
     public function password(Request $request, User $user): RedirectResponse
     {
         $this->own($request, $user);
+        \App\Http\Controllers\Api\OfficeDashboardController::mayTouch($request->user(), $user, 'password');
         $data = $request->validate(['password' => ['required', Password::min(8)->letters()->numbers()]]);
         $user->update(['password' => $data['password']]);
         $user->tokens()->delete();
