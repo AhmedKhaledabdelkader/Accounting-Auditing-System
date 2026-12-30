@@ -31,6 +31,49 @@ final class CashFlowBuilder
     }
 
     /**
+     * The year's disposal proceeds from the trial balance (the accountant's rule, 2026-12-06: they belong to this year and
+     * the trial balance has them): the net book value disposed (cost disposed − its accumulated depreciation) plus the
+     * gain on disposal (less the loss) the trial balance records. Only where the result can only be that schedule's: one
+     * asset schedule with disposals (or no gain or loss recorded at all). Otherwise the accountant types them.
+     *
+     * @param list<array> $schedules MovementSchedules
+     * @return array<string, Figure> schedule key → proceeds
+     */
+    public static function proceedsFromTrialBalance(array $schedules, Figure $disposalResult): array
+    {
+        $disposed = [];
+        foreach ($schedules as $s) {
+            if ($s['kind'] !== 'asset') {
+                continue;
+            }
+            $cost = MovementSchedules::cell($s, 'disposals', 'total');
+            if ($cost === null || $cost->isMissing() || $cost->amount <= 0.005) {
+                continue;
+            }
+            $acc = MovementSchedules::cell($s, 'acc_disposals', 'total');
+            $disposed[$s['key']] = $acc === null || $acc->isMissing() ? null : [$cost, $acc];
+        }
+        $result = $disposalResult->isMissing() ? null : $disposalResult->amount;
+        if ($disposed === [] || $result === null || (count($disposed) > 1 && abs($result) > 0.005)) {
+            return [];
+        }
+        $out = [];
+        foreach ($disposed as $key => $parts) {
+            if ($parts === null) {
+                continue;
+            }
+            [$cost, $acc] = $parts;
+            $amount = round($cost->amount - $acc->amount + $result, 2) + 0.0;
+            if ($amount < -0.005) {
+                continue;   // a loss larger than the book value: not read right, the accountant's to type
+            }
+            $out[$key] = new Figure(max(0.0, $amount), 'trial_balance', 'ok', [...$cost->refs, ...$acc->refs, ...$disposalResult->refs]);
+        }
+
+        return $out;
+    }
+
+    /**
      * @param array<string, Figure>  $sofp      the current balance sheet's figures
      * @param ?array<string, Figure> $base      the balance sheet at the start of the year (zeros in a first year), null when unknown
      * @param array<string, Figure>  $is        the income statement's figures
@@ -78,6 +121,11 @@ final class CashFlowBuilder
         // entry, not cash paid (its other side is in the lines' changes); unexplained until the user says (P3).
         $l['cf.prior_year_adjustments'] = $neg($equity['prior_year_adjustments']);
         $l['cf.other_retained_movements'] = $neg($equity['other_retained_movements']);
+        // 30 ديسمبر 2026 (تذكرة SA-1003): فروق ترجمة العمليات الأجنبية وحركة تحوط التدفقات النقدية بتزوّد «احتياطيات أخرى»
+        // وطرفها التاني أصل أو التزام بيتحسب تغيّره تحت؛ مش نقدية، فبترجع هنا (وإلا النقدية آخر السنة تختلف بمبلغها بالظبط).
+        $ociParts = array_map(fn ($k) => ($is[$k] ?? null) instanceof Figure && ! $is[$k]->isMissing() ? $is[$k] : $zero(),
+            ['is.oci_translation', 'is.oci_cash_flow_hedge', 'is.oci_hedge_reclassification']);
+        $l['cf.oci_noncash'] = $sum(...$ociParts);
         foreach (['inventory', 'contract_assets', 'prepayments_other_receivables', 'due_from_related_parties'] as $asset) {
             $l["cf.wc_{$asset}"] = $neg($delta("sofp.{$asset}"));
         }
@@ -120,16 +168,23 @@ final class CashFlowBuilder
         // Investing.
         $cwipAdditions = isset($byKey['ppe']) && in_array('cwip', array_column($byKey['ppe']['columns'], 'key'), true) && $byKey['ppe']['split']['cost']
             ? $cell('ppe', 'additions', 'cwip') : $zero();
-        $l['cf.ppe_purchases'] = $neg($sum($cell('ppe', 'additions'), $neg($cwipAdditions)));
+        // 30 ديسمبر 2026 (تذكرة SA-1010): عقود الإيجار الجديدة (حق استخدام مقابل التزام) مش نقدية: بتخرج من المشتريات
+        // ومن سداد الإيجار، وبتظهر في «معاملات غير نقدية». المبلغ من المدخل cash_flow.new_leases.
+        $newLeases = is_numeric($inputs['cash_flow.new_leases'] ?? null) && abs((float) $inputs['cash_flow.new_leases']) >= 0.005
+            ? new Figure(round(abs((float) $inputs['cash_flow.new_leases']), 2), 'user_input', 'ok', [['type' => 'input', 'key' => 'cash_flow.new_leases']]) : $zero();
+        $l['cf.noncash_new_leases'] = $newLeases;
+        $l['cf.ppe_purchases'] = $neg($sum($cell('ppe', 'additions'), $neg($cwipAdditions), $neg($newLeases)));
         $l['cf.cwip_payments'] = $neg($cwipAdditions);
+        $fromTb = self::proceedsFromTrialBalance($schedules, $disposalResult);
         foreach (['ppe' => 'cf.ppe_disposal_proceeds', 'investment_property' => 'cf.investment_property_disposal_proceeds', 'intangible_assets' => 'cf.intangible_disposal_proceeds'] as $schedule => $key) {
             $disposals = $cell($schedule, 'disposals');
             $proceeds  = $inputs["{$schedule}.disposal_proceeds"] ?? null;
             $l[$key] = match (true) {
                 $disposals->isMissing()                  => Figure::missing(),
                 $disposals->amount <= 0.005               => $zero(),
-                $proceeds === null                       => Figure::missing(),
-                default                                  => new Figure((float) $proceeds, 'user_input', 'ok', [['type' => 'input', 'key' => "{$schedule}.disposal_proceeds"]]),
+                $proceeds !== null                       => new Figure((float) $proceeds, 'user_input', 'ok', [['type' => 'input', 'key' => "{$schedule}.disposal_proceeds"]]),
+                isset($fromTb[$schedule])                => $fromTb[$schedule],
+                default                                  => Figure::missing(),
             };
         }
         $l['cf.investment_property_purchases'] = $neg($cell('investment_property', 'additions'));
@@ -161,7 +216,7 @@ final class CashFlowBuilder
             $noncash = $s->entered('cf.noncash_distributions_to_partners');
         }
         $l['cf.noncash_distributions_to_partners'] = $noncash;
-        $l['cf.lease_payments'] = $delta('sofp.lease_liabilities_non_current', 'sofp.lease_liabilities_current');
+        $l['cf.lease_payments'] = $sum($delta('sofp.lease_liabilities_non_current', 'sofp.lease_liabilities_current'), $neg($newLeases));
         $l['cf.capital_increase'] = $equity['capital_increase'];
         $l['cf.partners_current'] = $partnersInEquity ? $equity['partners_current_movements']
             : $sum($delta('sofp.partners_current_liability'), $neg($noncash));

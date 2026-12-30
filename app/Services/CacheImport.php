@@ -123,7 +123,7 @@ class CacheImport
     public function check(string $path): array
     {
         try {
-            $reader = IOFactory::createReaderForFile($path);
+            [$reader, $readable] = \App\Support\SpreadsheetFile::open($path);
             $reader->setReadDataOnly(true);
             $reader->setReadFilter(new class implements IReadFilter
             {
@@ -132,7 +132,7 @@ class CacheImport
                     return $row <= 60;
                 }
             });
-            $cells = $reader->load($path)->getSheet(0)->toArray(null, true, false, false);
+            $cells = $reader->load($readable)->getSheet(0)->toArray(null, true, false, false);
         } catch (\Throwable) {
             return ['errors' => [self::m('unreadable')], 'warnings' => []];
         }
@@ -162,9 +162,9 @@ class CacheImport
     /** @return list<array> import rows (without import_id), in file order */
     public function read(string $path): array
     {
-        $reader = IOFactory::createReaderForFile($path);
+        [$reader, $readable] = \App\Support\SpreadsheetFile::open($path);
         $reader->setReadDataOnly(true);
-        $sheet = $reader->load($path)->getSheet(0);
+        $sheet = $reader->load($readable)->getSheet(0);
 
         $layout = null;
         $out    = [];
@@ -646,15 +646,27 @@ class CacheImport
     {
         $byHash = [];
         foreach ($import->rows()->whereNotNull('sub_class')->where('approved', true)->get() as $row) {
-            $key = ClassificationKey::make($row->account_code, $row->account_name, $row->budget_value, null);
+            $key = ClassificationKey::make($row->account_code, $row->account_name, $row->budget_value, null, withBudget: true);   // an accountant's file keeps its budget item
             if ($key !== null) {
                 $byHash[ClassificationKey::hash($key)][] = [$row, $key];
             }
         }
 
+        // A manual correction or an AI answer holds the account already: under the import's own key, or under the memory's
+        // (code + name, no budget item since B4).
+        $memoryHash = [];
+        foreach ($byHash as $hash => $list) {
+            $own = ClassificationKey::make($list[0][0]->account_code, $list[0][0]->account_name, $list[0][0]->budget_value, null);
+            $own !== null && $memoryHash[ClassificationKey::hash($own)][] = $hash;
+        }
         $taken = [];
-        foreach (array_chunk(array_keys($byHash), 500) as $hashes) {
-            $taken += ClassificationCacheEntry::whereIn('key_hash', $hashes)->where('source', '!=', ClassificationCache::IMPORTED)->pluck('key_hash', 'key_hash')->all();
+        foreach (array_chunk(array_unique([...array_keys($byHash), ...array_keys($memoryHash)]), 500) as $hashes) {
+            foreach (ClassificationCacheEntry::whereIn('key_hash', $hashes)->where('source', '!=', ClassificationCache::IMPORTED)->pluck('key_hash') as $held) {
+                $taken[$held] = $held;
+                foreach ($memoryHash[$held] ?? [] as $importHash) {
+                    $taken[$importHash] = $importHash;
+                }
+            }
         }
 
         $entries     = [];

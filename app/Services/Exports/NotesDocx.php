@@ -47,7 +47,8 @@ final class NotesDocx
      */
     public function build(array $payload, string $savedAt): string
     {
-        $path = resource_path("templates/{$payload['template_version']}/notes.docx");
+        // 2026-12-27: the office's own template (the signed-in user's office), when it has one.
+        $path = \App\Services\Documents\OfficeTemplates::path("statements-{$payload['template_version']}-notes", resource_path("templates/{$payload['template_version']}/notes.docx"));
         $zip = new ZipArchive;
         if ($zip->open($path) !== true) {
             throw new RuntimeException("Can't read the notes template {$path}");
@@ -103,7 +104,8 @@ final class NotesDocx
             && array_reduce($open, fn ($ok, $b) => $ok && ($blocks[$b] ?? false), true);
 
         $remove = [];
-        foreach (NotesTemplate::walk($xp)['nodes'] as $n) {
+        $walked = NotesTemplate::walk($xp)['nodes'];
+        foreach ($walked as $n) {
             $node = $n['node'];
             $key  = $n['note'] !== null ? ($notes[$n['note']]['key'] ?? throw new RuntimeException('The version and the notes template differ in number of notes.')) : null;
             switch ($n['kind']) {
@@ -113,6 +115,9 @@ final class NotesDocx
                 case 'title':
                     if (! $notes[$n['note']]['visible']) {
                         $remove[] = $node;
+                    } elseif (($notes[$n['note']]['title_ar'] ?? '') !== '') {
+                        // The title the version shows: a line's note is named as the statements name the line (2026-12-19).
+                        $this->replaceText($dom, $xp, $node, $notes[$n['note']]['title_ar']);
                     } else {
                         $this->fill($xp, $node, $this->values);
                     }
@@ -145,6 +150,8 @@ final class NotesDocx
         foreach ($remove as $node) {
             $node->parentNode->removeChild($node);
         }
+        $walked = $this->custom($dom, $xp, $walked, $notes);
+        $this->reorder($xp, $walked, $notes);
 
         // The template's yellow marks (where its author was to fill or check) are not the statements' formatting.
         foreach (iterator_to_array($xp->query('//w:rPr/w:highlight')) as $node) {
@@ -158,8 +165,115 @@ final class NotesDocx
         if ($draft) {
             $this->draftPage($dom, $xp, $payload, $savedAt);
         }
+        // The company's currency (2026-12-08): the template's riyals, run by run in order (a name split across runs).
+        $currency = \App\Support\Currency::normalize($payload['company']['currency'] ?? null);
+        if ($currency !== 'SAR') {
+            $runs = iterator_to_array($xp->query('//w:t'));
+            foreach (\App\Support\Currency::localizeRuns(array_map(fn ($t) => $t->textContent, $runs), $currency) as $i => $text) {
+                if ($text !== $runs[$i]->textContent) {
+                    $runs[$i]->textContent = $text;
+                }
+            }
+        }
 
         return $dom->saveXML();
+    }
+
+    /**
+     * The accountant's own notes and policies (NotesBuilder `custom`, 2026-12-07): a note is a copy of a shown note's title
+     * (Word's numbering numbers it) with its own paragraphs, at the end of the notes (reorder() moves it to its number); a
+     * policy goes last in the policies note.
+     */
+    private function custom(DOMDocument $dom, DOMXPath $xp, array $walked, array $notes): array
+    {
+        $body = $xp->query('/w:document/w:body')->item(0);
+        $end = $xp->query('./w:sectPr', $body)->item(0);
+        $titles = array_values(array_filter($walked, fn ($n) => $n['kind'] === 'title' && $n['node']->parentNode !== null));
+        $policies = array_search('policies', array_column($notes, 'key'), true);
+        $inPolicies = array_values(array_filter($walked, fn ($n) => $n['note'] === $policies && $n['node']->parentNode === $body
+            && ! ($n['node']->localName === 'p' && $this->sectionBreak($xp, $n['node']))));
+        foreach ($notes as $i => $n) {
+            if (($n['custom'] ?? false) !== true || ! ($n['visible'] ?? false) || $titles === []) {
+                continue;
+            }
+            $title = $titles[0]['node']->cloneNode(true);
+            $this->replaceText($dom, $xp, $title, $n['title_ar']);
+            $end === null ? $body->appendChild($title) : $body->insertBefore($title, $end);
+            foreach ($n['blocks'] as $b) {
+                $p = $this->paragraph($dom, $b['text_ar'], 'text');
+                $end === null ? $body->appendChild($p) : $body->insertBefore($p, $end);
+            }
+            $walked[] = ['kind' => 'title', 'node' => $title, 'note' => $i, 'p' => null, 'blocks' => [], 'text' => '', 'numbered' => true, 'level' => 0, 'sub' => false];
+        }
+        if ($policies !== false && $inPolicies !== []) {
+            $after = end($inPolicies)['node'];
+            foreach ($notes[$policies]['blocks'] as $b) {
+                if (($b['custom'] ?? false) === true) {
+                    $p = $this->paragraph($dom, $b['text_ar'], $b['style'] === 'text' ? 'text' : 'heading');
+                    $after = $after->parentNode->insertBefore($p, $after->nextSibling);
+                }
+            }
+        }
+
+        return $walked;
+    }
+
+    /**
+     * The notes in the accountant's order (NotesBuilder::order; the shown notes' numbers say it): each note's part of the body
+     * (its title and all that follows it up to the next note's) moved into that order; Word's numbering follows the document.
+     * Left in the template's order when the order is the template's, or when a section break sits among the notes (moving it
+     * would move the pages' layout with it).
+     */
+    private function reorder(DOMXPath $xp, array $walked, array $notes): void
+    {
+        $shown = array_keys(array_filter($notes, fn ($n) => $n['visible'] ?? false));
+        $wanted = $shown;
+        usort($wanted, fn ($a, $b) => (int) $notes[$a]['number'] <=> (int) $notes[$b]['number']);
+        if ($wanted === $shown) {
+            return;
+        }
+        $noteOf = new \SplObjectStorage;
+        foreach ($walked as $n) {
+            if ($n['note'] !== null && $n['node']->parentNode !== null) {
+                $noteOf[$n['node']] = $n['note'];
+            }
+        }
+        $body = $xp->query('/w:document/w:body')->item(0);
+        $groups = [];
+        $current = null;
+        $end = null;
+        foreach (iterator_to_array($body->childNodes) as $child) {
+            if (! $child instanceof DOMElement) {
+                continue;
+            }
+            if ($child->localName === 'sectPr') {
+                $end = $child;
+                break;
+            }
+            $current = $noteOf->contains($child) ? $noteOf[$child] : $current;
+            if ($current === null) {
+                continue;   // before the first note
+            }
+            $groups[$current][] = $child;
+        }
+        $breaks = fn (array $g) => $g !== [] && $xp->query('./w:pPr/w:sectPr', end($g))->length > 0;
+        $template = array_keys($groups);
+        $order = [...array_values(array_filter($wanted, fn ($n) => isset($groups[$n]))), ...array_values(array_diff($template, $wanted))];
+        $previous = null;
+        foreach ($order as $note) {
+            // A note that is a section of its own (the PPE note, landscape: the note before it in the template ends with a
+            // section break, and so does it) needs a break before it wherever it goes: the one that came before it, copied.
+            $i = array_search($note, $template, true);
+            $before = $i > 0 ? $groups[$template[$i - 1]] : [];
+            if ($breaks($groups[$note]) && $breaks($before) && $previous !== null && ! $breaks($groups[$previous])) {
+                $copy = end($before)->cloneNode(true);
+                $end === null ? $body->appendChild($copy) : $body->insertBefore($copy, $end);
+            }
+            foreach ($groups[$note] as $child) {
+                $end === null ? $body->appendChild($child) : $body->insertBefore($child, $end);
+            }
+            $previous = $note;
+        }
     }
 
     /**

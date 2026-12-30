@@ -98,6 +98,12 @@ return [
     ],
     'max_digits' => 'يجب ألا يزيد :attribute على :max أرقام.',
     'mimes' => 'نوع ملف :attribute غير مسموح به.',
+    'spreadsheet_type' => 'الملف يجب أن يكون جدول بيانات: :types.',
+    'spreadsheet_unreadable' => 'تعذّرت قراءة الملف كجدول بيانات. افتحه في Excel واحفظه باسم «مصنف Excel (xlsx)» ثم ارفعه.',
+    'spreadsheet_empty' => 'الملف لا يحتوي على أي بيانات: كل أوراقه فارغة.',
+    'no_such_day' => 'الشهر :month لا يحتوي على اليوم :day.',
+    'file_empty' => 'الملف فارغ (حجمه صفر أو لا يحتوي إلا على مسافات). ارفع الملف الصحيح.',
+    'file_content_mismatch' => 'محتوى الملف لا يطابق امتداده (.:type): قد يكون ملفًا من نوع آخر أُعيدت تسميته. افتحه بالبرنامج الذي أنشأه واحفظه بالنوع الصحيح ثم ارفعه.',
     'mimetypes' => 'نوع ملف :attribute غير مسموح به.',
     'min' => [
         'array' => 'يجب أن يحتوي :attribute على :min عنصر على الأقل.',
@@ -163,13 +169,20 @@ return [
 
     'custom' => [
         'username' => ['regex' => 'يتكون اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو . أو - أو _.', 'unique' => 'اسم المستخدم هذا مستخدم من قبل.'],
+        'owner_username' => ['regex' => 'يتكون اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو . أو - أو _.'],
+        'code' => ['regex' => 'يتكون رمز المكتب من 2 إلى 20 حرفًا إنجليزيًا صغيرًا أو رقمًا أو شرطة (-)، ويبدأ بحرف أو رقم.', 'unique' => 'رمز المكتب هذا مستخدم لمكتب آخر.'],
     ],
 
     // Arabic names of the fields the API validates. `*` stands for one key segment or row number (a line key like
     // `sofp.cash` is two segments, a movement cell up to three).
     'attributes' => [
+        // The client portal (requests, archives, chat, the client's login and contact)
+        'year' => 'السنة المالية', 'archive' => 'الملف المضغوط', 'confirm' => 'اسم العميل للتأكيد', 'body' => 'نص الرسالة',
+        'client_name' => 'اسم المسؤول لدى العميل', 'client_email' => 'بريد العميل الإلكتروني', 'purpose' => 'الغرض من الملف',
+        'prefix' => 'بادئة الكود', 'rule_id' => 'القاعدة', 'active' => 'حالة الحساب', 'section' => 'القسم', 'title' => 'عنوان الطلب',
+        'format' => 'صيغة الملف', 'note' => 'الملاحظة', 'files' => 'الملفات', 'files.*' => 'الملف',
         // Accounts and roles
-        'name' => 'الاسم', 'username' => 'اسم المستخدم', 'password' => 'كلمة المرور', 'current_password' => 'كلمة المرور الحالية', 'role_id' => 'الدور', 'permissions' => 'الصلاحيات', 'locale' => 'اللغة',
+        'code' => 'رمز المكتب', 'owner_name' => 'اسم المالك', 'owner_username' => 'اسم مستخدم المالك', 'owner_password' => 'كلمة مرور المالك', 'email' => 'البريد الإلكتروني', 'phone' => 'الهاتف', 'access_until' => 'الوصول حتى', 'max_users' => 'حد المستخدمين', 'max_companies' => 'حد الشركات', 'app_password' => 'كلمة مرور التطبيق', 'name' => 'الاسم', 'username' => 'اسم المستخدم', 'password' => 'كلمة المرور', 'current_password' => 'كلمة المرور الحالية', 'role_id' => 'الدور', 'permissions' => 'الصلاحيات', 'locale' => 'اللغة',
 
         // Taxonomy page
         'statement' => 'القائمة', 'family' => 'المجموعة', 'normal_side' => 'طبيعة الرصيد', 'line_key' => 'السطر في القائمة',

@@ -42,6 +42,12 @@ return [
     'debug' => (bool) env('APP_DEBUG', false),
 
     /*
+    | The React front end (B6): where the API's links to a step of the audit file point. By default under this site, at /app.
+    */
+
+    'frontend_url' => env('FRONTEND_URL', rtrim((string) env('APP_URL', 'http://localhost'), '/').'/app'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
@@ -78,7 +84,7 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    'locale' => env('APP_LOCALE', 'ar'),   // Arabic unless a client asks for English (Accept-Language: en)
 
     // Arabic: what has no English translation (statement and note content) is shown in Arabic.
     'fallback_locale' => 'ar',

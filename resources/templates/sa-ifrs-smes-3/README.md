@@ -67,8 +67,17 @@ Neither file holds client data, names or document properties. Comments in both f
 | `cf_overdraft_in_cash` | overdrafts count in cash and cash equivalents (`cash_flow.overdraft_in_cash`, Q25) |
 | `cf_murabaha_finance_cost` | murabaha loans ≠ 0: finance cost paid on them is in financing activities |
 | `policy_cwip` | capital work in progress ≠ 0 or forced |
+| `policy_leases` | the leases section (its heading and opening paragraph): with `policy_leases_lessee` or `policy_leases_lessor`, or forced |
 | `policy_leases_lessee` | the company is a lessee |
 | `policy_leases_lessor` | the company is a lessor |
+| `policy_receivables` | inside the financial instruments: trade receivables, other receivables or due from related parties ≠ 0, or forced (2026-12-19) |
+| `policy_payables` | inside the financial instruments: trade payables, accruals and other payables or due to related parties ≠ 0, or forced (2026-12-19) |
+| `policy_loans` | murabaha loans or bank overdraft ≠ 0, or forced (2026-12-19) |
+| `policy_employee_benefits` | the employee benefits section: the employee benefits line ≠ 0, or forced (2026-12-19) |
+| `policy_revenue` | the revenue section: revenue, contract assets or contract liabilities ≠ 0, or forced (2026-12-19) |
+| `policy_cost_of_revenue` | cost of revenue ≠ 0, or forced (2026-12-19) |
+| `estimate_useful_lives` | in the estimates: PPE or intangible assets ≠ 0, or forced (2026-12-19) |
+| `estimate_receivables` | in the estimates: trade or other receivables ≠ 0, or forced (2026-12-19) |
 | `eosb_actuarial` | end-of-service benefits measured actuarially (projected unit credit) |
 | `eosb_labour_law` | end-of-service benefits described per the Saudi Labour Law (default) |
 | `revenue_goods` | sale of goods |
@@ -98,6 +107,7 @@ Neither file holds client data, names or document properties. Comments in both f
 | `related_parties_due_to` | due to related parties ≠ 0 |
 | `note_zakat` | zakat provision or charge ≠ 0, or last year's file printed a note for one of its lines (R11) |
 | `zakat_zero` | inside `note_zakat`, after the rate sentence: no zakat for the year, with its reason (`zakat.zero_reason`): «لم يُكوَّن مخصص للزكاة عن السنة المنتهية في ${period_end_text}، ويرجع ذلك إلى ${zakat_zero_reason}.» (the reason ends the sentence; a trailing «.» dropped) (2026-10-26) |
+| `zakat_share` | inside `note_zakat`, after the rate sentence: Saudi and foreign partners together (a known share between 0 and 100%): the zakat is on `${zakat_saudi_share}`% of the base, income tax on the other partners' `${zakat_foreign_share}`% (2026-12-21) |
 | `note_other_provisions` | other provisions line ≠ 0 (Q37) |
 | `note_revenue` | revenue ≠ 0 (L9, E4) |
 | `contract_balances` | contract assets or contract liabilities ≠ 0 (E4) |

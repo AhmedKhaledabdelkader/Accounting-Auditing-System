@@ -24,7 +24,7 @@ class CreateOffice extends Command
 
             return self::FAILURE;
         }
-        Office::create(['code' => $code, 'name_ar' => $this->argument('name'), 'name_en' => $this->option('name-en') ?: null, 'status' => Office::ACTIVE]);
+        Office::create(['code' => $code, 'name_ar' => $this->argument('name'), 'name_en' => $this->option('name-en') ?: null, 'status' => Office::ACTIVE, 'assigned_only' => true]);
         $this->info("Office {$code} created. Add its admin: php artisan users:create-admin <username> --office={$code}");
 
         return self::SUCCESS;

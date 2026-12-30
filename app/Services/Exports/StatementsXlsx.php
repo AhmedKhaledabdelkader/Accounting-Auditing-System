@@ -52,7 +52,8 @@ final class StatementsXlsx
         $this->missingCells = $this->notApplicable = $this->known = [];
         $config = config("financial_statements.templates.{$payload['template_version']}.xlsx")
             ?? throw new RuntimeException("No xlsx layout for {$payload['template_version']}");
-        $book = IOFactory::load(resource_path("templates/{$payload['template_version']}/{$config['file']}"));
+        // 2026-12-27: the office's own template (the signed-in user's office), when it has one.
+        $book = IOFactory::load(\App\Services\Documents\OfficeTemplates::path("statements-{$payload['template_version']}-xlsx", resource_path("templates/{$payload['template_version']}/{$config['file']}")));
         $comparative = ($payload['comparative']['source'] ?? 'none') !== 'first_year';
         $draft = ($payload['kind'] ?? 'draft') !== 'final';
         $labels = new StateLabels($payload);
@@ -67,6 +68,20 @@ final class StatementsXlsx
         // The template's «[review]» comments are for whoever reviews the template, never in a file (template README).
         foreach ($book->getAllSheets() as $sheet) {
             $sheet->setComments([]);
+        }
+
+        // The company's currency (2026-12-08): the template's riyals («جميع المبالغ بالريال السعودي…») in it.
+        $currency = \App\Support\Currency::normalize(((array) ($payload['company'] ?? []))['currency'] ?? null);
+        if ($currency !== 'SAR') {
+            foreach ($book->getAllSheets() as $sheet) {
+                foreach ($sheet->getCellCollection()->getCoordinates() as $coord) {
+                    $cell = $sheet->getCell($coord);
+                    $v = $cell->getValue();
+                    if (is_string($v) && ! str_starts_with($v, '=') && ($l = \App\Support\Currency::localize($v, $currency)) !== $v) {
+                        $cell->setValueExplicit($l, DataType::TYPE_STRING);
+                    }
+                }
+            }
         }
 
         $this->journal($book, $payload, $labels, $byRow);

@@ -22,7 +22,7 @@ class DocumentRequest extends Model
     /** What the client still has to do something about. */
     public const OPEN = [self::PENDING, self::RETURNED];
 
-    protected $fillable = ['office_id', 'company_id', 'year', 'period_start', 'period_end', 'section', 'number', 'title', 'format', 'paper', 'instructions', 'optional', 'status', 'note', 'analysis', 'position', 'created_by'];
+    protected $fillable = ['office_id', 'company_id', 'year', 'period_start', 'period_end', 'section', 'number', 'title', 'format', 'paper', 'letter', 'instructions', 'optional', 'status', 'note', 'analysis', 'position', 'created_by'];
 
     protected $casts = ['period_start' => 'date', 'period_end' => 'date', 'analysis' => 'array', 'optional' => 'boolean', 'year' => 'integer', 'number' => 'integer', 'position' => 'integer'];
 

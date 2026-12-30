@@ -120,31 +120,140 @@ final class ZakatBase
         return ['current' => new Figure(round($sum, 2) + 0.0, 'derived', 'pending_confirmation'), 'components' => array_column($parts, 'label')];
     }
 
+    /** A base line of last year's note as this year's calculation gives it: additions, deductions, the net base; else null. */
+    private static function fromCalculation(string $label, ?array $calc, float $prior): ?Figure
+    {
+        $base = $calc['base'] ?? null;
+        if ($base === null) {
+            return null;
+        }
+        // Signed as last year's line; a line last year left at nothing: additions added, deductions subtracted (shown in
+        // brackets). The additions keep their own sign: equity below nothing makes them negative (2026-12-20, التوجه
+        // الحديث), so the net base is the calculation's.
+        $sign = $prior < 0 ? -1 : 1;
+        $additions = ($base['equity'] ?? 0) + ($base['non_current_liabilities'] ?? 0) + max(0, $base['profit_difference'] ?? 0)
+            + ($base['current_excess'] ?? 0) + ($base['extra_additions'] ?? 0);
+        $deductions = abs(($base['deducted_assets'] ?? 0) + min(0, $base['profit_difference'] ?? 0) - abs($base['extra_deductions'] ?? 0));
+        $amount = match (true) {
+            (bool) preg_match('/(الإضافات|الاضافات|اضافات|إضافات)/u', $label) => ($prior < 0 ? -1 : 1) * $additions,
+            (bool) preg_match('/(الحسميات|حسميات|الحسومات|الخصومات|المحسوم|الاستبعادات|يخصم)/u', $label) => ($prior > 0 ? 1 : -1) * $deductions,
+            (bool) preg_match('/(صافي|وعاء)\s*(ال)?وعاء|الوعاء\s+(الزكوي|الزكوى|الخاضع)/u', $label) => $sign * abs((float) ($calc['final_base'] ?? 0)),
+            // The adjusted profit (2026-12-21): the calculation's; not a difference between it and the books', nor the tax base's.
+            preg_match('/(ربح|أرباح|ارباح|خسار[ةه]|نتيج[ةه]).*معدل/u', $label) === 1 && preg_match('/ضريب|فرق|فروق/u', $label) !== 1
+                => isset($calc['profit']['adjusted']) ? (float) $calc['profit']['adjusted'] : null,
+            default => null,
+        };
+
+        return $amount === null ? null : new Figure(round($amount, 2) + 0.0, 'derived', 'ok', [['type' => 'zakat_calculation']]);
+    }
+
+    /**
+     * A line of an income-tax base as last year's note printed it (a company with foreign partners: «صافي الربح المعدل
+     * الضريبي», «فروقات الاهلاك طبقا للاقرار», «خصم جزء من الخسائر المبقاة», «الاحتياطي النظامي», «الضريبة المستحقة»): this
+     * year's from the calculation and the statements, never «[ناقص]» (2026-12-20, the accountant: «فين الارقام التفصيلية»).
+     * The depreciation differences and the losses offset are the calculation's (nothing when it has none); the statutory
+     * reserve is the balance sheet's; all to confirm.
+     */
+    private static function taxLine(string $label, ?array $calc, array $cur, float $prior): ?Figure
+    {
+        $sign = $prior < 0 ? -1 : 1;
+        $amount = fn (?Figure $f) => $f === null || $f->isMissing() ? null : $f->amount;
+        $value = match (true) {
+            (bool) preg_match('/فروق(ات)?\s+(ال)?(اهلاك|إهلاك|استهلاك)/u', $label) => $sign * abs((float) ($calc['profit']['difference'] ?? 0.0)),
+            (bool) preg_match('/(ال)?خسائر\s+(ال)?(مبقا|مرحل|متراكم|مدور)/u', $label) => $sign * abs((float) ($calc['income_tax']['loss_offset'] ?? 0.0)),
+            (bool) preg_match('/(ال)?احتياطي?\s+(ال)?(نظام|قانون)/u', $label) => $sign * abs((float) ($amount($cur['sofp.statutory_reserve'] ?? null) ?? 0.0)),
+            (bool) preg_match('/(ال)?ضريب[ةه]\s+(ال)?(دخل\s+)?(ال)?(مستحق|محمل|المستحق|المحمل)|ضريب[ةه]\s+(ال)?سن[ةه]/u', $label)
+                => abs((float) ($amount($cur['is.income_tax'] ?? null) ?? ($calc['income_tax']['amount'] ?? null) ?? 0.0)) * ($prior < 0 ? -1 : 1),
+            // The year's profit as the base starts from: before zakat and tax (the calculation's, else the statements').
+            (bool) preg_match('/(ربح|ارباح|أرباح|خسار)/u', $label) && (bool) preg_match('/ضريب/u', $label)
+                => (float) ($calc['profit']['before_charges'] ?? $amount($cur['is.profit_before_zakat'] ?? null) ?? 0.0),
+            default => null,
+        };
+        if ($value === null || ($calc === null && ! preg_match('/احتياطي|ضريب/u', $label))) {
+            return null;
+        }
+
+        return new Figure(round($value, 2) + 0.0, 'derived', 'pending_confirmation', [['type' => 'zakat_calculation']]);
+    }
+
+    /**
+     * The base the note prints against the one the year's zakat was calculated on (2026-12-21): both when they differ by more
+     * than rounding. Null when they agree, or when the statements' charge isn't the calculation's (nothing to compare with).
+     *
+     * @return ?array{label: string, shown: float, calculated: float}
+     */
+    public static function mismatch(?array $base, ?array $calc, array $cur): ?array
+    {
+        $charge = $cur['is.zakat'] ?? null;
+        $limit = ReportChecks::roundingLimit();
+        if ($base === null || ! isset($calc['final_base'], $calc['zakat']['amount']) || $charge === null || $charge->isMissing()
+            || abs($charge->amount) < 0.005 || abs(abs($charge->amount) - abs((float) $calc['zakat']['amount'])) > $limit) {
+            return null;
+        }
+        foreach ($base['rows'] as $r) {
+            if (preg_match('/^(صافي\s+)?(ال)?وعاء\s+(ال)?زكو[يى]\s*:?$/u', trim($r['label'])) && ! $r['current']->isMissing()) {
+                [$shown, $calculated] = [abs($r['current']->amount), abs((float) $calc['final_base'])];
+
+                return abs($shown - $calculated) > $limit ? ['label' => $r['label'], 'shown' => $shown, 'calculated' => $calculated] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /** Rows that say a table is a zakat base, not an income-tax one. */
+    public const ZAKAT_ROWS = '/(ال)?وعاء\s+(ال)?زكو|(ال)?زكا[ةه]\s+(ال)?(مستحق|محمل|شرعي)|زكا[ةه]\s+(ال)?سن[ةه]/u';
+
+    /** The first of these tables with a row saying zakat (ZAKAT_ROWS), or null. */
+    public static function zakatTable(array $tables): ?array
+    {
+        foreach ($tables as $t) {
+            foreach ($t['rows'] as $r) {
+                if (preg_match(self::ZAKAT_ROWS, (string) ($r['label'] ?? '')) === 1) {
+                    return $t;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /** No zakat for the year, with its reason (`zakat.zero_reason`): the one switch for the base, the note and the provision's checks. */
     public static function none(array $inputs, array $cur): bool
     {
         return ($inputs['zakat.zero_reason'] ?? null) !== null && abs($cur['is.zakat']->amount ?? 0.0) <= (float) config('classification.balance_tolerance', 0.01);
     }
 
-    public static function of(?array $file, array $cur, array $schedules, array $inputs, array $cmp = [], ?LineCatalogue $catalogue = null): ?array
+    /**
+     * @param ?array $calc this year's zakat calculation (ZakatCalculator::of): the base's additions, deductions and net base
+     *                     where last year's note prints them as lines, so the note shows this year's figures, never «[ناقص]»
+     */
+    public static function of(?array $file, array $cur, array $schedules, array $inputs, array $cmp = [], ?LineCatalogue $catalogue = null, ?array $calc = null): ?array
     {
         $doc = $file['document'] ?? null;
         if ($doc === null) {
             return null;
         }
+        // The zakat note: titled so, with a table of the base (the policy «الزكاة» has none); the first such note.
         $section = null;
+        $tables = [];
         foreach ($doc['sections'] as $s) {
-            if ($s['parent'] === null && ! $s['slip'] && preg_match('/الزكاة|الزكاه/u', $s['title'])) {
+            if ($s['parent'] !== null || $s['slip'] || ! preg_match('/الزكاة|الزكاه/u', $s['title'])) {
+                continue;
+            }
+            $tables = array_values(array_filter(Sections::tablesOf($s['id'], $doc['sections'], $doc['tables']),
+                fn ($t) => ! ($t['movement'] ?? false) && in_array('current', $t['roles']['roles'] ?? [], true)));
+            if ($tables !== []) {
                 $section = $s;
                 break;
             }
         }
-        $tables = $section === null ? [] : array_values(array_filter(Sections::tablesOf($section['id'], $doc['sections'], $doc['tables']),
-            fn ($t) => ! ($t['movement'] ?? false) && in_array('current', $t['roles']['roles'] ?? [], true)));
-        if ($tables === []) {
+        if ($section === null) {
             return null;
         }
-        $t = $tables[0];
+        // A note of zakat and income tax prints the tax base first, then the zakat base (2026-12-20, التوجه الحديث): the
+        // zakat note shows the zakat base, the table whose rows say zakat («الوعاء الزكوي», «الزكاة المستحقة»).
+        $t = self::zakatTable($tables) ?? $tables[0];
         $at = array_search('current', $t['roles']['roles'], true);
         $provisions = [];
         foreach ($schedules as $sc) {
@@ -172,6 +281,11 @@ final class ZakatBase
                     : ($none ? new Figure(0.0, 'derived') : Figure::missing()), 'input'],
             };
             $prior = (float) ($r['cells'][$at]['amount'] ?? 0.0);
+            // The additions to the base, the deductions from it and the net base: this year's zakat calculation, signed as
+            // last year's line (the accountant's answer still wins).
+            if ($from === 'input' && ! $none && ! isset($inputs["zakat.base.{$n}"]) && ($fromCalc = self::fromCalculation($label, $calc, $prior) ?? self::taxLine($label, $calc, $cur, $prior)) !== null) {
+                [$current, $from] = [$fromCalc, 'calculation'];
+            }
             $rows[$i] = ['n' => $n, 'label' => $label, 'kind' => $r['kind'], 'sum_of' => $r['sum_of'] ?? [], 'prior' => $prior, 'current' => $current, 'from' => $from];
             // Not answered: proposed from last year's components, taken with this year's figures.
             if ($from === 'input' && $current->isMissing() && $catalogue !== null && ($d = self::derive($prior, self::components($file, $catalogue, $cur, $cmp))) !== null) {

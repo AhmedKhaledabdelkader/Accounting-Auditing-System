@@ -19,7 +19,7 @@ return [
 
     'main' => [
         'title' => 'Main portal', 'sub' => "The office's clients, what is asked of them and what waits for you: documents to review and new messages.",
-        'office' => 'Office', 'office_code' => 'Office code', 'code_hint' => 'The office code is typed with the username and password at sign-in; give it to your team and your clients.',
+        'office' => 'Office', 'office_code' => 'Office code', 'code_hint' => 'The office code identifies your office in the system; nobody types it to sign in.',
         'clients' => 'Clients', 'to_review' => 'Documents awaiting your review', 'open' => 'Asked of clients', 'unread' => 'New messages',
         'search' => 'Search a client by name, commercial register or username…', 'new' => 'New client', 'new_hint' => 'A company, a login and the checklist of documents',
         'checklist' => 'Document list :year', 'no_requests' => 'No documents requested from this client yet.',
@@ -44,12 +44,12 @@ return [
         'cr_unreadable' => 'The file is unreadable. Upload a clearer PDF or picture of the commercial registration.',
         'cr_not_registration' => 'This file is not a commercial registration. Upload the company\'s commercial registration.',
         'cr_no_number' => 'Neither a commercial registration number nor a unified national number (10 digits) was found in the file. Upload a clearer copy.',
-        'cr_taken' => 'Commercial registration :number already belongs to a client: :client (:company). A company is a client once.',
+        'cr_taken' => 'Number :number (commercial registration or unified number) already belongs to another client of the office. A company is a client once: find it in the clients list.',
         'cr_name_differs' => 'The company\'s name in the commercial registration, «:name», differs from the one you typed. Check it.',
         'articles_failed' => 'The client was added, but the articles of association could not be read. Open their details and upload them again.',
-        'title' => 'New client', 'sub' => 'Make the company and its login. The client signs in with the office code, the username and the password you set here.',
+        'title' => 'New client', 'sub' => 'Make the company and its login. The client signs in with the username and the password you set here.',
         'company' => 'Company', 'name_ar' => 'Company name in Arabic', 'name_en' => 'Name in English', 'cr_number' => 'Commercial register number',
-        'login' => "Client's login", 'login_hint' => 'The client signs in with the office code (:code) and this username and password, and uploads the documents you ask for.',
+        'login' => "Client's login", 'login_hint' => 'The client signs in with this username and password, and uploads the documents you ask for.',
         'username' => 'Username', 'password' => 'Password', 'generate' => 'Suggest a password', 'password_hint' => 'At least 8 characters, letters and digits. It is shown once after saving so you can send it to the client.',
         'requests' => 'Documents requested', 'apply_checklist' => 'Request the audit checklist (:count lines)', 'year' => 'Financial year',
         'requests_for' => 'The requests will be for the period:',
@@ -135,6 +135,7 @@ return [
         'rows' => 'Rows read: :used',
         'totals' => 'Recalculated :computed, per the books :book, difference :difference',
         'tb' => 'The books\' total in the paper differs from the trial balance by :difference (rows may be missing)',
+        'vs_tb' => 'Recalculated :computed against the trial balance :tb (difference :difference)',
         'row' => ':name: recalculated :computed against the books :book (difference :difference)',
         'more' => 'and :count more row(s) with differences',
         'missing' => 'Missing: :items',
@@ -153,6 +154,11 @@ return [
             'payroll' => "Download the paper and enter for each employee: the net pay per the payroll, what the payment file paid and what the bank statement shows.\nAttach the payroll, the payment file and the bank statement.",
         ],
     ],
+    // The client's portal over the API (2026-12-25)
+    'not_open' => 'This document is accepted or marked “not applicable”, so nothing can be uploaded to it. Undo “not applicable” first to upload.',
+    'file_not_yours' => 'This file cannot be deleted: the office uploaded it, or the document was accepted.',
+    'year_closed' => 'The office closed the :year file, so it is read only. Message the office if something must change.',
+    'clients_only' => 'This page is for client accounts only.',
     'ai' => [
         'reviewer' => 'AI reviewer',
         'reviewed' => 'The AI reviewer reviewed «:file».',
@@ -224,5 +230,7 @@ return [
         'mismatch' => 'The name typed does not match the client\'s name. Nothing was deleted.',
         'done' => 'The client «:name» was deleted for good with everything of theirs (:files files and :statements financial statements).',
     ],
-    'maker' => ['rows_over' => 'The rows exceed the capacity of the paper (:kept): :found were found and the rest was not entered.'],
+    'maker' => ['no_table' => 'An analytical paper with no table to copy rows into from the documents: prepared with the entity\'s details, for the auditor to fill.',
+        'prepared_without' => 'Prepared from the uploaded files only. Not uploaded: :files; the columns they give are left empty.', 'rows_over' => 'The rows exceed the capacity of the paper (:kept): :found were found and the rest was not entered.',
+        'tb_from_ai' => 'No account of the trial balance is classified for this paper: the books\' figure was copied by the AI from the trial balance; check it.'],
 ];

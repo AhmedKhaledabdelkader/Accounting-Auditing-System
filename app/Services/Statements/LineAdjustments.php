@@ -9,7 +9,9 @@ namespace App\Services\Statements;
  * - the zakat charge input: Dr zakat expense, Cr zakat provision, origin `user_input`, refs {type: input, key}; the income
  *   tax charge the same, on its own lines (the zakat and income tax dialog's, `income_tax.charge`);
  * - the current portion of long-term loans (Q36): moved from the non-current to the current loans line, same.
- * Nothing here is created on its own: every amount is one the user entered.
+ * - the customers' and suppliers' reclassifications per party the accountant accepted (PartyBalances), origin
+ *   `party_reclassification`, refs {type: party_analysis, kind}.
+ * Nothing here is created on its own: every amount is one the user entered or accepted.
  */
 final class LineAdjustments
 {
@@ -21,7 +23,7 @@ final class LineAdjustments
      *         zakat: what the entries charged to the zakat line (debit − credit);
      *         postings: each amount posted, {line, row (null for a line or an input), net: debit − credit, origin, ref}
      */
-    public function apply(array $aggregated, array $mapping, LineCatalogue $catalogue, array $entries, ?float $zakatCharge, ?float $loansCurrentPortion = null, ?float $incomeTaxCharge = null): array
+    public function apply(array $aggregated, array $mapping, LineCatalogue $catalogue, array $entries, ?float $zakatCharge, ?float $loansCurrentPortion = null, ?float $incomeTaxCharge = null, array $reclass = []): array
     {
         $parts    = [];
         $postings = [];
@@ -50,6 +52,22 @@ final class LineAdjustments
                 foreach ($lines as $line => $share) {
                     $post($line, round($net * $share, 2), 'user_adjustment', $ref, (int) $l['row']);
                     $zakat += $line === 'is.zakat' ? round($net * $share, 2) : 0.0;
+                }
+            }
+        }
+        // The customers' and suppliers' reclassifications the accountant accepted (PartyBalances): per party, from the analysis.
+        // Also the allowance re-measured by the accountant (input receivables.allowance: Dr the allowance, Cr the reversal).
+        foreach ($reclass as $entry) {
+            $ref = $entry['ref'] ?? ['type' => 'party_analysis', 'kind' => $entry['kind']];
+            $origin = $entry['origin'] ?? 'party_reclassification';
+            foreach ($entry['lines'] as $l) {
+                $net = (float) $l['debit'] - (float) $l['credit'];
+                if ($l['line_key'] !== null) {
+                    $post($l['line_key'], $net, $origin, $ref);
+                    continue;
+                }
+                foreach ($mapping['rows'][$l['row']]['lines']['closing'] ?? [] as $line => $share) {
+                    $post($line, round($net * $share, 2), $origin, $ref, (int) $l['row']);
                 }
             }
         }

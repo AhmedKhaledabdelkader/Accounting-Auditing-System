@@ -181,7 +181,7 @@ The AI provider is faked with `Http::fake` and `Http::preventStrayRequests()`, s
 | `tests/Feature/ParentRowsReportTest.php` | In a report: a parent by levels left out (check 1 balances); a probable parent counted, pending, proposed and blocking a final until excluded with a reason (out of the statements and of check 1) or kept; an exclusion needs a reason and nothing else; any account can be excluded |
 | `tests/Feature/XlsxExportTest.php` | The Excel export (PR 14): a final fills the template (sheets, RTL, company and dates, whole riyals and parentheses, note numbers, totals as formulas, one column in a first year, zero lines and their heading hidden, the checks at 0, the changes in equity and the cash flow tie, no PPE sheet without the note, no draft mark, no template comment), the journal entries (account by number and name or line, Dr / Cr to the halala, each entry and all balanced); the same version gives the same bytes, even after the report changes; a draft marked (first sheet, cover, every header) with what blocks a final, the missing figures by name and the failing checks, «[ناقص]» in a missing cell and the total over it, the PPE note's category columns; a revaluation as its own PPE row, the closing cost the template's sum over the rows shown and equal to the report's; entry lines named in the state; 404s |
 | `tests/Feature/DocxExportTest.php` | The Word export (PR 15): the file shows what the version shows (the same notes in order, every paragraph and table cell for cell, read right to left), whole riyals and Western digits, a first year's one-year tables, right to left, no placeholder or `[review]` comment left, the landscape PPE section kept with only its categories that have amounts (grid rebuilt) or removed without PPE, page numbers running on, a draft's header mark and first page, the user's wording, the same bytes for the same version, 404s. `SampleTrialBalanceTest` checks the same on the sample file (23 notes, both years). Helpers: `tests/Support/DocxFiles.php` |
-| `tests/Feature/PdfExportTest.php` | The PDF export (PR 16): the print view shows what the version shows (every statement line and figure by the wizard's rule, both years' changes in equity, the notes numbered, every paragraph and table), a first year's one column, Western digits, the Arabic font embedded, landscape pages, the notes running on in portrait with amount columns one width and totals marked, a draft's marks and «[ناقص]», the same bytes for the same version, 404s. `SampleTrialBalanceTest` renders the sample file (23 notes, the PPE note's wide table in portrait) |
+| `tests/Feature/PdfExportTest.php` | The PDF export (PR 16): the print view shows what the version shows (every statement line and figure by the wizard's rule, both years' changes in equity, the notes numbered, every paragraph and table), a first year's one column, Arabic-Indic digits only, the Arabic font embedded, landscape pages, the notes running on in portrait with amount columns one width and totals marked, a draft's marks and «[ناقص]», the same bytes for the same version, 404s. `SampleTrialBalanceTest` renders the sample file (24 notes, the PPE note's wide table on a landscape page of its own) |
 | `tests/Feature/VersionsTest.php` | Versions and the final (PR 12): a ready report goes final (status, payload); drafts always, a final blocked with its reasons; pending suggestions, missing figures and pending mappings block; warning acknowledgements, tied to their amounts, kept time, withdrawn; a corrected run as a warning until acknowledged; a later final supersedes, versions never change, `changed_since_final`; a first year's notes miss no prior year |
 | `tests/Feature/MovementSchedulesTest.php` | Movement suggestions confirmed, edited, rejected, reset (a confirmation is of an amount); accumulated depreciation of no category (Q8); CWIP transfers; disposal proceeds (18, gain or loss); opening + closing only (the user's split, 19; charge from the expense); closing only (opening from the prior year or the user); reversals not payments (26c), provisions with no P&L counterpart (26b, tagging the expense), zakat used with no charge (23); the loans note with the deferred finance cost and the current portion (Q36, 19); entries by account in the note, by line flagged (15); override validation |
 | `tests/Feature/ReportInputsTest.php` | The intake per run (partners, zakat asked / required, post-closing asks nothing); zakat an error until entered or confirmed zero with a mandatory reason (charge → expense and provision), or settled by an entry; OCI and partners inputs, stale values dropped; overrides confirm the periodic stock proposals, shares, validation; moved rows keep where the classification puts them (`mapping.overridden`, an unclassified row's reason); adjusting entries reach the statements (origin, refs, profit), must balance and be complete; an entry on an unmapped account is reported |
@@ -280,6 +280,67 @@ php artisan classification:demo-confirmation tests/Fixtures/balance.xlsx tests/F
 
 Creates a run in `needs_confirmation` from a real file and a known mapping made wrong (`swap-opening-closing`, `swap-closing-sides`, `notes-as-name`, `skip-rows`, or `none`), runs the structure checks, and prints `…/classifier?run=<id>`. The page opens any run with `?run=<id>`. Confirming queues the run for classification, which needs the API. Refuses outside `APP_ENV=local`. Correct mappings of the real test files: `tests/Fixtures/mappings/`.
 
+## A whole audit, start to end, on a made-up client (2026-12-21)
+
+```bash
+php artisan demo:full-cycle --env=demo --fresh                 # from nothing: new database, every stage
+php artisan demo:full-cycle --env=demo --from=sampling         # again from a stage, on what the earlier ones left
+php artisan demo:full-cycle --env=demo --only=final            # one stage
+php artisan demo:full-cycle --env=demo --only=papers --papers=recalc.depreciation,recalc.eosb
+```
+
+Runs a fictional client's year (شركة الواحة الافتراضية للتجارة, 2025) through the system the way an office would, over the
+API, as the office's users (admin, auditor, senior, manager, partner, the quality reviewer and the client). It runs on
+`database/demo.sqlite` (`.env.demo`), never on the real database.
+
+The files are made by `App\Demo\DemoFiles` and `DemoEvidence`:
+- the trial balance and last year's;
+- last year's issued statements as a PDF, with the zakat base, notes and auditor's report;
+- the commercial registration and articles;
+- the asset register, employee schedule, payroll, prepaid contracts and the customers' ageing;
+- the sales list and the general journal;
+- bank statements, confirmations and the cash count.
+
+The stages, in order:
+
+| Stage | What it does |
+|---|---|
+| files | Makes the client's files. |
+| office | The office and its users. |
+| client | The client and its checklist. |
+| uploads | The client's uploads. |
+| review_uploads | The AI's review of the uploads. |
+| acceptance | Acceptance, the team's independence, the fee. |
+| classify | Classifies the trial balance. |
+| report | Creates the financial report. |
+| prior_pdf | The AI reads last year's statements. |
+| prior_save | Saves last year's figures. |
+| statements | The current year's statements. |
+| planning | Understanding, controls, risks and materiality. |
+| memo | The planning memo. |
+| requirements | The requirements step. |
+| papers | The working papers and the recalculations. |
+| sampling | Revenue by invoices; receivables by the journal, MUS. |
+| journals | The journal entries test. |
+| adjustments | Posts the entries, confirms the provisions' movements. |
+| zakat | The zakat sheet, with the year's provisions added back. |
+| procedures | The audit program, every area. |
+| findings | Decides each finding. |
+| completion | The completion step. |
+| partner | The partner's review, the quality reviewer, the release and issue. |
+| final | The statements' final version and its PDF, Word and Excel; the auditor's report; the letters; the closure; the archive's sign-off. |
+
+**Output**
+- Each stage's answers go to `storage/app/demo/*.json` (findings, procedures, sampling, journals, adjustments, engagement, report).
+- The issued files go to `storage/app/demo/issued/`.
+- Every call is printed with ✓ or ✗ and the refusal's message.
+- `state.json` keeps the ids between runs.
+
+**Running it**
+- The AI stages (review_uploads, classify, prior_pdf, papers, findings) use the AI provider configured in `.env.demo` and take minutes.
+- Don't run two demo commands at once.
+- Tests may run alongside it.
+
 ## Stale review notes of rows confirmed earlier
 
 A saved or confirmed class re-derives the row's flags, review state and note. Rows corrected before that (2026-10-26) can keep an
@@ -296,3 +357,15 @@ on a copy of the database first (`DB_DATABASE=<copy> php artisan …`).
 No production deployment is configured. For one: set `APP_ENV=production`, `APP_DEBUG=false`, run `php artisan config:cache route:cache view:cache`, serve `public/` via nginx/Apache + PHP-FPM, set PHP `max_execution_time` ≥ 300 and upload limits ≥ 20 MB (`upload_max_filesize`, `post_max_size`; a PDF of last year's statements may be 20 MB), and set `APP_URL` to the public URL.
 
 **qpdf on the server** (last year's statements as a PDF): install it where the queue workers run (Debian/Ubuntu `sudo apt-get install -y qpdf`, Alpine `apk add qpdf`, RHEL/Fedora `dnf install qpdf`), check `qpdf --version`, and set `QPDF_BINARY` to its full path if the workers' `PATH` doesn't have it (`which qpdf`). The PDFs are kept under `storage/app/private/prior-statements/<report>/`: give that the same backups as the database. Restart the workers after deploying (`php artisan queue:restart`).
+
+## Shared hosting (no qpdf, no long-running worker)
+
+- **qpdf:** set `QPDF_BINARY=none` (or leave it unset where it is not installed: it is detected). The page count is then read in PHP (`App\Support\Pdf\PdfPages`, compressed object streams included) and each page call sends the **whole** PDF, telling the AI which page to read and how it is turned (`PageExtractor::whole`). Same results; more input tokens per call (the whole file each time, cached implicitly by Gemini). The AI-answer cache keeps the two modes apart.
+- **Queue:** no Supervisor: a cron every minute `php artisan queue:work --stop-when-empty --max-time=55 --tries=1`.
+- **Scheduler:** a cron every minute `php artisan schedule:run` (reads the clients' replies every two minutes, reminders, cleanup).
+- **Archives:** `.zip` works with PHP's own zip extension; `.rar` / `.7z` need 7-Zip (not available on shared hosting).
+- Outbound ports 587/465 (SMTP) and 993 (IMAP) must be open for the clients' emails and replies.
+
+## Spreadsheets in any format (2026-11-22)
+
+A trial balance, last year's statements as a spreadsheet, a classification import or a sales list is accepted by its extension (`App\Support\SpreadsheetFile::EXTENSIONS`: xlsx, xlsm, xls, xml, ods, csv, txt, htm, html) and read by its real content, never refused because a `.xls` holds something else: accounting systems (FastReport, Crystal, …) export «XML Spreadsheet 2003» or HTML tables under an .xls name. An XML spreadsheet is streamed into a temporary xlsx (`SpreadsheetFile::xmlToXlsx`: seconds, where the library's own XML reader takes most of a minute on a few thousand rows, and it fails on the bad creation dates these exporters write in the document properties). The client portal accepts uploads by extension too (`config/portal.php` `extensions`).

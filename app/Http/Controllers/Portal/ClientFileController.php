@@ -34,7 +34,7 @@ class ClientFileController extends Controller
 
     public function updateRegistration(Request $request, Company $company): RedirectResponse
     {
-        $request->validate(['registration_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
+        $request->validate(['registration_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240', \App\Support\FileContent::rule()]]);
         $read = $this->documents->readRegistration($request->file('registration_file'), $company->id);
         $this->documents->keepRegistration($company, $request->file('registration_file'), $read);
 
@@ -49,7 +49,7 @@ class ClientFileController extends Controller
 
     public function updateArticles(Request $request, Company $company): RedirectResponse
     {
-        $request->validate(['articles_file' => ['required', 'file', 'mimes:pdf', 'max:'.(int) config('financial_statements.prior_pdf.max_kb', 20480)]]);
+        $request->validate(['articles_file' => ['required', 'file', 'mimes:pdf', 'max:'.(int) config('financial_statements.prior_pdf.max_kb', 20480), \App\Support\FileContent::rule()]]);
         $warning = $this->documents->keepArticles($company, $request->file('articles_file'));
 
         return back()->with($warning ? 'warnings' : 'status', $warning ? [$warning] : __('client_file.articles.updated'));

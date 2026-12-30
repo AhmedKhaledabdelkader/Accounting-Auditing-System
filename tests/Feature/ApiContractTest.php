@@ -43,7 +43,13 @@ class ApiContractTest extends TestCase
 
     /** Statuses a live server can't be made to return (an unexpected crash): checked through the kernel only. */
     private const KERNEL_ONLY = ['POST /api/v1/classify/jobs' => ['500'], 'POST /api/v1/classify/trial-balance' => ['500'],
-        'POST /api/v1/financial-reports/{id}/prior-year/statements-file' => ['413']];
+        'POST /api/v1/financial-reports/{id}/prior-year/statements-file' => ['413'],
+        // The clients' follow-up, prepared papers and mailbox need a saved office and a fake mail server: kernel only.
+        'GET /api/v1/clients/{id}/follow-up' => ['200', '404', '422'], 'POST /api/v1/clients/{id}/follow-up/draft' => ['200', '404', '422', '502'],
+        'POST /api/v1/clients/{id}/follow-up/send' => ['201', '404', '422', '502'], 'POST /api/v1/clients/{id}/follow-up/replies' => ['201', '404', '422'],
+        'GET /api/v1/clients/{id}/prepared-papers' => ['200', '404', '422'], 'POST /api/v1/clients/{id}/prepared-papers' => ['202', '404', '422'],
+        'GET /api/v1/clients/{id}/prepared-papers/{paper}/download' => ['200', '404'], 'GET /api/v1/account/mail' => ['200'], 'PUT /api/v1/account/mail' => ['200', '422'],
+        'DELETE /api/v1/account/mail' => ['204'], 'POST /api/v1/account/mail/test' => ['200', '404'], 'POST /api/v1/account/mail/check' => ['200', '404']];
 
     private ?Client $live = null;
 
@@ -698,6 +704,159 @@ class ApiContractTest extends TestCase
         $this->expect($op, 200, 'GET', "{$base}/versions/1/export.pdf");
         $this->expect($op, 404, 'GET', "{$base}/versions/2/export.pdf");
         $this->expect($op, 404, 'GET', '/api/v1/financial-reports/'.Str::uuid().'/versions/1/export.pdf');
+    }
+
+    /* ---------- clients: follow-up by email, prepared papers, the mailbox ---------- */
+
+    /** An office, its administrator (saved: a mailbox and an email belong to them) and a client with two open requests. */
+    private function officeClient(string $title = 'كشف حساب البنك'): array
+    {
+        $office = \App\Models\Office::create(['name_ar' => 'مكتب', 'code' => 'alpha']);
+        $role = \App\Models\Role::create(['name_ar' => 'مدير', 'is_admin' => true]);
+        $user = \App\Models\User::create(['office_id' => $office->id, 'name' => 'سارة', 'username' => 'sara', 'password' => 'secret123', 'role_id' => $role->id, 'status' => \App\Models\User::ACTIVE]);
+        $this->actingAs($user);
+        $company = \App\Models\Company::forceCreate(['office_id' => $office->id, 'name_ar' => 'شركة النور', 'client_name' => 'أحمد', 'client_email' => 'ahmed@client.test', 'cr_number' => '1010101010',
+            'period_start' => '2025-01-01', 'period_end' => '2025-12-31']);
+        $requests = [];
+        foreach ([[$title, 'النقدية لدى البنوك'], ['سجل الأصول الثابتة', 'الموجودات الثابتة']] as $i => [$t, $section]) {
+            $requests[] = \App\Models\DocumentRequest::create(['office_id' => $office->id, 'company_id' => $company->id, 'year' => 2025, 'section' => $section, 'number' => $i + 1, 'title' => $t, 'position' => $i + 1])->id;
+        }
+
+        return [$user, $company, $requests];
+    }
+
+    /** A mailer that accepts every message, or refuses with $fail; an inbox that holds nothing. */
+    private function fakeMailServer(?string $fail = null): void
+    {
+        $this->app->bind('portal.mailer', fn () => new class($fail)
+        {
+            public function __construct(private ?string $fail) {}
+
+            public function raw(string $body, \Closure $callback): void
+            {
+                $callback(new \Illuminate\Mail\Message(new \Symfony\Component\Mime\Email()));
+                if ($this->fail !== null) {
+                    throw new \RuntimeException($this->fail);
+                }
+            }
+        });
+        $this->app->bind('portal.imap', fn () => new class extends \App\Support\Mail\ImapMailbox
+        {
+            public function __construct() {}
+
+            public function open(): void {}
+
+            public function close(): void {}
+
+            public function fetchAfter(int $afterUid, ?\DateTimeInterface $since = null, int $limit = 30): array
+            {
+                return [];
+            }
+        });
+    }
+
+    public function test_client_follow_up(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved office and a fake mail server: kernel only.');
+        }
+        [, $company, $requests] = $this->officeClient();
+        $base = "/api/v1/clients/{$company->id}/follow-up";
+
+        $state = $this->expect('GET /api/v1/clients/{id}/follow-up', 200, 'GET', $base.'?year=2025');
+        $this->assertSame([2, true], [$state['missing'], $state['can_send']]);
+        $this->expect('GET /api/v1/clients/{id}/follow-up', 404, 'GET', '/api/v1/clients/'.Str::uuid().'/follow-up');
+        $this->expect('GET /api/v1/clients/{id}/follow-up', 422, 'GET', $base.'?year=1900');
+
+        $draft = $this->expect('POST /api/v1/clients/{id}/follow-up/draft', 200, 'POST', $base.'/draft', ['year' => 2025]);
+        $this->assertSame(['كشف حساب البنك', 'سجل الأصول الثابتة'], array_column($draft['draft']['items'], 'title'));   // the list is the requests' own
+        $this->assertStringContainsString('هل لدى الشركة قروض قائمة؟', $draft['body']);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/draft', 404, 'POST', '/api/v1/clients/'.Str::uuid().'/follow-up/draft', ['year' => 2025]);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/draft', 422, 'POST', $base.'/draft', []);
+
+        $sent = $this->expect('POST /api/v1/clients/{id}/follow-up/send', 201, 'POST', $base.'/send', ['year' => 2025, 'subject' => $draft['draft']['subject'], 'body' => $draft['body'], 'requests' => $requests]);
+        $this->assertSame(['out', 'sent', 'ahmed@client.test'], [$sent['direction'], $sent['status'], $sent['address']]);
+        $this->assertMatchesRegularExpression('/\[[A-Z0-9]{8}\]$/', $sent['subject']);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/send', 404, 'POST', '/api/v1/clients/'.Str::uuid().'/follow-up/send', ['year' => 2025, 'subject' => 's', 'body' => 'b', 'requests' => [1]]);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/send', 422, 'POST', $base.'/send', ['year' => 2025, 'subject' => 's', 'body' => 'b', 'requests' => []]);
+        // A mailbox whose server refuses the login: 502, said in words, the email kept as failed.
+        \App\Models\MailAccount::create(['user_id' => auth()->id(), 'provider' => 'gmail', 'from_address' => 'sara@example.com', 'host' => 'smtp.gmail.com', 'port' => 587, 'security' => 'tls', 'username' => 'sara@example.com', 'password' => 'x']);
+        $this->fakeMailServer('Expected response code "235" but got code "535"');
+        $refused = $this->expect('POST /api/v1/clients/{id}/follow-up/send', 502, 'POST', $base.'/send', ['year' => 2025, 'subject' => 's', 'body' => 'b', 'requests' => $requests]);
+        $this->assertStringContainsString(__('mail_account.err_auth'), $refused['message']);
+
+        $reply = $this->expect('POST /api/v1/clients/{id}/follow-up/replies', 201, 'POST', $base.'/replies', null, ['files[]' => UploadedFile::fake()->createWithContent('كشف البنك.pdf', '%PDF-1.4')],
+            ['year' => 2025, 'text' => 'سنرسل الباقي الأسبوع القادم.']);
+        $this->assertSame(['in', 'processed', 'سيرسل العميل المستندات لاحقًا.'], [$reply['direction'], $reply['status'], $reply['analysis']['summary']]);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/replies', 404, 'POST', '/api/v1/clients/'.Str::uuid().'/follow-up/replies', ['year' => 2025, 'text' => 'x']);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/replies', 422, 'POST', $base.'/replies', ['year' => 2025]);
+
+        // Nothing missing: no draft. The AI unavailable: 502.
+        \App\Models\DocumentRequest::where('company_id', $company->id)->update(['status' => 'accepted']);
+        $none = $this->expect('POST /api/v1/clients/{id}/follow-up/draft', 200, 'POST', $base.'/draft', ['year' => 2025]);
+        $this->assertSame([null, __('follow_up.nothing_missing')], [$none['draft'], $none['message']]);
+        \App\Models\DocumentRequest::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'year' => 2025, 'section' => 'عامة', 'number' => 9, 'title' => 'FAIL-AI', 'position' => 9]);
+        $this->expect('POST /api/v1/clients/{id}/follow-up/draft', 502, 'POST', $base.'/draft', ['year' => 2025]);
+    }
+
+    public function test_prepared_papers(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved office: kernel only.');
+        }
+        [, $company] = $this->officeClient();
+        $base = "/api/v1/clients/{$company->id}/prepared-papers";
+        $request = \App\Models\DocumentRequest::where('company_id', $company->id)->where('title', 'سجل الأصول الثابتة')->first();
+        Storage::disk('local')->put('client-files/assets.csv', "الأصل,التكلفة\nسيارة,100000\n");
+        \App\Models\ClientFile::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'document_request_id' => $request->id, 'from_client' => true, 'original_name' => 'سجل الأصول.csv', 'path' => 'client-files/assets.csv', 'size' => 10]);
+
+        $list = $this->expect('GET /api/v1/clients/{id}/prepared-papers', 200, 'GET', $base.'?year=2025&kind=recalc');
+        $this->assertCount(5, $list['papers']);
+        $this->expect('GET /api/v1/clients/{id}/prepared-papers', 404, 'GET', '/api/v1/clients/'.Str::uuid().'/prepared-papers');
+        $this->expect('GET /api/v1/clients/{id}/prepared-papers', 422, 'GET', $base.'?kind=other');
+
+        $queued = $this->expect('POST /api/v1/clients/{id}/prepared-papers', 202, 'POST', $base, ['year' => 2025, 'kind' => 'recalc', 'key' => 'depreciation']);
+        $paper = collect($queued['papers'])->firstWhere('key', 'depreciation');
+        $this->assertSame(['done', 1], [$paper['status'], $queued['queued']]);   // the test queue runs at once
+        $this->assertNotNull($paper['download_url']);
+        $this->expect('POST /api/v1/clients/{id}/prepared-papers', 404, 'POST', '/api/v1/clients/'.Str::uuid().'/prepared-papers', ['year' => 2025, 'kind' => 'recalc', 'key' => 'all']);
+        $this->expect('POST /api/v1/clients/{id}/prepared-papers', 422, 'POST', $base, ['year' => 2025, 'kind' => 'recalc', 'key' => 'no-such-paper']);
+
+        $r = $this->send('GET', $paper['download_url']);
+        $this->assertSame(200, $r['status']);
+        $this->assertSame([], OpenApiContract::get()->problems('GET /api/v1/clients/{id}/prepared-papers/{paper}/download', 200, $r['type'], $r['body']));
+        $this->expect('GET /api/v1/clients/{id}/prepared-papers/{paper}/download', 404, 'GET', "{$base}/999999/download");
+    }
+
+    public function test_mailbox(): void
+    {
+        if ($this->live) {
+            $this->markTestSkipped('Needs a saved user and a fake mail server: kernel only.');
+        }
+        $this->officeClient();
+        $this->fakeMailServer();
+
+        $empty = $this->expect('GET /api/v1/account/mail', 200, 'GET', '/api/v1/account/mail');
+        $this->assertNull($empty['mailbox']);
+        $this->assertSame('smtp.gmail.com', $empty['providers']['gmail']['host']);
+        $this->expect('POST /api/v1/account/mail/test', 404, 'POST', '/api/v1/account/mail/test');
+        $this->expect('POST /api/v1/account/mail/check', 404, 'POST', '/api/v1/account/mail/check');
+        $this->expect('PUT /api/v1/account/mail', 422, 'PUT', '/api/v1/account/mail', ['provider' => 'gmail', 'from_address' => 'not-an-email']);
+
+        $form = ['provider' => 'gmail', 'from_address' => 'sara@example.com', 'from_name' => 'سارة', 'host' => 'smtp.gmail.com', 'port' => 587, 'security' => 'tls', 'username' => 'sara@example.com', 'password' => 'abcd efgh ijkl mnop'];
+        $saved = $this->expect('PUT /api/v1/account/mail', 200, 'PUT', '/api/v1/account/mail', $form);
+        $this->assertSame([true, true, true], [$saved['test']['ok'], $saved['imap']['ok'], $saved['mailbox']['has_password']]);
+        $this->assertArrayNotHasKey('password', $saved['mailbox']);
+        $this->assertSame('abcdefghijklmnop', \App\Models\MailAccount::first()->password);   // a Gmail app password without its spaces
+
+        $this->assertTrue($this->expect('POST /api/v1/account/mail/test', 200, 'POST', '/api/v1/account/mail/test')['ok']);
+        $this->assertSame(0, $this->expect('POST /api/v1/account/mail/check', 200, 'POST', '/api/v1/account/mail/check')['taken']);
+        $this->assertNotNull($this->expect('GET /api/v1/account/mail', 200, 'GET', '/api/v1/account/mail')['mailbox']);
+
+        $r = $this->send('DELETE', '/api/v1/account/mail');
+        $this->assertSame(204, $r['status']);
+        OpenApiContract::$checked['DELETE /api/v1/account/mail']['204'] = true;
+        $this->assertSame(0, \App\Models\MailAccount::count());
     }
 
     /* ---------- coverage ---------- */

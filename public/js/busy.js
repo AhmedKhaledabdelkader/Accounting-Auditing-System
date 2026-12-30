@@ -92,6 +92,7 @@
       xhr.upload.onload = () => { if (o.processing !== false) h?.process(o.processText || word('processing'), UP); o.onSent?.(); };
       xhr.onerror = xhr.ontimeout = () => { h?.fail(); reject(new Error(word('network'))); };
       xhr.onload = () => {
+        if (xhr.status === 402 && xhr.getResponseHeader('X-AI-Limit')) { h?.hide(); location.href = '/ai-limit'; return; }   // the monthly AI limit is used up
         h?.done();
         let json = null;
         try { json = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
@@ -130,7 +131,8 @@
     const a = e.target.closest?.('a[download][href]');
     if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || a.dataset.busy === 'off') return;
     const url = new URL(a.href, location.href);
-    if (url.origin !== location.origin || a.href.endsWith('#')) return;
+    // The file already fetched (a blob: link, made below): saved as it is, never fetched again (that looped for ever).
+    if (url.protocol === 'blob:' || url.protocol === 'data:' || url.origin !== location.origin || a.href.endsWith('#')) return;
     e.preventDefault();
     const h = start({ title: a.dataset.busyTitle || word('preparing'), hint: word('download_hint') });
     h.process(word('generating'), 0, 8);
@@ -154,6 +156,7 @@
       const disp = res.headers.get('content-disposition') || '';
       const name = decodeURIComponent((disp.match(/filename\*=UTF-8''([^;]+)/i) || [])[1] || (disp.match(/filename="?([^";]+)"?/i) || [])[1] || a.getAttribute('download') || 'file');
       const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+      link.dataset.busy = 'off';   // this click saves the file; it is not a download to fetch
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
       h.done();

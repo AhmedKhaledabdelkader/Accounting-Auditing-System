@@ -27,3 +27,12 @@ Thumbs.db
 # Browser tests (scripts/dusk.sh)
 /database/dusk.sqlite
 !/docs/reference/**/*.log
+
+# 30-12-2026: client data and server-only files, never on GitHub
+/storage/app/private/
+/database/*.sqlite
+/public_html_backup.zip
+/DO_NOT_UPLOAD_HERE
+/public/app/
+/docs/reference/extraction/
+/.htaccess

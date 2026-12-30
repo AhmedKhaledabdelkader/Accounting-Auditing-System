@@ -28,9 +28,10 @@ final class PageExtractor
      */
     public function extract(string $path, array $pages): array
     {
-        $calls = array_map(fn ($p) => ['extract', $p['page'], $p['rotation'] + 1000 * ($p['attempt'] ?? 0), fn () => new ToolCall([['text' => self::RULES]], self::TOOL,
-            self::content($p), 16000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
-        $answers = $this->llm->askMany($path, $calls);
+        $whole = ! $this->qpdf->available();
+        $calls = array_map(fn ($p) => ['extract', $p['page'], $p['rotation'] + 1000 * ($p['attempt'] ?? 0) + ($whole ? 500000 : 0), fn () => new ToolCall([['text' => self::RULES]], self::TOOL,
+            self::whole($p, $whole).self::content($p), 32000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
+        $answers = $this->llm->askMany($path, $calls, \App\Support\Llm\Provider::statementsPdf());
         $out = [];
         foreach ($pages as $i => $p) {
             $out[$p['page']] = ['page' => $p['page'], 'kind' => $p['kind'], 'rotation' => $p['rotation'], 'printed_page' => $p['printed_page'] ?? null,
@@ -51,9 +52,10 @@ final class PageExtractor
      */
     public function columns(string $path, array $pages): array
     {
-        $calls = array_map(fn ($p) => ['columns', $p['page'], $p['rotation'], fn () => new ToolCall([['text' => self::COLUMN_RULES]], self::COLUMNS_TOOL,
-            "This is page {$p['page']} of the file. List each amount column's values.", 8000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
-        $answers = $this->llm->askMany($path, $calls);
+        $whole = ! $this->qpdf->available();
+        $calls = array_map(fn ($p) => ['columns', $p['page'], $p['rotation'] + ($whole ? 500000 : 0), fn () => new ToolCall([['text' => self::COLUMN_RULES]], self::COLUMNS_TOOL,
+            self::whole($p, $whole)."This is page {$p['page']} of the file. List each amount column's values.", 8000, false, $this->qpdf->extract($path, $p['page'], $p['page'], $p['rotation']))], $pages);
+        $answers = $this->llm->askMany($path, $calls, \App\Support\Llm\Provider::statementsPdf());
         $out = [];
         foreach ($pages as $i => $p) {
             $out[$p['page']] = ['tables' => array_map(fn ($t) => array_map(fn ($c) => array_map(fn ($v) => self::cell(is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null),
@@ -62,6 +64,20 @@ final class PageExtractor
         }
 
         return $out;
+    }
+
+    /**
+     * Without qpdf the whole file is sent (Qpdf::extract): the page to read, and its turn, are said in words. With qpdf the page
+     * comes alone and upright: nothing to say.
+     */
+    private static function whole(array $p, bool $whole): string
+    {
+        if (! $whole) {
+            return '';
+        }
+
+        return "The WHOLE file is attached. Read ONLY its page {$p['page']} (the {$p['page']}th page of the PDF, counting from 1; not a page number printed on it); ignore every other page."
+            .($p['rotation'] % 360 ? ' That page is printed turned '.($p['rotation'] % 360).' degrees (a table printed sideways): read it as if it were upright.' : '')."\n\n";
     }
 
     private static function content(array $p): string
@@ -80,7 +96,9 @@ final class PageExtractor
      */
     public static function blocks(array $input): array
     {
-        $text = fn ($v) => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
+        // A page whose text layer stores «لا» reversed (copied as «األنشطة», «االستهالك»): every text of it repaired.
+        $broken = \App\Support\ArabicLigatures::broken(json_encode($input, JSON_UNESCAPED_UNICODE) ?: '');
+        $text = fn ($v) => is_scalar($v) && trim((string) $v) !== '' ? \App\Support\ArabicLigatures::repair(trim((string) $v), $broken) : null;
         $out = [];
         foreach ($input['blocks'] ?? [] as $b) {
             $type = in_array($b['type'] ?? null, ['heading', 'paragraph', 'table'], true) ? $b['type'] : 'paragraph';
@@ -107,14 +125,15 @@ final class PageExtractor
      * A cell as printed, and as an amount: «-» is a zero shown as a dash; words without digits are text; a percentage
      * («٪25», «2,5%») is a `percent` (its number, never added up as money); two numbers apart by a dash or «إلى» («٪20 -
      * ٪10») a `range` (no amount); words with digits that aren't an amount («(حصة 1,200)», «المعيار (17)») text; «?» or
-     * anything else unreadable is unread.
+     * anything else unreadable is unread. A lone dot («.») is the nil mark, a dash.
      */
     public static function cell(?string $raw): array
     {
         if ($raw === null) {
             return ['raw' => null, 'amount' => null, 'status' => 'empty'];
         }
-        if (preg_match('/^[-–—ـ]+$/u', $raw)) {
+        // «-», and a lone dot: the nil mark some statements print (a dash printed small, read as «.»).
+        if (preg_match('/^(?:[-–—ـ]+|[.·•]{1,3})$/u', $raw)) {
             return ['raw' => $raw, 'amount' => 0.0, 'status' => 'dash'];
         }
         // Words, no digit: a text column (a related party's relationship, the nature of its transactions), not an amount.
@@ -184,6 +203,9 @@ final class PageExtractor
         You are given one page of a company's issued financial statements, usually in Arabic, often scanned. Copy
         everything on it into blocks, in reading order (top to bottom; Arabic right to left). You are a copyist: you never
         compute, round, correct, translate or fill in anything, and you never leave anything out.
+        Copy every word as the page shows it to the eye. A PDF's hidden text often stores the Arabic ligature «لا» the
+        wrong way round (it gives «األنشطة» for «الأنشطة», «عالقة» for «علاقة», «االستهالك» for «الاستهلاك»): never copy
+        that; write «لا», «لأ», «لإ», «لآ» as printed.
         - heading: a title: the page's titles (company, statement, period), a note's or sub-note's title, a table's
           title. number: the note's number as printed without its brackets, dashes or colon («5», «4.1», «4.1.2»,
           «1/16», «15/أ»), null when it has none. text: the title as printed.

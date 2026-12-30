@@ -352,3 +352,145 @@ A PDF (≤ 20 MB, ≤ 150 pages) is kept and its statements' pages looked for by
 
 ### `GET /financial-reports/{id}/versions/{version}/export.pdf` (PR 16)
 - **200:** the PDF of the statements and notes, made from the version's stored payload (the same version gives the same bytes). `Content-Disposition`: `filename*` «القوائم المالية والإيضاحات المتممة لها - <company> - <period end> - نسخة <n> (<kind>).pdf», ASCII fallback `financial-statements-<period end>-v<n>-<kind>.pdf`. Contents in [docs/14](14-financial-statements.md#pdf-export-pr-16). **404:** `الإصدار ده مش موجود.` (or the report's 404). No auth yet.
+
+## The engagement file (since 2026-11-23)
+
+Every step of a client's engagement file has an endpoint, the same as its page: the same validation, the same services, the same audit log. `{id}` is the client's (company's) UUID. A `year` in the query is optional (default: the year of the client's period); in a body it is required. Permissions: `clients.view` to read, `clients.manage` to change. Schemas and examples: `/api/docs`, tags **Engagement file, Risks, Materiality, Audit program, Sampling, Adjustments, Completion and release, Letters, Office**.
+
+Common answers:
+
+| Status | When |
+|---|---|
+| 404 `{message}` | Unknown client, or no such risk, entry, misstatement, sample, area, step, note or letter **for this client** |
+| 422 `{message, errors}` | Invalid fields, **or the step's own refusal** (unbalanced entry, materiality not approved, sign-off by the same person, release already issued…): the message sits on the field it concerns (`approve`, `role`, `lines`, `action`, `release`, `cap_decision`…) |
+| 423 `{message, step_key, blockers[]}` | A step's GET while the step is locked (what it rests on isn't done; `ENGAGEMENT_LOCKS`). `blockers` are the hard ones, as the page shows them |
+
+**Sign-offs and review notes**
+- `POST /clients/{id}/engagement/steps/{step}/sign` `{year, role: prepared|reviewed|approved|eqr, off?}` → the engagement status (as `GET /clients/{id}/engagement`). 422 on `role` with the reason (`not_complete`, `not_complete_fields` — the acceptance names what the client's file lacks —, `report_blocked` — the statements' or zakat's preparer while the report has errors, missing inputs or pending suggestions, with their counts —, `blocked`, `not_prepared`, `same_person`, `notes_open`, `partner_release_only`, `locked`). `same_person` is lifted when the office allows one person to prepare and review (`single_person_signoff` in the office's details); each such sign-off is logged with `same_person: true`.
+- `POST /clients/{id}/engagement/steps/{step}/notes` `{year, text}` → 201 the note. `GET /clients/{id}/review-notes?year&status&step`. `POST /clients/{id}/review-notes/{note}/answer|close|reopen` (`response` to answer; only the one who raised a note closes it).
+
+**5. Risks:** `GET /clients/{id}/risks` (register, unanswered significant risks, areas and their procedures) · `POST …/risks` → 201 · `POST …/risks/suggest {year}` (from the figures; no AI) · `PUT …/risks/{risk}` (the whole risk, or `{status}` alone) · `DELETE …/risks/{risk}` (a suggestion is dismissed, not deleted) → 204.
+
+**6. Materiality:** `GET /clients/{id}/materiality?source=statements|trial_balance` (working paper + approved versions) · `PUT …/materiality` (the four steps: percents, bases, choice, performance and trivial percentages) · `POST …/materiality/approve {year, rationale, change_reason?, stage?, specific?}` → 201 the version (422 on `approve`: not saved, no amount, rationale or change reason missing, unchanged).
+
+**7. Audit program:** `GET /clients/{id}/procedures` · `PUT …/procedures/{area}` (`status`, `ref`, `note`, `request` keyed by procedure code; `conclusion`; `na`, `na_reason`) · `POST …/procedures/{area}/procedures` → 201 with the new code · `DELETE …/procedures/{area}/procedures/{code}?year` (the accountant's own only) · `POST …/procedures/{area}/sign {year, role: prepared|reviewed, off?}` · `GET …/procedures/export?area` (xlsx).
+
+**13. Sampling:** `GET /clients/{id}/sampling` (the list's summary without its entries, population, reconciliation, samples, accounts of the trial balance) · `POST …/sampling/sales` (multipart `file`; a PDF uses the AI: 402 at the limit) · `POST …/sampling/samples` → 201 the sample (needs an approved materiality; above the cap send `cap_decision`) · `PUT …/sampling/samples/{s1}/results {year, audited: {index: amount}, note: {index: text}}` · `DELETE …/sampling/samples/{s1}?year` · `GET …/sampling/samples/{s1}/export` (xlsx).
+
+**10. Adjustments:** `GET /clients/{id}/adjustments` (accounts, entries, misstatements, totals, the version in force) · `POST …/adjustments/entries` `{year, description, type, lines: [{row, debit|credit}]}` → 201 · `POST …/adjustments/entries/import` (multipart; `{saved[], refused[{entry, reason}]}`) · `POST …/adjustments/entries/{entry}/move {action: accept|post|unpost|reject|reopen}` · `POST …/misstatements` → 201 · `PUT …/misstatements/{m}` (whole, typed by hand only; or `{corrected}`) · `DELETE …/misstatements/{m}` → 204.
+
+**16–17. Completion and release:** `GET|PUT /clients/{id}/completion` (the memo, as a whole) · `GET|PUT /clients/{id}/release` (opinion, basis, emphasis, other matter, the report's details: `violations[]`, `framework`, `governance`, `partner`, `report_date`, `report_date_hijri`…; the answer adds `report` as it will print, the `library` texts filled for the client, the totals and the open notes) · `POST …/release/issue {year}` (needs the partner's valid approval and no hard blocker; refused once issued) · `GET …/release/report` (the auditor's report, تقرير المراجع, as Word; «مسودة» until issued).
+
+**Letters (2026-12-03):** `GET /clients/{id}/letters?year&date` (catalogue: applies, parties, request) · `GET …/letters/{letter}/download` (Word) · `GET …/letters/download` (ZIP of all that apply) · `GET /clients/{id}/requests/{request}/letter` (the letter a document request carries). `date` is `YYYY-MM-DD` (default today).
+
+**Office details:** `GET|PUT /office/profile` (`users.manage`): `firm_name`, `firm_title`, `license`, `city`, `address`, `email`, `phone`, `partners[{name, license}]`, `single_person_signoff` (bool, a small office); the answer has `profile` (saved) and `document` (with the defaults the documents print).
+
+**Notes inputs (2026-12-03)** go through `PATCH /financial-reports/{id}/inputs`: `going_concern.no_doubt_note`, `contingencies.description`, `contingencies.amount`, `lawsuit.description`, `lawsuit.amount`, `policies.goods_sold`.
+
+## The tester's report (2026-12-03)
+
+What the backend part of the tester's report asked of the API. Schemas and examples: `/api/docs`, tags **Account, Client requests, Jobs, Financial reports**.
+
+**Who is signed in:** `GET /me` → the user, `kind` (`staff` | `client`), `office`, `company` (a client login's), `role`, `permissions[]` (as the API checks them) and `abilities{}` (the same as a map), `ai_budget` (`{limit, spent}` or null). No permission of its own.
+
+**A client's requests (BK-12):** `GET /clients/{id}/requests?year` (the year's requests in the checklist's order, with their files, `progress`, `period`, the `years` with requests) · `POST …/requests/checklist {year}` (the audit checklist; lines already asked for stay; `added`) · `POST …/requests {year, section, title, format?, optional?}` → 201 · `PUT …/requests/{request} {status: pending|returned|accepted|not_applicable, note?}` (`returned` needs a note, told to the client in the chat) · `DELETE …/requests/{request}` · `POST …/requests/{request}/files` (multipart `files[]`, up to 20) → 201 · `GET /clients/{id}/files/{file}/download` · `DELETE /clients/{id}/files/{file}`. `GET /clients/{id}/program` is `GET …/procedures` under the name the pages' client calls it.
+
+**What a page polls (BK-24):** `GET /classify/jobs/{id}/status` (state and progress, no result) and `GET /financial-reports/{id}/status` (`run_changed`, the reading of last year's file, the latest version; no statements). Read the heavy answer once, when it is ready.
+
+**Another trial balance (BK-14):** `PUT /financial-reports/{id}/trial-balance {classification_run_id}` → the report built again on it, with `replaced: {from_run_id, to_run_id, changes[{line_key, label, before, after, difference}]}`. Everything entered stays. The run must be `done` (409 otherwise) and the report's company's (422). `PATCH /financial-reports/{id}` refuses `classification_run_id` (it was silently ignored).
+
+**Progress in rows (BK-31):** a run's `progress` counts the file's rows (`total` = its data rows; `done` starts at those the memory answered), not AI batches. `cache.rows_from_cache` + `cache.rows_sent_to_llm` add up to the rows classified: a row the memory recognised only after the AI answered counts as sent.
+
+**Reconciliations within rounding (BK-22):** a check comparing two figures that should agree (balance sheet, net income, roll-forwards, equity, cash flow, last year's closing) off by no more than `FS_ROUNDING_LIMIT` (5 riyals) is a `warning` saying so, not an `error`. The net income check now also takes the income tax the statements add.
+
+**Zakat (BK-05):** with no owners known (no articles of association, no share entered) the 100% Saudi share is an assumption: `warnings` has `saudi_share_unknown` (the charge itself is unchanged: blocking it awaits the accountant's decision).
+
+**Platform (BK-16, 28, 29, 30, 33, 37, 44):**
+
+| What | Behaviour |
+|---|---|
+| Language | Arabic by default (`APP_LOCALE=ar`); `Accept-Language: en` for English. The AI provider's messages and the blockers' step names follow the language. |
+| 429 | Over `API_RATE_LIMIT` requests a minute per user (120) or `UPLOAD_RATE_LIMIT` uploads a minute per office (30): `{message}` and `Retry-After`. |
+| 409 `{message}` | The same action on the same thing while it is still running (double click): reading last year's file, versions, the trial balance's replacement, sign-offs, approvals, a sample, the release's issue, the checklist, the structure's confirmation. |
+| 500 | `{status: error, message}` with a reference to the log; the error's own text only while `APP_DEBUG` is on (never in production: forced off there). |
+| Uploads | The first bytes must be the kind the extension says (`.xlsx` a zip, `.pdf` %PDF…); an empty file, or a spreadsheet with no data, is refused (422). |
+| Duplicate client | A registration or unified number already in the office: 422 naming the number only, never the other client (BK-23). |
+| `page_kinds` | An item of `comparative.upload.page_kinds` may be sent back whole (`printed_page`, `notes` accepted and ignored) (BK-33). |
+| Headers | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, CSP; HSTS over https. |
+
+
+## The React front end (2026-12-04)
+
+What the React front end (`frontend/src/lib/api.ts`) reached by reading the pages' HTML or posting their forms, now over the API. The front end calls these first and falls back to the old way only when the server answers `404 {code: route_not_found}` (an older server). Schemas and examples: `/api/docs`, tags **Client portal, Account, Classification cache, Companies**.
+
+**The client portal** (`clients.view` to read, `clients.manage` to change, `clients.delete` to delete; the office's own clients only, another office's is 404):
+
+| Endpoint | What |
+|---|---|
+| `GET /clients` | The office, `totals{clients, review, open, unread}`, `stats[]` (the page's cards, texts in the request's language) and each client: its latest year with requests, `progress`, `checklist`, `unread`, `login{username, active}`, `pills[]` (what waits on it; match on `key`). |
+| `GET /clients/{id}?year` | The workspace: names, `contact`, `years`, `period`, `progress`, `unread`, `checklist_size`, `login` (never its password), the latest `archives`. |
+| `PUT /clients/{id}/access` | No login yet: `{username, password}` makes one (201). Else `password` and/or `active` (200). |
+| `GET`, `POST /clients/{id}/archives` | The latest six compressed files and what came of each; `POST` (multipart `archive`, `year`) keeps and queues one (202). A year with no requests is 422 (the page's form said «done»). |
+| `GET`, `POST /clients/{id}/messages` | The chat (`after`, `request` for a request's own thread); reading marks the client's messages read. `POST {body, request?}` → 201 `{id}`. |
+| `GET /clients/{id}/files?purpose&year` | The client's files that can serve `trial_balance`, `prior_statements`, `articles` or `sales`, with `suggested`. |
+| `DELETE /clients/{id} {confirm}` | Deletes the client and everything of theirs; `confirm` must be its `name` as shown (422 otherwise). |
+
+**Companies:** `POST`/`PATCH /companies` now keep `client_name`, `client_email` (lowercased) and the period `period_start` + `period_end` (both or neither, end after start, at most 400 days; sets the year-end). They were silently dropped, so a client made from the front end had no contact and no period, and the acceptance step listed them missing. A company answers with `client_name`, `client_email` and `display_name`. Changing the contact changes the portal login's name and e-mail with it.
+
+**Others:**
+- `PUT /account/password {current_password, password, password_confirmation}`: every signed-in user.
+- `GET /taxonomy`: the classification tree (`classify.view`).
+- `POST /classification-rules/code-groups {company_id, prefix, rule_id}` (201; the same mark again is 200; the prefix taken by another rule is 422) and `DELETE /classification-rules/code-groups/{mark}` (`taxonomy.manage`). The office's own clients only: the page's form checked only that the company existed.
+- `GET /signup/roles`: the roles open for sign-up, signed in or not. The page's route redirected a signed-in user, so the front end got an empty list.
+
+**A missing endpoint** answers `404 {status: error, code: route_not_found, message}`. `code` is the same in every language; the message was made Arabic on 2026-12-03, which broke the front end's check on the English text.
+
+**Not found** (a company, a code-group mark) is `{message}` in the request's language (it was Arabic only).
+
+## The 4 December notes (2026-12-04)
+
+Status per item, in Arabic, with the B9 proposal: `docs/notes-2026-12-04-response.md`.
+
+- **B1/B5:** a root `.htaccess` answers 404 for dotfiles (`.git`, `.env`) and the project folders, and sends the rest to `public/`. Both `.htaccess` files set the security headers. On the server: `APP_DEBUG=false`, `APP_ENV=production`, `config:cache`.
+- **B3, users, roles and file teams:**
+  - Roles carry `sign_level` (prepared < reviewed < approved). The seeded ladder is المراجع ← مدير المراجعة ← الشريك.
+  - Endpoints:
+    - `GET /office/users` and `PATCH /office/users/{id}` (`users.manage`; an office keeps an admin; a user who is no longer active loses their tokens).
+    - `GET /office/invite`: the sign-up link with the office code.
+    - `GET /office/roles`: the permission matrix. `PUT /office/roles/{id}` needs `roles.manage`.
+    - `GET /office/access-log`.
+    - `GET /clients/{id}/team` and `PUT /clients/{id}/team` (`clients.team`). Members are `preparer`, `reviewer` or `partner`, and a team needs a preparer.
+  - A sign-off is refused with `role_level`, `not_on_team` or `team_role`. Admins are exempt; the EQR skips the team check; a file without a team is checked by role only.
+  - `mine=1` on `GET /clients` and `GET /engagements`. `/me` adds `role.sign_level` and `my_files`.
+  - An API 403 is `{status:"error", code:"forbidden", message}` in the request's language.
+- **B4, classification memory after approval:**
+  - Only what the user approves enters the memory: `POST /classify/jobs/{id}/memory` (optionally `rows`).
+  - `use_memory=false` on upload skips the memory.
+  - The job status carries `memory: {pending, approved_at, use_memory}`.
+  - Entries carry their status and source file, and are filtered by `status` and `company_id`.
+  - `in_use` is true only when `hit_count > 0`.
+  - `php artisan classification-cache:purge-unapproved [--dry-run]` deletes the AI rows nobody approved.
+- **FE-04, zakat:**
+  - With no articles of association (and no owners known), no zakat is charged: the `articles_missing` warning, the `ZAKAT_ARTICLES_MISSING` blocker (linking to acceptance), and `can_apply=false`.
+  - A typed `saudi_share` is accepted for a sole proprietorship only; any other company gets 422 `zakat_share_from_articles`. Who typed it and when is kept in `saudi_share_by` and the audit log.
+- **FE-26:** `GET /financial-reports/{id}/lines/{key}/sources` returns where a figure comes from:
+  - For a line: its accounts, each with its share and `trial_balance_url`, plus the entries on the line and `other` (what is derived or typed).
+  - For a total: `parts`.
+  - An unknown line: 404 `line_sources_not_found`.
+
+## Reading last year's notes (2026-12-05)
+
+- **`GET /financial-reports/{id}/prior-year` → `prior_upload.notes_read`** (a PDF only). It lists every note and part as read, in order:
+  - Its number (`number` as compared, `printed` as printed), `title`, `page` and `depth`.
+  - `slip`: the number was printed out of sequence.
+  - The note's paragraphs in full.
+  - Its tables as copied (headers, labels, cells as printed).
+  - The statement line it explains (`line`).
+  The front end shows it as «الإيضاحات كما قُرئت من الملف», for the accountant to check against the file.
+- **`PriorPdf\Sections` now also reads:**
+  - Parts numbered with a dash, printed either way round («٥-١», «1-5», «5-4-1», «10-5»). The note the part sits in decides the order, as for «1/16».
+  - A note continued under its heading again («(تتمة)», or the same number and title). It stays one note, not a new one or a slip.
+  - The page header printed atop several notes pages, with some lines copied as paragraphs, and the page numbers. These go into no note.
+  - Parts after a misprinted number («4» printed for 4.4). They hang from the real note, not from the slip.
+  - Titles: the number copied into them is dropped.
+- **Older readings:** set the page kinds again (`PUT …/statements-file/pages`) to re-read the file. The AI's answers are cached by file, page and model, so a re-read with the same model costs nothing.

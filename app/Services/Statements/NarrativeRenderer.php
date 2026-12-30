@@ -213,12 +213,14 @@ final class NarrativeRenderer
             $item['rows'], array_keys($item['rows']));
         $gaps = [];
         $rows = [];
+        $noneRepeated = false;   // an item row with nothing to repeat (no line of last year's zakat base)
         $yearDrop = $firstYear ? $this->oneYear($item) : [];
         $headerWidth = $yearDrop ? count(collect($item['rows'])->first(fn ($r) => str_contains(implode(' ', $r), '${py}'))) : 0;
         foreach ($item['rows'] as $source => $cells) {
             preg_match_all('/\$\{([a-z0-9_]+)\}/', implode(' ', $cells), $m);
             $itemKey = collect($m[1])->first(fn ($p) => array_key_exists($p, $items));
             $sets    = $itemKey !== null ? $items[$itemKey] : [[]];
+            $noneRepeated = $noneRepeated || $sets === [];
             foreach ($sets as $set) {
                 if ($this->dropped(implode(' ', $cells), $set + $values)) {
                     continue;
@@ -265,8 +267,15 @@ final class NarrativeRenderer
         if ($drop) {
             $rows = array_map(fn ($r) => ['cells' => array_diff_key($r['cells'], $drop)] + $r, $rows);
         }
-        // Rows only of headings left (every amount row gone) mean an empty table.
-        if ($hadAmounts && ! array_filter($rows, fn ($r) => $amounts($r) !== [])) {
+        // A heading inside the table with nothing left under it («يخصم» once the allowance is zero): it goes when the next
+        // row is a total (amounts without words, or «الإجمالي …») or the table ends (2026-12-19, the accountant).
+        $words = fn (array $r) => trim(implode(' ', array_map(fn ($c) => $c['text_ar'] ?? '', $r['cells'])));
+        $isTotal = fn (?array $r) => $r === null || ($amounts($r) !== [] && ($words($r) === '' || preg_match('/^ال?إجمالي/u', $words($r)) === 1));
+        $rows = array_values(array_filter($rows, fn ($r, $i) => $i === 0 || $amounts($r) !== [] || $words($r) === '' || ! $isTotal($rows[$i + 1] ?? null),
+            ARRAY_FILTER_USE_BOTH));
+        // Rows only of headings left (every amount row gone, or its item row had nothing to repeat: the zakat note's
+        // «الوعاء الزكوي:» heading stood alone without last year's base, 2026-12-21) mean an empty table.
+        if (($hadAmounts || $noneRepeated) && ! array_filter($rows, fn ($r) => $amounts($r) !== [])) {
             $rows = [];
         }
 

@@ -28,6 +28,9 @@ final class NotesBuilder
     /** «حصة» as a count gives it (ArabicNumberWords::counted). */
     private const SHARE_NOUN = ['gender' => 'f', 'singular' => 'حصة', 'dual' => ['حصتان', 'حصتين'], 'plural' => 'حصص'];
 
+    /** The unified number's value when the company has none: its clause is taken out of the incorporation sentence. */
+    private const NO_UNIFIED = "\u{2063}";
+
     private const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
     /** Template rows of the asset tables → schedule rows; per table the placeholder prefix and the depreciation words. */
@@ -62,6 +65,9 @@ final class NotesBuilder
     ];
 
     public const GOING_CONCERN = ['net_loss', 'accumulated_losses', 'current_liabilities', 'total_liabilities'];
+
+    /** The management's plans in the going-concern note, by default (the office's model, 2026-12-03); the accountant may reword them. */
+    public const GOING_CONCERN_PLANS = 'وتشمل خطط الإدارة لمعالجة الوضع المالي للشركة تحسين التدفقات النقدية التشغيلية، وتسريع تحصيل الذمم المدينة، وترشيد المصروفات، والتفاوض لإعادة جدولة بعض الالتزامات، والحصول على الدعم المالي اللازم من الشركاء.';
 
     public function __construct(private NarrativeRenderer $renderer, private ReportIntake $intake, private TaxonomyRepositoryInterface $taxonomy)
     {
@@ -119,7 +125,7 @@ final class NotesBuilder
         $priorInputs = $report->priorReport?->inputs ?? PriorPdf\PdfDefaults::inputs($report);
         // Useful lives: one per category of last year's PPE note, each its own (100 / its rate, Phase 6); without last
         // year's categories, the template's.
-        $lifeRows = $this->usefulLives($built['ppe_prior']['categories'] ?? [], $categoryNz);
+        $lifeRows = $this->usefulLives($built['ppe_prior']['categories'] ?? [], $categoryNz, $schedules);
         if ($report->priorReport === null) {
             foreach ($lifeRows as $r) {
                 if ($r['years'] !== null) {
@@ -132,17 +138,26 @@ final class NotesBuilder
 
         // The zakat base as last year's zakat note computed it (with last year's statements confirmed from a PDF).
         $priorFile = ($report->prior_figures['source'] ?? null) === 'statements' ? ($report->prior_figures['file'] ?? null) : null;
-        $zakatBase = ZakatBase::of($priorFile, $cur, $built['schedules'], $inputs, $cmp, $catalogue);
+        // This year's zakat calculation (the accountants' sheet, ZakatCalculator) gives the base's additions, deductions and net base.
+        try {
+            $zakatCalc = ZakatCalculator::of($built['statements'], ZakatCalculator::answers($report, $built['schedules'])['inputs'],
+                ['start' => $report->period_start->format('Y-m-d'), 'end' => $report->period_end->format('Y-m-d')]);
+        } catch (\Throwable) {
+            $zakatCalc = null;
+        }
+        $zakatBase = ZakatBase::of($priorFile, $cur, $built['schedules'], $inputs, $cmp, $catalogue, $zakatCalc);
 
         // The partners (R14): last year's capital note's, shown till the accountant saves the table (P2).
         $pdfPartners = $priorFile === null ? null : PriorPdf\Partners::read($priorFile, $report->prior_figures['rows'] ?? []);
-        // Without last year's, the articles of association's (notes 10–12), when they give each partner's shares and share value.
+        // The articles of association come first (the accountant's rule, 2026-12-06: the partners and their shares are the
+        // articles', not last year's statements'), when they give each partner's shares and share value; else last year's.
         $articles = array_values(array_filter((array) ($report->company?->profile['articles']['partners'] ?? []),
             fn ($p) => is_array($p) && ($p['shares'] ?? null) !== null && ($p['share_value'] ?? null) !== null));
-        if (! isset($priorInputs['partners']) && $articles !== [] && $report->priorReport === null) {
+        if ($articles !== []) {
             $priorInputs['partners'] = array_map(fn ($p) => ['name' => $p['name'], 'shares' => $p['shares'], 'share_value' => $p['share_value']], $articles);
+            $pdfPartners = null;   // nothing of last year's table to review
         }
-        $shown = $inputs + ($report->priorReport === null && isset($priorInputs['partners']) ? ['partners' => $priorInputs['partners']] : []);
+        $shown = $inputs + (($report->priorReport === null || $articles !== []) && isset($priorInputs['partners']) ? ['partners' => $priorInputs['partners']] : []);
 
         // Going concern (Q14): this year's indicators.
         $indicators = $this->goingConcern($cur);
@@ -168,7 +183,11 @@ final class NotesBuilder
             $priorLines[$table] = $amounts === [] ? null : array_sum($amounts);
         }
         ['parties' => $proposals, 'unmatched' => $unmatchedParties, 'cleaned' => $cleanedParties, 'line_on_one' => $lineOnOne] = PriorPdf\RelatedParties::proposals($pdfParties, $rpRows, $ctx, $rpLines, $firstYear ? [] : $priorLines, $approved);
+        $proposals = self::partiesFromArticles($proposals, [...(array) ($report->company?->profile['articles']['partners'] ?? []),
+            ...array_filter((array) ($shown['partners'] ?? []), 'is_array')]);
         $parties = is_array($in('related_parties')) ? $in('related_parties') : $proposals;
+        // The related parties among the customers and suppliers, from their accepted analyses (2026-12-21).
+        $parties = PartyBalances::intoRelatedParties($parties, $report->party_analysis ?? null);
         $volumes = array_filter($parties, fn ($p) => abs((float) ($p['volume_cy'] ?? 0)) > $tol || abs((float) ($p['volume_py'] ?? 0)) > $tol) !== [];
 
         // Visibility and numbers. A note last year's file printed for one of its lines stays, «-» or not (R11).
@@ -178,13 +197,16 @@ final class NotesBuilder
         $number = 0;
         foreach ($config as $key => $cfg) {
             if (! isset($cfg['block'])) {
-                $meta[$key] = ['visible' => true, 'visibility' => 'always'];
+                // Shown always, unless the accountant deletes it (the freedom to add or delete notes, 2026-12-07).
+                $off = ($forced[$key] ?? null) === 'off';
+                $meta[$key] = ['visible' => ! $off, 'visibility' => $off ? 'forced_off' : 'always'];
             } else {
                 $auto = $any($cfg['lines'] ?? []) || $printed($cfg['lines'] ?? []) || match ($cfg['show'] ?? null) {
                     'restated'           => (bool) $built['comparative']['restated'],
                     'first_application'  => ! $sameEdition && $in('first_application.this_period') === true,
-                    'going_concern'      => $indicators !== [] && $gcDecision !== 'exclude',
-                    'related_parties'    => $volumes,
+                    // The uncertainty's paragraphs, else the office's «no doubt» paragraph unless the accountant drops it.
+                    'going_concern'      => ($indicators !== [] && $gcDecision !== 'exclude') || $in('going_concern.no_doubt_note') !== false,
+                    'related_parties'    => $volumes || $parties !== [],
                     'significant_events' => $in('events.significant') !== null,
                     default              => false,
                 };
@@ -193,6 +215,20 @@ final class NotesBuilder
             }
             $meta[$key]['number']     = $meta[$key]['visible'] ? ++$number : null;
             $meta[$key]['references'] = $cfg['lines'] ?? [];
+        }
+        // The accountant's order of the notes (`order`, the freedom to arrange them): the shown notes numbered 1…N in it; a note
+        // it doesn't name keeps its place after the one before it in the template. The data stays in the template's order.
+        // The accountant's own notes (`custom`, kind note): each after the note it names (else before the approval note),
+        // numbered with the rest.
+        $custom = self::customNotes($options);
+        $allKeys = self::withCustom($keys, $custom);
+        foreach ($custom as $c) {
+            $meta[$c['key']] = ['visible' => true, 'visibility' => 'custom', 'references' => []];
+        }
+        $order = self::order($allKeys, (array) ($options['order'] ?? []));
+        $number = 0;
+        foreach ($order as $key) {
+            $meta[$key]['number'] = $meta[$key]['visible'] ? ++$number : null;
         }
         $references = [];
         foreach ($config as $key => $cfg) {
@@ -228,7 +264,9 @@ final class NotesBuilder
         }
         $effect = $in('first_application.effect');
         $blocks += [
-            'early_application'           => $report->period_start->format('Y-m-d') < $catalogue->editionEffective(),
+            // 2026-12-13 (تقرير الفحص #13): early application is management's choice, never assumed: the paragraph shows only
+            // when the period starts before the edition's effective date AND the user answered yes.
+            'early_application'           => $report->period_start->format('Y-m-d') < $catalogue->editionEffective() && $in('first_application.early') === true,
             // The reference to the first-application note only while that note shows (a later year of early application).
             'early_application_reference' => $meta['first_application']['visible'],
             // The approval date: with the Hijri date when given, else the Gregorian date alone.
@@ -254,15 +292,29 @@ final class NotesBuilder
             'contract_balances'           => $any(['sofp.contract_assets', 'sofp.contract_liabilities']),
             'cost_periodic_inventory'     => ($built['breakdowns']['cost_of_revenue']['build_up'] ?? null) !== null,
             'zakat_zero'                  => ZakatBase::none($inputs, $cur),
+            // Saudi and foreign partners together: the zakat is on the Saudi share of the base, said (the user, 2026-12-21).
+            'zakat_share'                 => ! ZakatBase::none($inputs, $cur) && ($zs = ZakatCalculator::answers($report, [])['share']) !== null && $zs > 0.005 && $zs < 99.995,
             'subsequent_events_none'      => $in('events.subsequent') === null,
+            // Going concern: a material uncertainty (indicators, not excluded), else no doubt (the office's model, 2026-12-03).
+            'going_concern_uncertainty'   => $indicators !== [] && $gcDecision !== 'exclude',
+            'going_concern_no_doubt'      => ! ($indicators !== [] && $gcDecision !== 'exclude'),
+            // Contingent liabilities (in the estimates): what there is, else the «none» paragraphs.
+            'contingencies_exist'         => $in('contingencies.description') !== null,
+            'contingencies_lawsuit'       => $in('lawsuit.description') !== null,
+            'contingencies_none'          => $in('contingencies.description') === null && $in('lawsuit.description') === null,
             'subsequent_events'           => $in('events.subsequent') !== null,
         ];
+        // Leases: the section's heading and opening paragraph only with one of its parts (lessee or lessor).
+        $blocks['policy_leases'] = $policy('policy_leases', $blocks['policy_leases_lessee'] || $blocks['policy_leases_lessor']);
         foreach (ReportIntake::REVENUE_STREAMS as $stream) {
             $blocks["revenue_{$stream}"] = in_array($stream, $revenue, true);
         }
         $partyBalances = $this->partyBalances($parties, $ctx, $rpLines, $firstYear, $approved);
-        $blocks['related_parties_due_from'] = $any($rpLines['due_from']) || array_filter($partyBalances, fn ($p) => $p['table'] === 'due_from') !== [];
-        $blocks['related_parties_due_to']   = $any($rpLines['due_to']) || array_filter($partyBalances, fn ($p) => $p['table'] === 'due_to') !== [];
+        // The accountant's rule (2026-12-06): the note is two tables, due from the related parties and due to them, both
+        // shown (a table with nothing in it shows «-») whenever there is any related party; none at all drops the note.
+        $rpAny = $any([...$rpLines['due_from'], ...$rpLines['due_to']]) || $partyBalances !== [];
+        $blocks['related_parties_due_from'] = $rpAny;
+        $blocks['related_parties_due_to']   = $rpAny;
 
         // Values: text, then amounts.
         [$values, $items, $sources, $columns, $ppeOwn] = $this->values($report, $shown, $built, $cur, $cmp, $meta, $indicators, $partyBalances, $schedules, $cmpCells, $firstYear, $categoryNz, $lifeRows);
@@ -272,10 +324,72 @@ final class NotesBuilder
             'zakat_base_py' => $firstYear ? new Figure(0.0, 'derived') : new Figure((float) $r['prior'], 'prior_year_statements')], $zakatBase['rows'] ?? []);
 
         $rendered = $this->renderer->render($template, $keys, $meta, $blocks, $values, $items, $options['texts'] ?? [], $firstYear);
+        // 2026-12-19 (the accountant: «مسميات الايضاحات تبقي هي نفس المسميات اللي موجودة في الميزان و القوايم المالية السابقة»):
+        // a note about one statement line is titled as the statements print that line (its name from the trial balance and
+        // last year's statements), not the template's general title. Notes of several lines of their own (related parties,
+        // loans) keep the template's.
+        $labels = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($built['statements'][$st] as $r) {
+                if (isset($r['current'], $r['label_ar'])) {
+                    $labels[$r['key']] = trim((string) $r['label_ar']);
+                }
+            }
+        }
+        foreach ($rendered['notes'] as $i => $n) {
+            $first = $config[$n['key']]['lines'][0] ?? null;
+            if ($first !== null && ! in_array($n['key'], ['related_parties', 'loans'], true) && ($labels[$first] ?? '') !== '' && $any([$first])) {
+                $rendered['notes'][$i]['title_ar'] = $labels[$first];
+            }
+            $rendered['notes'][$i]['title_ar'] = trim((string) preg_replace('/\s*[:：]\s*$/u', '', $rendered['notes'][$i]['title_ar']));
+        }
+        // A registration without a unified number: «، والرقم الوطني الموحد (…)» goes from the incorporation sentence.
+        foreach ($rendered['notes'] as $i => $n) {
+            foreach ($n['blocks'] as $j => $b) {
+                foreach (['text_ar', 'template_ar'] as $field) {
+                    if (isset($b[$field]) && is_string($b[$field]) && str_contains($b[$field], self::NO_UNIFIED)) {
+                        $rendered['notes'][$i]['blocks'][$j][$field] = trim((string) preg_replace('/\s*[،,]?\s*و?\s*الرقم\s+الوطني\s+الموحد\s*\(?\s*'.self::NO_UNIFIED.'\s*\)?/u', '', $b[$field]));
+                    }
+                }
+            }
+        }
+        // The template's incorporation sentence names a limited liability company: a sole proprietorship says so.
+        if (($values['legal_form'] ?? null) !== null && $values['legal_form'] !== Company::LEGAL_FORMS['llc']) {
+            foreach ($rendered['notes'] as $i => $n) {
+                if ($n['key'] !== 'incorporation') {
+                    continue;
+                }
+                foreach ($n['blocks'] as $j => $b) {
+                    foreach (['text_ar', 'template_ar'] as $field) {
+                        if (isset($b[$field]) && is_string($b[$field])) {
+                            $rendered['notes'][$i]['blocks'][$j][$field] = str_replace(Company::LEGAL_FORMS['llc'], $values['legal_form'], $b[$field]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // The accountant's own notes, after the template's (the list stays in the template's order, the numbers say where they
+        // go), and own policies, last in the policies note.
+        foreach ($custom as $c) {
+            $rendered['notes'][] = ['key' => $c['key'], 'number' => $meta[$c['key']]['number'], 'visible' => true, 'visibility' => 'custom',
+                'title_ar' => $c['title'], 'references' => [], 'custom' => true, 'id' => $c['id'], 'after' => $c['after'],
+                'blocks' => self::customBlocks($c['key'], $c['text'])];
+        }
+        foreach ($rendered['notes'] as $i => $n) {
+            if ($n['key'] === 'policies' && $n['visible']) {
+                foreach (self::customPolicies($options) as $c) {
+                    $rendered['notes'][$i]['blocks'] = [...$rendered['notes'][$i]['blocks'],
+                        ...($c['title'] !== '' ? [self::customBlock("policies.{$c['key']}.title", $c['title'], 'item', $c['id'])] : []),
+                        ...self::customBlocks("policies.{$c['key']}", $c['text'], $c['id'])];
+                }
+            }
+        }
 
         // Intake: the notes' own questions, driven by what shows.
         $fields = $this->intake->noteFields([
             'first_year' => $firstYear, 'same_edition' => $sameEdition, 'indicators' => $indicators !== [],
+            'early_possible' => $report->period_start->format('Y-m-d') < $catalogue->editionEffective(),
             'policy_inventory' => $blocks['policy_inventory'], 'revenue' => $any(['is.revenue']), 'revenue_default' => $revenueDefault, 'policy_ppe' => $blocks['policy_ppe'],
             'policy_intangibles' => $blocks['policy_intangibles'],
             'useful_lives' => [...array_column($lifeRows, 'printed', 'key'), ...array_fill_keys(array_keys(array_filter(self::INTANGIBLE_LIVES, fn ($sc) => $categoryNz(...$sc))), null)],
@@ -283,13 +397,14 @@ final class NotesBuilder
             'other_provisions' => $meta['other_provisions']['visible'], 'trade_payables' => $meta['trade_payables']['visible'],
             'supplier_finance' => $this->supplierFinance($ctx),
             'fx' => $fx,
-            'zakat_base' => array_values(array_filter($zakatBase['rows'] ?? [], fn ($r) => in_array($r['from'], ['input', 'derived'], true))),
+            'zakat_base' => array_values(array_filter($zakatBase['rows'] ?? [], fn ($r) => in_array($r['from'], ['input', 'derived', 'calculation'], true))),
         ], $inputs, $priorInputs);
 
         // The kinds of revenue worked out from the activity and the accounts, not from last year or the user: said, never silent (P3).
         $suggestedStreams = $in('policies.revenue') === null && ! isset($priorInputs['policies.revenue']) ? $revenueDefault : [];
 
         $checks = [
+            ...$this->zakatCalcChecks($zakatCalc, $built),
             ...($suggestedStreams === [] ? [] : [$this->check('revenue_streams_suggested', 'info', null, null, null,
                 ReportChecks::msg('revenue_streams_suggested', ['streams' => implode('، ', array_map(fn ($k) => (string) __("statements.choices.policies.revenue.{$k}", [], 'ar'), $suggestedStreams))]),
                 ['note' => 'revenue', 'input_key' => 'policies.revenue'])]),
@@ -306,6 +421,7 @@ final class NotesBuilder
                 ReportChecks::msg('related_party_line_on_one', ['name' => $l['name'], 'line' => number_format($l['line']), 'opening' => number_format($l['opening'], 2),
                     'difference' => number_format($l['line'] - $l['opening'], 2)]),
                 ['note' => 'related_parties', 'rows' => [$l['row']], 'input_key' => 'related_parties']), $lineOnOne)),
+            ...$this->relatedElsewhere($pdfParties, $rpRows, $ctx, $rpLines),
             ...($pdfParties !== null && $unmatchedParties !== [] && ! is_array($in('related_parties'))
                 ? [$this->check('related_parties_unmatched', 'warning', count($pdfParties['parties']), count($pdfParties['parties']) - count($unmatchedParties), count($unmatchedParties),
                     ReportChecks::msg('related_parties_unmatched', ['page' => $pdfParties['page'], 'names' => implode('، ', $unmatchedParties)]), ['note' => 'related_parties', 'names' => $unmatchedParties])]
@@ -315,12 +431,18 @@ final class NotesBuilder
             ...array_map(fn ($r) => $this->check('zakat_base_derived', 'warning', null, $r['current']->amount, null,
                 ReportChecks::msg('zakat_base_derived', ['line' => $r['label'], 'components' => implode(' + ', $r['components'])]), ['note' => 'zakat']),
                 array_values(array_filter($zakatBase['rows'] ?? [], fn ($r) => $r['from'] === 'derived'))),
+            // The base the note prints isn't the one the year's zakat was calculated on: said, with both.
+            ...(($zb = ZakatBase::mismatch($zakatBase, $zakatCalc, $cur)) !== null ? [$this->check('zakat_base_mismatch', 'warning', $zb['calculated'], $zb['shown'],
+                round($zb['shown'] - $zb['calculated'], 2), ReportChecks::msg('zakat_base_mismatch', ['line' => $zb['label'], 'shown' => ReportChecks::money($zb['shown']),
+                    'calculated' => ReportChecks::money($zb['calculated'])]), ['note' => 'zakat'])] : []),
             ...$this->samePartyCheck($ctx, $parties, $inputs),
             // Last year's PPE categories whose figures don't add up to the note's own: the tables by the note's own (P3).
             ...($ppeOwn !== null && $meta['ppe']['visible'] ? [$this->check('ppe_columns_own', 'warning', null, null, null,
                 ReportChecks::msg('ppe_columns_own', ['rows' => implode('، ', array_map(fn ($r) => __("statements.ppe_rows.{$r}", [], 'ar'), $ppeOwn['rows']))]), ['note' => 'ppe'])] : []),
             ...$this->additionsDepreciation($built['ppe_prior']['categories'] ?? []),
             ...$this->livesNotDerived($lifeRows, $built['ppe_prior']['categories'] ?? [], $inputs),
+            ...$this->livesEstimated($lifeRows, $built['ppe_prior']['categories'] ?? [], $inputs),
+            ...$this->livesUnreasonable($lifeRows, $built['ppe_prior']['categories'] ?? [], $inputs),
             ...$this->companyIdentity($report, $priorFile),
             ...$this->referenceChecks($config, $meta, $cur, $cmp, $rendered['note_refs'], $firstYear, $kz),
             ...$this->outdatedChecks($rendered['notes']),
@@ -402,6 +524,29 @@ final class NotesBuilder
      * @return list<array{table: string, name: ?string, relationship: ?string, nature: ?string, cy: Figure, py: ?Figure, volume_cy: Figure, volume_py: ?Figure}>
      */
     /**
+     * The related parties' relationship and the nature of their transactions from the articles of association (the
+     * accountant's rule, 2026-12-06), never left empty: a party the articles list as a partner (by the telling words of
+     * its name, «نوره شلوان العتيبي» ~ «نورة شلوان ناصر العتيبي») is «شريك» with a current account; any other party
+     * keeps what last year's note or its account said (never guessed: the accountant gives it).
+     *
+     * @param list<array> $proposals RelatedParties::proposals()['parties']
+     * @param array $articlesPartners the company's articles' partners (name, shares, share_value)
+     */
+    public static function partiesFromArticles(array $proposals, array $articlesPartners): array
+    {
+        $names = array_values(array_filter(array_map(fn ($p) => is_array($p) ? (string) ($p['name'] ?? '') : '', $articlesPartners)));
+        $isPartner = fn (string $name) => array_filter($names, fn ($n) => PriorPdf\Partners::samePerson($name, $n)) !== [];
+        foreach ($proposals as $i => $p) {
+            if ($isPartner((string) ($p['name'] ?? ''))) {
+                $proposals[$i]['relationship'] = 'شريك';
+                $proposals[$i]['nature'] = ($p['nature'] ?? null) ?: 'حساب جاري';
+            }
+        }
+
+        return $proposals;
+    }
+
+    /**
      * Each party's balances: this year's from its accounts; last year's from their opening balances, or, with the
      * approved openings (Step B), last year's balance as the approved statements give it (the note's, or the line's for
      * the one party of a file without the note), this year's = it + the year's movement of its accounts.
@@ -429,6 +574,11 @@ final class NotesBuilder
                     }
                 }
             }
+            // A party found in the customers' or suppliers' analysis (PartyBalances): this year's balance from it.
+            foreach ((array) ($p['party_cy'] ?? []) as $table => $amount) {
+                $bal[$table][0] += (float) $amount;
+                $refs[$table][] = ['type' => 'party_analysis', 'kind' => $p['party_kind'] ?? null];
+            }
             $typedPy = isset($p['balance_py']) && is_numeric($p['balance_py']) ? (float) $p['balance_py'] : null;
             $num = fn ($k) => isset($p[$k]) && is_numeric($p[$k]) ? new Figure((float) $p[$k], 'user_input', 'ok', [['type' => 'input', 'key' => "related_parties.{$i}.{$k}"]]) : Figure::missing();
             $tables = array_keys(array_filter($bal, fn ($b) => abs($b[0]) > 0.005 || abs($b[1]) > 0.005));
@@ -452,8 +602,17 @@ final class NotesBuilder
                         default => Figure::missing(),
                     };
                     $moved = round($bal[$table][0] - $bal[$table][1], 2);
+                    // No account of the party's on this table's lines this year (moved to another line, or settled): nothing
+                    // is due on it at the year end, whatever last year's balance was.
+                    $cy = match (true) {
+                        ($refs[$table] ?? []) === [] => new Figure(0.0, 'trial_balance'),
+                        // The analysis gives the year-end balance itself (its accounts' openings are the control account's).
+                        isset($p['party_cy'][$table]) => new Figure(round($bal[$table][0], 2) + 0.0, 'trial_balance', 'ok', $refs[$table]),
+                        $py->isMissing()             => Figure::missing(),
+                        default                      => new Figure(round($py->amount + $moved, 2) + 0.0, 'trial_balance', 'ok', $refs[$table]),
+                    };
                     $out[] = ['table' => $table, 'name' => $p['name'] ?? null, 'relationship' => $p['relationship'] ?? null, 'nature' => $p['nature'] ?? null,
-                        'cy' => $py->isMissing() ? Figure::missing() : new Figure(round($py->amount + $moved, 2) + 0.0, 'trial_balance', 'ok', $refs[$table] ?? []), 'py' => $py,
+                        'cy' => $cy, 'py' => $py,
                         'volume_cy' => $table === $tables[0] ? $num('volume_cy') : new Figure(0.0, 'derived'),
                         'volume_py' => $table === $tables[0] ? $num('volume_py') : new Figure(0.0, 'derived')];
                     continue;
@@ -580,17 +739,78 @@ final class NotesBuilder
      * @return list<array{key: string, label: string, printed: ?string, years: ?string}> printed: last year's category;
      *         years: its life, 100 / its rate
      */
-    private function usefulLives(array $priorCategories, callable $categoryNz): array
+    private function usefulLives(array $priorCategories, callable $categoryNz, array $schedules = []): array
     {
         $cost = fn (array $c) => abs($c['last']['cost_closing'] ?? 0.0) > 0.5 || abs($c['current']['cost_closing'] ?? 0.0) > 0.5;
-        $prior = array_values(array_filter($priorCategories, $cost));
+        // Land is not depreciated (IAS 16.58): no life, never in the table (2026-12-08).
+        $prior = array_values(array_filter($priorCategories, fn ($c) => $cost($c) && ($c['own'] ?? null) !== 'land' && ! UsefulLife::isLand((string) ($c['label'] ?? ''))));
         if ($prior !== []) {
-            return array_map(fn ($c) => ['key' => $c['key'], 'label' => $c['label'], 'printed' => $c['label'],
-                'years' => self::years($c['life'] ?? null, $c['life_range'] ?? null)], $prior);
+            return array_map(function ($c) {
+                $years = self::years($c['life'] ?? null, $c['life_range'] ?? null);
+                // A rate printed but no life from it (the file doesn't say straight-line): the accountant's, never estimated
+                // (100 / rate holds only for straight-line; check useful_life_not_derived says so).
+                $rated = ($c['rate'] ?? null) !== null || ($c['rate_range'] ?? null) !== null;
+                $estimate = $years === null && ! $rated;
+
+                return ['key' => $c['key'], 'label' => $c['label'], 'printed' => $c['label'], 'years' => $estimate ? self::estimatedLife($c['current'] ?? [], $c['own'] ?? null, $c['label']) : $years,
+                    'estimated' => $estimate ? self::lifeBasis($c['current'] ?? [], $c['own'] ?? null, $c['label']) : null];
+            }, $prior);
+        }
+        // The note's own categories: the life the year's depreciation implies, else the category's usual one (flagged).
+        $ppe = $schedules['ppe'] ?? null;
+        $cells = function (string $category) use ($ppe) {
+            $out = [];
+            foreach ($ppe['rows'] ?? [] as $r) {
+                $f = $r['cells'][$category] ?? null;
+                $out[$r['key']] = $f === null || $f->isMissing() ? null : $f->amount;
+            }
+
+            return $out;
+        };
+
+        return array_values(array_map(function ($k) use ($cells) {
+            $c = $cells(self::USEFUL_LIVES[$k][1]);
+
+            return ['key' => $k, 'label' => __("statements.useful_lives.{$k}", [], 'ar'), 'printed' => null,
+                'years' => self::estimatedLife($c, $k, ''), 'estimated' => self::lifeBasis($c, $k, '')];
+        }, array_keys(array_filter(self::USEFUL_LIVES, fn ($sc) => $categoryNz(...$sc)))));
+    }
+
+    /**
+     * A life no statement gives (never «[ناقص]»): 100 / the rate the year's depreciation implies on the category's cost
+     * (PriorPpe::impliedRate), else the usual life of its kind (config financial_statements.useful_life_defaults, by the
+     * note's category or the printed name's words). Shown, and said by check `useful_life_estimated` (P3).
+     */
+    private static function estimatedLife(array $cells, ?string $own, string $label): ?string
+    {
+        $rate = PriorPpe::impliedRate($cells);
+        if ($rate !== null) {
+            return self::years(round(100 / $rate, 2), null);
+        }
+        $usual = self::usualLife($own, $label);
+
+        return $usual === null ? null : self::years((float) $usual, null);
+    }
+
+    /** How an estimated life was found: `implied` (the year's depreciation), `usual` (the kind's usual life), or null. */
+    private static function lifeBasis(array $cells, ?string $own, string $label): ?string
+    {
+        return PriorPpe::impliedRate($cells) !== null ? 'implied' : (self::usualLife($own, $label) !== null ? 'usual' : null);
+    }
+
+    private static function usualLife(?string $own, string $label): ?int
+    {
+        $defaults = (array) config('financial_statements.useful_life_defaults', []);
+        if ($own !== null && isset($defaults['categories'][$own])) {
+            return (int) $defaults['categories'][$own];
+        }
+        foreach ((array) ($defaults['words'] ?? []) as $pattern => $years) {
+            if (preg_match($pattern, $label) === 1) {
+                return (int) $years;
+            }
         }
 
-        return array_values(array_map(fn ($k) => ['key' => $k, 'label' => __("statements.useful_lives.{$k}", [], 'ar'), 'printed' => null, 'years' => null],
-            array_keys(array_filter(self::USEFUL_LIVES, fn ($sc) => $categoryNz(...$sc)))));
+        return isset($defaults['other']) ? (int) $defaults['other'] : null;
     }
 
     private function values(FinancialReport $report, array $in, array $built, array $cur, array $cmp, array $meta, array $indicators, array $parties, array $schedules,
@@ -605,13 +825,69 @@ final class NotesBuilder
         $date    = fn (?CarbonInterface $d) => $d === null ? null : $d->day.' '.self::MONTHS[$d->month - 1].' '.$d->year.'م';
         $dayMonth = fn (CarbonInterface $d) => $d->day.' '.self::MONTHS[$d->month - 1];
 
-        foreach (['company_name' => $company?->name_ar, 'city' => $company?->city, 'cr_number' => $company?->cr_number, 'cr_date_hijri' => $company?->cr_date_hijri,
-            'unified_number' => $company?->unified_number, 'activity' => $company?->activity, 'head_office' => $company?->head_office] as $k => $value) {
+        // The company's facts; one its profile doesn't hold yet is last year's notes' (note 1 of the PDF), never «[ناقص]»
+        // when they say it. The registration number and name stay the profile's when it has them (the identity check
+        // compares the two).
+        $priorFile = ($report->prior_figures['source'] ?? null) === 'statements' ? ($report->prior_figures['file'] ?? null) : null;
+        $facts = isset($priorFile['document']) ? PriorPdf\CompanyFacts::of($priorFile['document'], $priorFile['document']['corrections'] ?? [], $priorFile['wording_choices'] ?? []) : [];
+        // Only the company's own statements: a file naming another company (its name or registration differs) gives nothing
+        // (the identity check says so, and the facts are offered in step 2, never filled on their own).
+        // 2026-12-19: a name spelled differently while the registration number is the same is still the company's file.
+        if ($facts !== []) {
+            $identity = PriorPdf\CompanyIdentity::of($company, $facts);
+            $differs = array_column($identity['differs'], 'field');
+            // A registration number that is another company's in the app is that company's file.
+            $another = array_filter($identity['matches'] ?? [], fn ($m) => ($m['id'] ?? null) !== $company?->id) !== [];
+            if (in_array('cr_number', $differs, true) || ($differs !== [] && (! isset($facts['cr_number']) || $another))) {
+                $facts = [];
+            }
+        }
+        // 2026-12-19 (the accountant: «حتة التكوين و النشاط يقراها كويس و يقرا رقم السجل التجاري كويس ملقيش حاجة عاملة كده [ناقص]»):
+        // the commercial registration as the app read it (profile.registration) comes before last year's notes.
+        $reg = (array) ($company?->profile['registration'] ?? []);
+        $regDate = $text($reg['issue_date_hijri'] ?? null);
+        foreach (['company_name' => [$company?->name_ar, null, 'name_ar'], 'city' => [$company?->city, $reg['city'] ?? null, 'city'],
+            'cr_number' => [$company?->cr_number, $reg['number'] ?? null, 'cr_number'],
+            'cr_date_hijri' => [$company?->cr_date_hijri, $regDate, 'cr_date_hijri'], 'unified_number' => [$company?->unified_number, $reg['unified_number'] ?? null, 'unified_number'],
+            'activity' => [$company?->activity, $reg['activity'] ?? null, 'activity'], 'head_office' => [$company?->head_office, null, 'head_office']] as $k => [$value, $fromReg, $fact]) {
             $v[$k] = $text($value);
             $src[$k] = 'company';
+            if ($v[$k] === null && $text($fromReg) !== null) {
+                $v[$k] = $text($fromReg);
+                $src[$k] = 'registration';
+            }
+            if ($v[$k] === null && $fact !== null && isset($facts[$fact])) {
+                $v[$k] = $text($facts[$fact]['value']);
+                $src[$k] = 'prior_pdf';
+            }
         }
-        $v['legal_form'] = $company?->legalFormText() ?? Company::LEGAL_FORMS['llc'];
+        // No Hijri date anywhere: the registration's Gregorian date. No city: the head office's first part.
+        if ($v['cr_date_hijri'] === null) {
+            $greg = $company?->cr_date ?? (isset($reg['issue_date']) ? \Carbon\CarbonImmutable::make($reg['issue_date']) : null);
+            if ($greg !== null) {
+                $v['cr_date_hijri'] = $date($greg);
+                $src['cr_date_hijri'] = 'company';
+            }
+        }
+        if ($v['city'] === null && $v['head_office'] !== null) {
+            $first = trim((string) preg_split('/\s*[-–،,\n]\s*/u', $v['head_office'])[0]);
+            $v['city'] = $first !== '' && mb_strlen($first) <= 30 ? $first : null;
+        }
+        // An old registration has no unified number: its clause goes rather than «[ناقص]» (NotesBuilder::withoutUnified).
+        if ($v['unified_number'] === null && $v['cr_number'] !== null) {
+            $v['unified_number'] = self::NO_UNIFIED;
+        }
+        $v['legal_form'] = $company?->legal_form !== null || ! isset($facts['legal_form']) ? ($company?->legalFormText() ?? Company::LEGAL_FORMS['llc'])
+            : Company::LEGAL_FORMS[$facts['legal_form']['value']] ?? Company::LEGAL_FORMS['llc'];
         $branches = array_values(array_filter(array_map('trim', (array) ($company?->branches ?? []))));
+        // 2026-12-13 (تقرير الفحص #16): the Gregorian-year rate in the zakat note is the zakat step's own (2.5% ÷ 354 × the
+        // period's days, art. 15), to four places as the zakat step shows it: the template's fixed «2.5776%» disagreed (2.5777).
+        $v['zakat_rate'] = number_format(ZakatCalculator::RATE * ZakatCalculator::days($report->period_start->format('Y-m-d'), $report->period_end->format('Y-m-d'))
+            / ZakatCalculator::HIJRI_DAYS * 100, 4);
+        $share = ZakatCalculator::answers($report, [])['share'];
+        $percent = fn (float $x) => rtrim(rtrim(number_format($x, 2, '.', ''), '0'), '.');
+        $v['zakat_saudi_share'] = $share === null ? null : $percent($share);
+        $v['zakat_foreign_share'] = $share === null ? null : $percent(100 - $share);
         $v['branches_clause'] = $branches ? '، وللشركة الفروع التالية: '.implode('، ', $branches) : '';
 
         // Period: the fiscal year from the period end (a short or long first period keeps the company's usual year).
@@ -645,21 +921,30 @@ final class NotesBuilder
         $v['first_application_effect_text'] = $text($in['first_application.effect_text'] ?? null);
         $v['first_application_reliefs_text'] = $text($in['first_application.reliefs'] ?? null);
         $money = fn (float $a) => number_format(round(abs($a)));
-        // [connector, clause]: the paragraph's first clause starts without its connector («بلغت», not «وبلغت»).
-        $clauses = array_map(fn ($i, $n) => implode('', array_slice(match ($i['key']) {
-            'net_loss'            => ['', 'خلال السنة، تكبدت الشركة صافي خسارة بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-            'accumulated_losses'  => ['و', 'بلغت الخسائر المتراكمة كما في '.$v['period_end_text'].' مبلغ ('.$money($i['amount']).') ريال سعودي بما تجاوز نصف رأس المال'],
-            'current_liabilities' => ['كما ', 'تجاوزت الالتزامات المتداولة الأصول المتداولة بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-            'total_liabilities'   => ['و', 'تجاوز إجمالي الالتزامات إجمالي الأصول بمبلغ ('.$money($i['amount']).') ريال سعودي'],
-        }, $n === 0 ? 1 : 0)), $indicators, array_keys($indicators));
-        $v['going_concern_indicators'] = $clauses ? implode('، ', $clauses).'.' : null;
-        $v['going_concern_mitigation'] = $text($in['going_concern.mitigation'] ?? null) ?? 'ومع ذلك، فقد قرر الشركاء اتخاذ التدابير النظامية والمالية المناسبة ومواصلة أعمال الشركة،';
+        // The office's model (2026-12-03): «كما في …، بلغت الخسائر المتراكمة للشركة (…) ريال سعودي، بما يمثل (…)% من رأس مالها،
+        // وتجاوزت التزاماتها المتداولة أصولها المتداولة بمبلغ (…) ريال سعودي.» — each clause only when its indicator is hit.
+        $clauses = array_values(array_filter(array_map(fn ($i) => match ($i['key']) {
+            'net_loss'            => 'تكبدت الشركة صافي خسارة للسنة بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            'accumulated_losses'  => 'بلغت الخسائر المتراكمة للشركة ('.$money($i['amount']).') ريال سعودي'
+                .(($i['capital'] ?? 0) > 0 ? '، بما يمثل ('.rtrim(rtrim(number_format($i['amount'] * 100 / $i['capital'], 1), '0'), '.').')% من رأس مالها' : ''),
+            'current_liabilities' => 'تجاوزت التزاماتها المتداولة أصولها المتداولة بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            'total_liabilities'   => 'تجاوز إجمالي التزاماتها إجمالي أصولها بمبلغ ('.$money($i['amount']).') ريال سعودي',
+            default               => null,
+        }, $indicators)));
+        $v['going_concern_indicators'] = $clauses === [] ? null : 'كما في '.$v['period_end_text'].'، '.implode('، و', $clauses).'.';
+        $v['going_concern_mitigation'] = $text($in['going_concern.mitigation'] ?? null) ?? self::GOING_CONCERN_PLANS;
+        // Contingent liabilities and lawsuits (the estimates' paragraphs), and the goods sold (the revenue policy).
+        $v['contingencies_description'] = $text($in['contingencies.description'] ?? null);
+        $v['contingencies_amount'] = isset($in['contingencies.amount']) && is_numeric($in['contingencies.amount']) ? $money((float) $in['contingencies.amount']) : '...';
+        $v['lawsuit_description'] = $text($in['lawsuit.description'] ?? null);
+        $v['lawsuit_amount'] = isset($in['lawsuit.amount']) && is_numeric($in['lawsuit.amount']) ? $money((float) $in['lawsuit.amount']) : '...';
+        $v['revenue_goods_products'] = $text($in['policies.goods_sold'] ?? null) ?? 'منتجاتها';
 
         // Useful lives: the PPE table's rows (usefulLives), the intangibles' in the text; a category without assets drops.
         // A life not answered yet is last year's (100 / its rate), shown till the accountant changes it (P2).
-        $items['useful_life_label'] = array_map(fn ($r) => ['useful_life_label' => $r['label'], 'useful_life_years' => $text($in["useful_life.{$r['key']}"] ?? $r['years'])], $lifeRows);
+        $items['useful_life_label'] = array_map(fn ($r) => ['useful_life_label' => $r['label'], 'useful_life_years' => UsefulLife::text($text($in["useful_life.{$r['key']}"] ?? $r['years']))], $lifeRows);
         foreach (self::INTANGIBLE_LIVES as $k => $sc) {
-            $v["useful_life_{$k}"] = $categoryNz(...$sc) ? $text($in["useful_life.{$k}"] ?? null) : false;
+            $v["useful_life_{$k}"] = $categoryNz(...$sc) ? UsefulLife::text($text($in["useful_life.{$k}"] ?? null)) : false;
         }
 
         // Capital (check 20): the capital line, the partners' table.
@@ -735,6 +1020,16 @@ final class NotesBuilder
         }
         $v['receivables_net_cy'] = $cur['sofp.trade_receivables'] ?? Figure::missing();
         $v['receivables_net_py'] = $py($cmp['sofp.trade_receivables'] ?? null);
+        // Last year's split by last year's statements (the notes are theirs, not the trial balance's): the impairment their
+        // note prints (none printed: nil), else the contra accounts' openings; the gross is the approved line plus it.
+        if (! $firstYear && $v['receivables_gross_py']->isMissing() && ! $v['receivables_net_py']->isMissing()) {
+            $impairment = $this->priorImpairment($report, $built['breakdowns']['trade_receivables']['rows'] ?? []);
+            if ($impairment !== null) {
+                $v['receivables_impairment_py'] = $impairment;
+                $v['receivables_gross_py'] = new Figure(round($v['receivables_net_py']->amount - $impairment->amount, 2) + 0.0, 'prior_year_statements', 'ok',
+                    [['type' => 'line', 'key' => 'sofp.trade_receivables']]);
+            }
+        }
 
         // Movement tables.
         // A row or category the schedule doesn't have (no accounts, no transfers, no revaluation) is 0.
@@ -831,7 +1126,8 @@ final class NotesBuilder
             $statement = Figure::sum(array_map(fn ($l) => $shown($l, ($scope === 'current' ? $cur : $cmp)[$l] ?? null), $lines));
             $table     = Figure::sum($parts);
             // In whole riyals, as both print (a table of 0.60 under a line of 1 ties).
-            if ($table->isMissing() || $statement->isMissing() || round($table->amount) == round($statement->amount)) {
+            if ($table->isMissing() || $statement->isMissing() || round($table->amount) == round($statement->amount)
+                || abs($table->amount - $statement->amount) <= ReportChecks::tolerance()) {   // under 2 riyals: rounding
                 return;
             }
             $diff = round($table->amount - $statement->amount, 2);
@@ -849,6 +1145,12 @@ final class NotesBuilder
                 $r = $b['comparative_remainder'];
                 $checks[] = $this->check('note_comparative_remainder', 'info', null, $r['amount'], $r['amount'],
                     ReportChecks::msg('note_comparative_remainder', ['note' => __("statements.notes.{$note}", [], 'ar'), 'amount' => number_format($r['amount'], 2), 'item' => $r['item']]),
+                    ['scope' => 'comparative', 'line_key' => $b['lines'][0], 'note' => $note]);
+            }
+            if (! $firstYear && isset($b['prior_on_main_row'])) {
+                $r = $b['prior_on_main_row'];
+                $checks[] = $this->check('prior_line_on_main_row', 'info', null, $r['amount'], null,
+                    ReportChecks::msg('prior_line_on_main_row', ['note' => __("statements.notes.{$note}", [], 'ar'), 'amount' => number_format($r['amount'], 2), 'item' => $r['item']]),
                     ['scope' => 'comparative', 'line_key' => $b['lines'][0], 'note' => $note]);
             }
             if (! $firstYear) {
@@ -873,7 +1175,7 @@ final class NotesBuilder
             $get = fn ($r) => $cells["{$s['key']}.{$r}.amount"] ?? new Figure(0.0, 'derived');
             $roll = Figure::sum([$get('opening'), $get($s['increase']), $get('prior_year_adjustments'), AssetNotesBuilder::neg($get($s['decrease'])), AssetNotesBuilder::neg($get('reversal'))]);
             $close = $get('closing');
-            if (! $roll->isMissing() && ! $close->isMissing() && abs($roll->amount - $close->amount) > 0.01) {
+            if (! $roll->isMissing() && ! $close->isMissing() && abs($roll->amount - $close->amount) > ReportChecks::tolerance()) {
                 $checks[] = $this->check('provision_rollforward', 'error', $close->amount, $roll->amount, round($roll->amount - $close->amount, 2),
                     ReportChecks::msg('provision_rollforward_comparative', ['title' => $s['title_ar']]),
                     ['scope' => 'comparative', 'line_key' => $s['line_key'], 'schedule' => $s['key']]);
@@ -1005,6 +1307,206 @@ final class NotesBuilder
     }
 
     /**
+     * The notes in the accountant's order: the keys it names (known ones, once each), each note it leaves out right after the
+     * note before it in the template (or first). The template's order when it names none.
+     *
+     * @param list<string> $keys the template's notes in order
+     * @param list<string> $chosen
+     * @return list<string>
+     */
+    /** The accountant's own notes (options `custom`, kind note): {id, key: custom_<id>, title, text, after}. */
+    public static function customNotes(array $options): array
+    {
+        return array_values(array_map(fn ($c) => $c + ['key' => 'custom_'.$c['id']],
+            array_filter((array) ($options['custom'] ?? []), fn ($c) => is_array($c) && ($c['kind'] ?? null) === 'note')));
+    }
+
+    /** The accountant's own policies (options `custom`, kind policy): {id, key: custom_<id>, title, text}. */
+    public static function customPolicies(array $options): array
+    {
+        return array_values(array_map(fn ($c) => $c + ['key' => 'custom_'.$c['id'], 'title' => (string) ($c['title'] ?? '')],
+            array_filter((array) ($options['custom'] ?? []), fn ($c) => is_array($c) && ($c['kind'] ?? null) === 'policy')));
+    }
+
+    /** The template's notes with the accountant's own: each right after the note it names, else before the approval note (last). */
+    public static function withCustom(array $keys, array $custom): array
+    {
+        foreach ($custom as $c) {
+            $at = $c['after'] !== null ? array_search($c['after'], $keys, true) : false;
+            if ($at === false) {
+                $approval = array_search('approval', $keys, true);
+                $at = $approval === false ? count($keys) - 1 : $approval - 1;
+            }
+            // After the ones already placed after the same note, in their order.
+            while (isset($keys[$at + 1]) && str_starts_with($keys[$at + 1], 'custom_')) {
+                $at++;
+            }
+            array_splice($keys, $at + 1, 0, [$c['key']]);
+        }
+
+        return $keys;
+    }
+
+    /** An own text as paragraphs (a blank line between two). */
+    private static function customBlocks(string $key, string $text, ?string $id = null): array
+    {
+        $out = [];
+        foreach (preg_split('/\R\s*\R/u', trim($text)) as $i => $p) {
+            if (trim($p) !== '') {
+                $out[] = self::customBlock("{$key}.".($i + 1), trim($p), 'text', $id);
+            }
+        }
+
+        return $out;
+    }
+
+    private static function customBlock(string $key, string $text, string $style, ?string $id): array
+    {
+        return ['type' => 'text', 'key' => $key, 'style' => $style, 'number' => null, 'text_ar' => $text, 'template_ar' => $text,
+            'edited' => false, 'outdated' => false, 'custom' => true] + ($id !== null ? ['custom_id' => $id] : []);
+    }
+
+    public static function order(array $keys, array $chosen): array
+    {
+        $out = array_values(array_unique(array_values(array_filter($chosen, fn ($k) => is_string($k) && in_array($k, $keys, true)))));
+        if ($out === []) {
+            return $keys;
+        }
+        foreach ($keys as $i => $key) {
+            if (in_array($key, $out, true)) {
+                continue;
+            }
+            $after = $i === 0 ? false : array_search($keys[$i - 1], $out, true);
+            array_splice($out, $after === false ? 0 : $after + 1, 0, [$key]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * A related party of last year's note with an account on another line this year («جاري صاحب المؤسسة - فاطمة الشوا» on the
+     * partners' current accounts while last year's statements showed her balance due to related parties): the note and the
+     * line lose it. A warning naming the account and its line; moving it back is the comparability step's proposal (one click).
+     */
+    private function relatedElsewhere(?array $pdfParties, array $rpRows, ScheduleContext $ctx, array $rpLines): array
+    {
+        if ($pdfParties === null) {
+            return [];
+        }
+        $rpKeys = [...$rpLines['due_from'], ...$rpLines['due_to']];
+        $labels = array_column(array_filter($ctx->catalogue->statement('financial_position'), fn ($i) => isset($i['key'])), 'label_ar', 'key');
+        $out = [];
+        foreach ($pdfParties['parties'] as $p) {
+            if (abs((float) ($p['balance_py'] ?? 0)) <= 0.5) {
+                continue;
+            }
+            $want = PriorPdf\Partners::telling($p['name']);
+            foreach ($ctx->mapping['rows'] as $n => $m) {
+                $lines = array_keys($m['lines']['closing']);
+                if (isset($rpRows[$n]) || array_intersect($lines, $rpKeys) || ! array_filter($lines, fn ($l) => str_starts_with($l, 'sofp.'))) {
+                    continue;
+                }
+                $have = PriorPdf\Partners::telling((string) ($ctx->rows[$n]['account_name'] ?? ''));
+                $score = count(array_intersect($want, $have));
+                $open = abs((float) ($ctx->profile->opening($ctx->rows[$n]) ?? 0.0));
+                $close = abs((float) ($ctx->profile->closing($ctx->rows[$n]) ?? 0.0));
+                if ($open <= 0.5 && $close <= 0.5) {
+                    continue;   // nothing on it either year
+                }
+                // By name only when it is the party's own (its first name too, not the family name alone), else by amount.
+                $byName = PriorPdf\Partners::samePerson($p['name'], (string) ($ctx->rows[$n]['account_name'] ?? ''));
+                if ($score === 0 || (! $byName && abs($open - abs((float) $p['balance_py'])) > PriorPdf\Tables::TOLERANCE)) {
+                    continue;
+                }
+                $out[] = $this->check('related_party_elsewhere', 'warning', abs((float) $p['balance_py']), $open, null,
+                    ReportChecks::msg('related_party_elsewhere', ['name' => $p['name'], 'account' => trim((string) ($ctx->rows[$n]['account_name'] ?? '')),
+                        'line' => $labels[$lines[0]] ?? $lines[0], 'prior' => number_format(abs((float) $p['balance_py']))]),
+                    ['note' => 'related_parties', 'rows' => [$n], 'name' => $p['name']]);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Last year's impairment of trade receivables (negative): what last year's note prints on its impairment lines (nil
+     * when it prints none), else the contra accounts' openings; null when neither says.
+     *
+     * @param list<array> $rows the trade receivables note's rows (by class)
+     */
+    private function priorImpairment(FinancialReport $report, array $rows): ?Figure
+    {
+        $file = ($report->prior_figures['source'] ?? null) === 'statements' ? ($report->prior_figures['file'] ?? null) : null;
+        $doc = $file['document'] ?? null;
+        if ($doc !== null && ($section = PriorNoteItems::section($doc, $file, $report->prior_figures['rows'] ?? [], ['sofp.trade_receivables'])) !== null
+            && ($items = PriorNoteItems::items($doc, $section, $file)) !== []) {
+            $impairment = array_sum(array_map(fn ($i) => abs($i['prior']), array_filter($items,
+                fn ($i) => preg_match('/انخفاض|مخصص|مشكوك|هبوط|خسائر\s+ائتمان/u', $i['label']) === 1)));
+
+            return new Figure(-round($impairment, 2) + 0.0, 'prior_year_statements', 'ok', [['type' => 'prior_pdf', 'page' => $doc['sections'][$section]['page']]]);
+        }
+        $openings = [];
+        foreach ($rows as $r) {
+            if ($this->taxonomy->normalSide($r['key']) === 'credit') {
+                if ($r['opening'] === null) {
+                    return null;
+                }
+                $openings[] = $r['opening'];
+            }
+        }
+
+        return $openings === [] ? new Figure(0.0, 'derived') : Figure::sum($openings);
+    }
+
+    /**
+     * Lives no statement gives, estimated (never «[ناقص]»): from the year's depreciation, or the kind's usual life. An info
+     * check names them and how, until the accountant answers (P3). Those with last year's rates read are livesNotDerived's.
+     */
+    /**
+     * Lives not reasonable for their kind (2026-12-08: 40 years for computers): one warning, each life with the usual range
+     * and, when it fits, what it would be had a depreciation rate been written as years. The accountant corrects the life or
+     * acknowledges it (warnings need acknowledgement before the final version).
+     */
+    private function livesUnreasonable(array $lifeRows, array $categories, array $inputs): array
+    {
+        $own = array_column($categories, 'own', 'key');
+        $bad = [];
+        foreach ($lifeRows as $r) {
+            $u = UsefulLife::unreasonable($inputs["useful_life.{$r['key']}"] ?? $r['years'], $own[$r['key']] ?? (isset(self::USEFUL_LIVES[$r['key']]) ? $r['key'] : null), $r['label']);
+            if ($u !== null) {
+                $bad[] = [$r, $u];
+            }
+        }
+        if ($bad === []) {
+            return [];
+        }
+        $n = fn (float $x) => rtrim(rtrim(number_format($x, 2, '.', ''), '0'), '.');
+        // The labels are the statements' (Arabic), so is the list (as livesEstimated's).
+        $lives = implode('؛ ', array_map(fn ($b) => __('report_messages.useful_life_unreasonable_item', [
+            'label' => $b[0]['label'], 'years' => $b[1]['years'], 'min' => $n($b[1]['min']), 'max' => $n($b[1]['max']).' '.UsefulLife::unit((float) $b[1]['max']),
+        ], 'ar').($b[1]['as_rate'] !== null ? ' '.__('report_messages.useful_life_unreasonable_rate', ['as_rate' => $b[1]['as_rate']], 'ar') : ''), $bad));
+
+        return [$this->check('useful_life_unreasonable', 'warning', null, null, null,
+            ReportChecks::msg('useful_life_unreasonable', ['lives' => $lives]),
+            ['note' => 'ppe', 'input_key' => "useful_life.{$bad[0][0]['key']}"])];
+    }
+
+    private function livesEstimated(array $lifeRows, array $categories, array $inputs): array
+    {
+        $byKey = array_column($categories, null, 'key');
+        $rows = array_values(array_filter($lifeRows, fn ($r) => ($r['estimated'] ?? null) !== null && ! isset($inputs["useful_life.{$r['key']}"])
+            && ! (isset($byKey[$r['key']]) && ($byKey[$r['key']]['rate'] !== null || $byKey[$r['key']]['rate_range'] !== null))));
+        if ($rows === []) {
+            return [];
+        }
+
+        return [$this->check('useful_life_estimated', 'info', null, null, null,
+            ReportChecks::msg('useful_life_estimated', ['lives' => implode('، ', array_map(fn ($r) => $r['label'].' '.$r['years'].' '
+                .__('report_messages.useful_life_basis.'.$r['estimated'], [], 'ar'), $rows))]),
+            ['note' => 'ppe', 'input_key' => "useful_life.{$rows[0]['key']}"])];
+    }
+
+    /**
      * A category with additions this year and no depreciation at all: the additions' depreciation at last year's rate for
      * a full year, proposed (a warning), never posted; the accountant adds the entry, prorated by the addition's date.
      */
@@ -1115,5 +1617,34 @@ final class NotesBuilder
     private function check(string $code, string $severity, mixed $expected, mixed $actual, mixed $difference, \App\Support\Phrase $message, array $extra = []): array
     {
         return ReportChecks::make($code, $severity, $expected, $actual, $difference, $message, $extra);
+    }
+
+    /**
+     * 30 ديسمبر 2026 (تذكرة SA-1008): الزكاة وضريبة الدخل في قائمة الدخل مقابل صفحة «حساب الزكاة» للسنة نفسها. لو مختلفين
+     * التنبيه بيقول الرقمين وبيودّي على الصفحة اللي فيها «تطبيق على القوائم»، بدل ما الرقمين يفضلوا متناقضين في نفس الملف.
+     */
+    private function zakatCalcChecks(?array $calc, array $built): array
+    {
+        if ($calc === null) {
+            return [];
+        }
+        $rows = array_column(array_filter($built['statements']['comprehensive_income'] ?? [], fn ($r) => isset($r['key'])), null, 'key');
+        $checks = [];
+        foreach (['zakat' => 'is.zakat', 'income_tax' => 'is.income_tax'] as $kind => $line) {
+            $computed = (float) ($calc[$kind]['amount'] ?? 0);
+            $f = $rows[$line]['current'] ?? null;
+            $shown = $f instanceof Figure && ! $f->isMissing() ? abs($f->amount) : 0.0;
+            if ($computed < 0.005 && $shown < 0.005) {
+                continue;
+            }
+            if (abs($computed - $shown) > 5) {
+                $checks[] = $this->check('zakat_calc_mismatch', 'warning', round($computed, 2), round($shown, 2), round($shown - $computed, 2),
+                    ReportChecks::msg($kind === 'zakat' ? 'zakat_calc_mismatch' : 'income_tax_calc_mismatch',
+                        ['calc' => ReportChecks::money($computed), 'shown' => ReportChecks::money($shown), 'diff' => ReportChecks::money($shown - $computed)]),
+                    ['line_key' => $line, 'key_suffix' => $kind]);
+            }
+        }
+
+        return $checks;
     }
 }

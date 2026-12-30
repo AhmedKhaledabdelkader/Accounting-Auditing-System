@@ -25,7 +25,13 @@ final class StatementBuilder
                 $refs = array_map(fn ($k) => ['type' => 'line', 'key' => $k], $item['sum']);
                 $figures[$item['key']] = Figure::sum(array_map(fn ($k) => $figures[$k], $item['sum']), $refs);
                 if ($prior !== null) {
+                    $given = $comparative[$item['key']] ?? null;
                     $prior[$item['key']] = Figure::sum(array_map(fn ($k) => $prior[$k], $item['sum']), $refs);
+                    // 30 ديسمبر 2026 (تذكرة SA-1002): قوائم السنة السابقة اللي فيها إجمالي القسم بس (من غير سطوره) بتدّي
+                    // الإجمالي المكتوب نفسه، بدل صفر من سطور مافيش منها حاجة في الملف.
+                    if ($given instanceof Figure && ! $given->isMissing() && self::nothingGiven($item['sum'], $comparative)) {
+                        $prior[$item['key']] = $given;
+                    }
                 }
             }
             $cmp = $prior === null || $item['type'] === 'heading' ? [] : ['comparative' => $prior[$item['key']]];
@@ -38,5 +44,18 @@ final class StatementBuilder
         }
 
         return ['rows' => $out, 'figures' => $figures, 'comparative' => $prior];
+    }
+
+    /** No part of a total came from the file: each line part is absent or a nil without a source row (totals are left to their own). */
+    private static function nothingGiven(array $sum, array $comparative): bool
+    {
+        foreach ($sum as $k) {
+            $f = $comparative[$k] ?? null;
+            if ($f instanceof Figure && ($f->isMissing() || abs((float) $f->amount) >= 0.005 || $f->refs !== [])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

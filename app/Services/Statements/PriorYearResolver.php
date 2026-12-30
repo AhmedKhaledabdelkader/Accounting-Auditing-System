@@ -126,7 +126,7 @@ final class PriorYearResolver
     /**
      * The figures of a confirmed file of issued statements: each row's line is the user's choice, or its exact match.
      *
-     * @return array{figures: array<string, Figure>, cash_flows?: array<string, Figure>, file_totals: list<array{key: string, amount: ?float, ref: array}>, ref: array}
+     * @return array{figures: array<string, Figure>, cash_flows?: array<string, Figure>, file_totals: list<array{key: string, amount: ?float, ref: array, before: list<array{0: string, 1: ?float}>, after: list<array{0: string, 1: ?float}>}>, ref: array}
      */
     public static function fromFile(LineCatalogue $catalogue, array $prior): array
     {
@@ -137,6 +137,8 @@ final class PriorYearResolver
         foreach ($file['blocks'] as $b => $block) {
             $present[$block['statement']] = true;
             $column = $prior['columns'][$b] ?? $block['column'];
+            $printed = [];   // the block's lines in the order printed: [key, amount]; each total is given those before and after it
+            $first = count($totals);
             foreach ($block['rows'] as $r) {
                 $key = self::rowLine($prior, $b, $r);
                 $value = $r['values'][$column] ?? ['amount' => null, 'status' => 'empty'];
@@ -150,9 +152,15 @@ final class PriorYearResolver
                 }
                 if (PriorStatementsFile::isLine($catalogue, $key)) {
                     $parts[$key][] = [$amount, $ref];
+                    $printed[] = [$key, $amount];
                 } else {
-                    $totals[] = ['key' => $key, 'amount' => $amount, 'ref' => $ref];
+                    $totals[] = ['key' => $key, 'amount' => $amount, 'ref' => $ref, 'at' => count($printed)];
                 }
+            }
+            for ($t = $first; $t < count($totals); $t++) {
+                $at = $totals[$t]['at'];
+                unset($totals[$t]['at']);
+                $totals[$t] += ['before' => array_slice($printed, 0, $at), 'after' => array_slice($printed, $at)];
             }
         }
         $figure = function (string $key, string $statement) use ($parts, $present) {
@@ -183,9 +191,58 @@ final class PriorYearResolver
                     $out['cash_flows'][$i['key']] = $figure($i['key'], 'cash_flows');
                 }
             }
+            // 30 ديسمبر 2026 (تذكرة SA-1002): إجماليات التدفقات المكتوبة في الملف بتتبعت مع السطور؛ لو الملف مافيهوش سطور
+            // القسم، القائمة بتعرض الإجمالي المكتوب (StatementBuilder) بدل صفر.
+            foreach ($totals as $t) {
+                if (str_starts_with($t['key'], 'cf.') && $t['amount'] !== null) {
+                    $out['cash_flows'][$t['key']] = new Figure(round($t['amount'], 2) + 0.0, 'prior_year_statements', 'ok', [$t['ref']]);
+                }
+            }
         }
 
         return $out;
+    }
+
+    /**
+     * The lines last year's statements show under the non-current liabilities that the template shows as current
+     * (LineCatalogue::MOVABLE_TO_NON_CURRENT): a line's row after a heading or before a total of the non-current
+     * liabilities («المطلوبات غير المتداولة», «إجمالي الالتزامات غير المتداولة»), before the current liabilities' heading.
+     *
+     * @return list<string>
+     */
+    public static function nonCurrentLines(?array $file, array $fileRows = []): array
+    {
+        $out = [];
+        foreach ($file['blocks'] ?? [] as $b => $block) {
+            if (($block['statement'] ?? null) !== 'financial_position') {
+                continue;
+            }
+            $section = null;
+            $pending = [];
+            foreach ($block['rows'] as $r) {
+                $label = (string) ($r['label'] ?? '');
+                $liabilities = preg_match('/(مطلوبات|المطلوبات|التزامات|الالتزامات)/u', $label) === 1;
+                $nonCurrent = preg_match('/غير\s*(ال)?متداول/u', $label) === 1;
+                if (($r['kind'] ?? 'line') === 'heading') {
+                    $section = $liabilities ? ($nonCurrent ? 'non_current' : (preg_match('/متداول/u', $label) ? 'current' : $section)) : ($section === null ? null : 'other');
+                    $pending = [];
+                    continue;
+                }
+                if (($r['kind'] ?? 'line') === 'total') {
+                    if ($liabilities && $nonCurrent) {
+                        array_push($out, ...$pending);   // the lines this total adds up are non-current
+                    }
+                    $pending = [];
+                    continue;
+                }
+                $line = self::rowLine(['rows' => $fileRows], $b, $r);
+                if (in_array($line, LineCatalogue::MOVABLE_TO_NON_CURRENT, true) && abs((float) ($r['amount'] ?? 1)) > 0.005) {
+                    $section === 'non_current' ? $out[] = $line : $pending[] = $line;
+                }
+            }
+        }
+
+        return array_values(array_unique($out));
     }
 
     /** A row's line or total: the user's choice (`ignore`: none), else its exact or synonym match. */

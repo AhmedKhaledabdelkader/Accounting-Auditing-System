@@ -38,7 +38,7 @@ class RegisterController extends Controller
         if (! $office || ! $office->isActive()) {
             throw ValidationException::withMessages(['office_code' => __('auth_pages.register.office_unknown')]);
         }
-        if (User::where('office_id', $office->id)->where('username', $data['username'])->exists()) {
+        if (User::where('username', $data['username'])->exists()) {
             throw ValidationException::withMessages(['username' => __('validation.custom.username.unique')]);
         }
 

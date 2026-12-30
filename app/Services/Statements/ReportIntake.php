@@ -50,7 +50,8 @@ final class ReportIntake
      * @return list<array>
      */
     public function fields(LayoutProfile $profile, array $mapping, float $tbZakat, float $entriesZakat, ?float $profitBeforeZakat, array $inputs, LineCatalogue $catalogue,
-        array $schedules = [], float $longTermLoans = 0.0, bool $overdraft = false, float $retainedMovement = 0.0, ?string $priorPartners = null): array
+        array $schedules = [], float $longTermLoans = 0.0, bool $overdraft = false, float $retainedMovement = 0.0, ?string $priorPartners = null,
+        array $tbProceeds = [], ?float $allowanceBook = null): array
     {
         $tolerance = (float) config('classification.balance_tolerance', 0.01);
         $fields    = [];
@@ -84,17 +85,33 @@ final class ReportIntake
             }
         }
 
-        // Check 18: disposal proceeds are never in a trial balance.
+        // Check 18: the disposal proceeds. From the trial balance where it gives them (the book value disposed plus the gain
+        // on disposal, CashFlowBuilder::proceedsFromTrialBalance): shown, not required, the accountant may correct them.
         foreach ($schedules as $s) {
             $disposals = $s['kind'] === 'asset' ? MovementSchedules::cell($s, 'disposals') : null;
             if ($disposals !== null && ! $disposals->isMissing() && $disposals->amount > $tolerance) {
-                $fields[] = $this->field("{$s['key']}.disposal_proceeds", 'number', true, ['label' => Phrase::make('report_messages.intake.disposal_proceeds.label', ['schedule' => $s['title_ar']]),
-                    'help' => Phrase::make('report_messages.intake.disposal_proceeds.help'), 'check' => 'disposal_without_proceeds']);
+                $tb = $tbProceeds[$s['key']] ?? null;
+                $fields[] = $this->field("{$s['key']}.disposal_proceeds", 'number', $tb === null, ['label' => Phrase::make('report_messages.intake.disposal_proceeds.label', ['schedule' => $s['title_ar']]),
+                    'help' => Phrase::make($tb === null ? 'report_messages.intake.disposal_proceeds.help' : 'report_messages.intake.disposal_proceeds.help_tb'), 'check' => 'disposal_without_proceeds']
+                    + ($tb === null ? [] : ['default' => $tb->amount]));
             }
         }
         // Q36: the part of long-term loans due within 12 months.
         if ($longTermLoans > $tolerance) {
             $fields[] = $this->field('loans.current_portion', 'number', true);
+        }
+
+        // 2026-12-21: the receivables' allowance after re-measurement (expected credit losses), when the trial balance has
+        // one: the difference from the books is posted (a reversal or a charge). Empty: the allowance as the books have it.
+        if ($allowanceBook !== null) {
+            $fields[] = $this->field('receivables.allowance', 'number', false, ['check' => 'contra_excess',
+                'help' => Phrase::make('report_messages.intake.receivables.allowance.help', ['book' => number_format($allowanceBook, 2)])]);
+        }
+
+        // 30 ديسمبر 2026 (تذكرة SA-1010): عقود إيجار جديدة خلال السنة (حق استخدام مقابل التزام) لما الميزان فيه التزامات إيجار.
+        $leases = array_filter($mapping['rows'], fn ($m) => array_intersect_key($m['lines']['closing'] ?? [], array_flip(['sofp.lease_liabilities_non_current', 'sofp.lease_liabilities_current'])) !== []);
+        if ($leases) {
+            $fields[] = $this->field('cash_flow.new_leases', 'number', false);
         }
 
         // Q25: an overdraft that is part of cash management counts in cash in the cash flow (no by default).
@@ -134,6 +151,12 @@ final class ReportIntake
                 $this->column('partners', 'share_value', 'number', true),
             ]]);
 
+        // Early application (E1, report #13): a period starting before the edition's effective date applies it early only
+        // when management chose to; asked, «no» by default (or last year's answer), never assumed.
+        if ($f['early_possible'] ?? false) {
+            $fields[] = $this->field('first_application.early', 'boolean', false, ['default' => $prior['first_application.early'] ?? false]);
+        }
+
         // First application of the edition (E2); not asked when last year's report here already applied it.
         if (! $f['same_edition']) {
             $fields[] = $this->field('first_application.this_period', 'boolean', true);
@@ -156,13 +179,17 @@ final class ReportIntake
                 $fields[] = $this->field('going_concern.mitigation', 'text', false);
             }
         }
+        // Without an uncertainty, the office's «no doubt» going-concern note (on unless the accountant drops it).
+        if (! $f['indicators'] || $in('going_concern.decision') === 'exclude') {
+            $fields[] = $this->field('going_concern.no_doubt_note', 'boolean', false, ['default' => true]);
+        }
 
         // The zakat base's lines this year's statements don't give (Phase 5.5): under last year's wording, not required.
         foreach ($f['zakat_base'] ?? [] as $r) {
             $fields[] = $this->field("zakat.base.{$r['n']}", 'number', false, ['label' => Phrase::text(['ar' => $r['label']]),
                 'help' => Phrase::make('report_messages.intake.zakat_base.help'),
-                // Proposed from last year's components when they explain last year's figure.
-                'default' => $r['from'] === 'derived' ? $r['current']->amount : null]);
+                // Proposed from this year's zakat calculation, or from last year's components when they explain last year's figure.
+                'default' => in_array($r['from'], ['derived', 'calculation'], true) ? $r['current']->amount : null]);
         }
 
         // Policies.
@@ -174,6 +201,8 @@ final class ReportIntake
             // Asked only when neither last year's policy nor the activity and the revenue accounts say (note 14).
             $fields[] = $this->field('policies.revenue', 'choices', ($f['revenue_default'] ?? []) === [], ['options' => self::REVENUE_STREAMS,
                 'default' => ($f['revenue_default'] ?? []) ?: null]);
+            // What the company sells, in the goods policy («تثبت الشركة الإيرادات الناتجة عن بيع …»): «منتجاتها» when empty.
+            $fields[] = $this->field('policies.goods_sold', 'text', false);
         }
         $fields[] = $this->field('policies.lessor', 'boolean', false, ['default' => $prior['policies.lessor'] ?? false]);
         $fields[] = $this->field('policies.subsidiaries', 'boolean', false, ['default' => $prior['policies.subsidiaries'] ?? false]);
@@ -222,6 +251,11 @@ final class ReportIntake
         }
         $fields[] = $this->field('events.subsequent', 'text', false);
         $fields[] = $this->field('events.significant', 'text', false);
+        // Contingent liabilities and lawsuits (the estimates' paragraphs; without them, the «none» paragraphs).
+        $fields[] = $this->field('contingencies.description', 'text', false);
+        $fields[] = $this->field('contingencies.amount', 'number', false);
+        $fields[] = $this->field('lawsuit.description', 'text', false);
+        $fields[] = $this->field('lawsuit.amount', 'number', false);
 
         return array_map(fn ($x) => $x + ['value' => $inputs[$x['key']] ?? null], $fields);
     }
@@ -255,10 +289,10 @@ final class ReportIntake
                 'number'  => is_int($value) || is_float($value) ? null : self::error('number'),
                 'date'    => is_string($value) && ($d = \DateTimeImmutable::createFromFormat('!Y-m-d', $value)) && $d->format('Y-m-d') === $value ? null : self::error('date'),
                 'text'    => str_starts_with($key, 'useful_life.')
-                    ? (is_string($value) && mb_strlen(trim($value)) >= 1 && mb_strlen($value) <= 20 ? null : self::error('useful_life'))
+                    ? (is_string($value) && mb_strlen($value) <= 20 && UsefulLife::read($value) !== null ? null : self::error('useful_life'))
                     : (is_string($value) && mb_strlen(trim($value)) >= 3 && mb_strlen($value) <= ($max = self::maxLength($key)) ? null : self::error('text_length', ['max' => $max])),
             };
-            if ($error === null && (str_ends_with($key, '.disposal_proceeds') || in_array($key, ['loans.current_portion', 'supplier_finance.carrying_amount', 'supplier_finance.paid_by_provider'], true)) && $value < 0) {
+            if ($error === null && (str_ends_with($key, '.disposal_proceeds') || in_array($key, ['loans.current_portion', 'supplier_finance.carrying_amount', 'supplier_finance.paid_by_provider', 'receivables.allowance'], true)) && $value < 0) {
                 $error = self::error('not_negative');
             }
             if ($error === null && $key === 'zakat.charge' && $value <= 0) {
@@ -290,7 +324,7 @@ final class ReportIntake
     /** Narrative answers may be long; the rest up to 500 characters. */
     public static function maxLength(string $key): int
     {
-        foreach (['events.', 'first_application.', 'going_concern.', 'other_provisions.', 'supplier_finance.terms'] as $prefix) {
+        foreach (['events.', 'first_application.', 'going_concern.', 'other_provisions.', 'supplier_finance.terms', 'contingencies.', 'lawsuit.'] as $prefix) {
             if (str_starts_with($key, $prefix)) {
                 return 2000;
             }
