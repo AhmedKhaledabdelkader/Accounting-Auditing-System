@@ -62,7 +62,7 @@ class ClientController extends Controller
     /** What a client's form asks (the same fields to make a client and to change one). */
     private function rules(?Company $company, ?User $login): array
     {
-        $files = fn (bool $required, string $mimes, int $kb) => [$required ? 'required' : 'nullable', 'file', "mimes:{$mimes}", "max:{$kb}"];
+        $files = fn (bool $required, string $mimes, int $kb) => [$required ? 'required' : 'nullable', 'file', "mimes:{$mimes}", "max:{$kb}", \App\Support\FileContent::rule()];
 
         return [
             'client_name' => ['required', 'string', 'max:255'],
@@ -107,11 +107,14 @@ class ClientController extends Controller
         $office = $request->user()->office_id;
         $request->merge(['username' => mb_strtolower(trim((string) $request->input('username'))), 'client_email' => mb_strtolower(trim((string) $request->input('client_email')))]);
         $data = $request->validate($this->rules(null, null) + [
-            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $office)],
+            'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
             'password' => ['required', Password::min(8)->letters()->numbers()],
             'checklist' => ['nullable', 'boolean'],
         ]);
         $this->checkPeriod($data);
+        if ($full = $request->user()->office?->noRoomFor('companies')) {
+            throw ValidationException::withMessages(['name_ar' => $full]);
+        }
         $read = $this->documents()->readRegistration($request->file('registration_file'));
 
         $company = DB::transaction(function () use ($data, $request, $read) {
@@ -149,7 +152,7 @@ class ClientController extends Controller
             $read = $this->documents()->readRegistration($request->file('registration_file'), $company->id);   // the file's number wins over a typed one
         } elseif (! empty($data['cr_number']) && $data['cr_number'] !== $company->cr_number) {
             if ($taken = Company::withRegistration($data['cr_number'], $company->id)) {
-                throw ValidationException::withMessages(['cr_number' => __('portal.form.cr_taken', ['number' => $data['cr_number'], 'client' => $taken->clientName(), 'company' => $taken->name_ar])]);
+                throw ValidationException::withMessages(['cr_number' => __('portal.form.cr_taken', ['number' => $data['cr_number']])]);
             }
         }
         DB::transaction(function () use ($company, $data, $login, $request, $read) {
@@ -217,6 +220,7 @@ class ClientController extends Controller
             'years' => array_values(array_unique(array_merge($years, [$year]))), 'year' => $year,
             'sections' => $requests->groupBy('section'), 'progress' => Workspace::progress($requests),
             'unread' => $this->workspace->unread($company->id, false), 'canManage' => $request->user()->can('clients.manage'),
+            'emails' => \App\Models\ClientEmail::where('company_id', $company->id)->where('year', $year)->latest('id')->limit(15)->get(),
             'checklistSize' => collect(config('audit_requirements'))->flatten(1)->count(),
             'archives' => \App\Models\ClientArchive::where('company_id', $company->id)->orderByDesc('id')->limit(6)->get(),
         ]);
@@ -229,7 +233,7 @@ class ClientController extends Controller
         if (! $portalUser) {
             $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
             $data = $request->validate([
-                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')->where('office_id', $request->user()->office_id)],
+                'username' => ['required', User::USERNAME_RULE, Rule::unique('users', 'username')],
                 'password' => ['required', Password::min(8)->letters()->numbers()],
             ]);
             $this->makeLogin($company, $data['username'], $data['password']);

@@ -1,0 +1,29 @@
+{
+    "input": {
+        "share_value": 10,
+        "capital": 10000000,
+        "shares_total": 1000000,
+        "partners": [
+            {
+                "percentage": 60,
+                "name": "فهد سعد العتيبي",
+                "shares": 600000,
+                "share_value": null,
+                "nationality": "سعودي"
+            },
+            {
+                "percentage": 40,
+                "share_value": null,
+                "shares": 400000,
+                "name": "ترانس جلف المحدودة",
+                "nationality": "بريطانية"
+            }
+        ]
+    },
+    "usage": {
+        "input": 932,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 772
+    }
+}

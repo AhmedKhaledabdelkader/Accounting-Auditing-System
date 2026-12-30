@@ -1,0 +1,29 @@
+{
+    "input": {
+        "share_value": 1,
+        "shares_total": 15000,
+        "capital": 15000,
+        "partners": [
+            {
+                "name": "مسلم عطاالله سالم العازمي",
+                "percentage": 99,
+                "shares": 14850,
+                "share_value": 1,
+                "nationality": "السعودية"
+            },
+            {
+                "name": "احمد عطاالله سالم العازمي",
+                "percentage": 1,
+                "shares": 150,
+                "share_value": 1,
+                "nationality": "السعودية"
+            }
+        ]
+    },
+    "usage": {
+        "input": 9456,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1736
+    }
+}

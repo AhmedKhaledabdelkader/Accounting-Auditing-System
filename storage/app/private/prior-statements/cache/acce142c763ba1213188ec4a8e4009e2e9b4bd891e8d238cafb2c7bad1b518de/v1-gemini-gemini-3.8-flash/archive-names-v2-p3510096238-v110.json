@@ -1,0 +1,17 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "confident": false,
+                "request_id": null,
+                "index": 15
+            }
+        ]
+    },
+    "usage": {
+        "input": 788,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2666
+    }
+}

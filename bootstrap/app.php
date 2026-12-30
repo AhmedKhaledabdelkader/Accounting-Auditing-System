@@ -24,10 +24,13 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Arabic validation messages for clients that ask for them (the pages send Accept-Language: ar).
         $middleware->api(append: [\App\Http\Middleware\SetLocaleFromHeader::class]);
+        // The browser's protections on every answer (BK-29).
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         // The pages call the API with their session (Sanctum's first-party cookies, CSRF checked); other clients use an API key.
         $middleware->statefulApi();
         $middleware->web(append: [\App\Http\Middleware\SetPageLocale::class, \App\Http\Middleware\RememberClient::class]);
-        $middleware->alias(['active' => \App\Http\Middleware\EnsureUserIsActive::class]);
+        $middleware->validateCsrfTokens(except: ['mail/inbound']);   // the mail service's webhook: no session, its secret is the way in
+        $middleware->alias(['active' => \App\Http\Middleware\EnsureUserIsActive::class, 'ai.payer' => \App\Http\Middleware\SetAiPayer::class, 'ai.budget' => \App\Http\Middleware\EnsureAiBudget::class, 'once' => \App\Http\Middleware\OneAtATime::class, 'file.open' => \App\Http\Middleware\EnsureFileOpen::class]);
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/');
         // Behind a forwarding tunnel (VS Code ports, dev tunnels) or a reverse proxy: take the visitor's https host from X-Forwarded-*.
@@ -52,10 +55,22 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
+            // `code` tells a client the endpoint itself is missing (an older server), whatever the message's language.
             return response()->json([
                 'status' => 'error',
-                'message' => 'Route not found'
+                'code' => 'route_not_found',
+                'message' => __('security.route_not_found', [], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request)),
             ], 404);
+        });
+
+        // FE-30 (B3): no permission → one clear message in the request's language and a code, not Laravel's English line.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException $e, $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json(['status' => 'error', 'code' => 'forbidden',
+                'message' => __('access.forbidden', [], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request))], 403);
         });
 
         // Exceptions Laravel already maps to a proper status (422, 401, 403, 405, ...)
@@ -77,9 +92,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 }
             }
 
-            return response()->json([
-                'status'  => 'error',
-                'message' => $e->getMessage(),
-            ], 500);
+            // `message` is what the page shows: a reference to the log, never the exception's own text (BK-16: a database
+            // error, a class or a path told to whoever called), while debugging too: its text is in the log under the reference.
+            $reference = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
+            \Illuminate\Support\Facades\Log::error('unhandled exception', ['reference' => $reference, 'exception' => $e]);
+
+            return response()->json(['status' => 'error', 'message' => __('security.server_error', ['reference' => $reference], \App\Http\Middleware\SetLocaleFromHeader::localeOf($request))], 500);
         });
     })->create();

@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "text": "قائمة الدخل الشامل",
+                "rows": [],
+                "type": "heading",
+                "columns": [],
+                "number": null
+            },
+            {
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "rows": [
+                    {
+                        "cells": [
+                            "49,075,284.95"
+                        ],
+                        "label": "الإيرادات",
+                        "note": null
+                    },
+                    {
+                        "label": "تكلفة الإيرادات",
+                        "note": null,
+                        "cells": [
+                            "-22,304,717.01"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "26,770,567.94"
+                        ],
+                        "label": "مجمل الربح (الخسارة)"
+                    },
+                    {
+                        "cells": [
+                            "-19,062,788.86"
+                        ],
+                        "label": "مصروفات عمومية وإدارية",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "334,604.22"
+                        ],
+                        "note": null,
+                        "label": "إيرادات أخرى"
+                    },
+                    {
+                        "label": "مخصص الزكاة",
+                        "cells": [
+                            "-962,519.80"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "7,079,863.50"
+                        ],
+                        "note": null,
+                        "label": "إجمالي الدخل الشامل للسنة"
+                    }
+                ],
+                "text": null,
+                "number": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1073
+    }
+}

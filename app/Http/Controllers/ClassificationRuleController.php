@@ -25,7 +25,7 @@ class ClassificationRuleController extends Controller
     {
         return view('classification-rules', [
             'rules'      => ClassificationRule::orderBy('sort')->orderBy('id')->get(),
-            'marks'      => CompanyCodeGroup::with(['company', 'rule'])->orderBy('company_id')->orderBy('prefix')->get(),
+            'marks'      => CompanyCodeGroup::whereHas('company')->with(['company', 'rule'])->orderBy('company_id')->orderBy('prefix')->get(),
             'companies'  => Company::orderBy('name_ar')->get(['id', 'name_ar']),
             'subClasses' => $this->taxonomy->subClasses(),
             'canManage'  => (bool) $request->user()?->can('taxonomy.manage'),
@@ -56,7 +56,7 @@ class ClassificationRuleController extends Controller
     public function storeMark(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'company_id' => ['required', 'uuid', 'exists:companies,id'],
+            'company_id' => ['required', 'uuid', new \App\Rules\VisibleRow(\App\Models\Company::class)],
             'prefix'     => ['required', 'regex:/^\d{1,40}$/'],
             'rule_id'    => ['required', 'integer', 'exists:classification_rules,id'],
         ]);

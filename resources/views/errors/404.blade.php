@@ -2,5 +2,5 @@
 @section('title', __('auth_pages.not_found.title'))
 @section('subtitle', __('auth_pages.not_found.sub'))
 @section('content')
-  <a class="btn" href="/">{{ __('auth_pages.not_found.home') }}</a>
+  <a class="btn" href="/home">{{ __('auth_pages.not_found.home') }}</a>
 @endsection

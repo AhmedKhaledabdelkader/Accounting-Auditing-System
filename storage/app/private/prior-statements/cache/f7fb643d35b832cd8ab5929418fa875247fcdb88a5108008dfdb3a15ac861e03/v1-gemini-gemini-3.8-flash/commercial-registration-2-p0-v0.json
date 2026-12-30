@@ -1,0 +1,22 @@
+{
+    "input": {
+        "registration_number": "1010102947",
+        "is_commercial_registration": true,
+        "issue_date": "2025-12-31",
+        "unified_number": null,
+        "company_name": "شركة عبر للنقل (وهمية)",
+        "readable": true,
+        "issue_date_hijri": null,
+        "activity": "خدمات لوجستية",
+        "legal_form": null,
+        "owner_name": null,
+        "expiry_date": null,
+        "city": "الرياض"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1456
+    }
+}

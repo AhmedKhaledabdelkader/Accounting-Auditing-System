@@ -1,0 +1,22 @@
+{
+    "input": {
+        "is_commercial_registration": true,
+        "registration_number": "1010253408",
+        "activity": "مقاولات",
+        "readable": true,
+        "issue_date": "2025-12-31",
+        "issue_date_hijri": null,
+        "city": "الرياض",
+        "legal_form": null,
+        "owner_name": null,
+        "unified_number": null,
+        "expiry_date": null,
+        "company_name": "شركة سواعد للمقاولات (وهمية)"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1163
+    }
+}

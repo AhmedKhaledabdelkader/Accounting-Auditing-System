@@ -1,0 +1,1 @@
+import{t as e}from"./i18n-IbLMNqyk.js";var t={preparer:e(`المراجع`),reviewer:e(`مدير المراجعة`),partner:e(`الشريك`)},n={prepared:e(`المراجع (يوقّع معدًّا)`),reviewed:e(`مدير المراجعة (يوقّع مراجِعًا)`),approved:e(`الشريك (يعتمد)`)},r={preparer:1,reviewer:2,partner:3},i={prepared:1,reviewed:2,approved:3};export{r as i,i as n,t as r,n as t};

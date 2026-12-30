@@ -1,0 +1,15 @@
+{
+    "input": {
+        "notes": [
+            "المستند المقدم خاص بالمطلوبات غير المسجلة (unrecorded liabilities) ولا يحتوي على بيانات تتعلق بمصادقات أرصدة الموردين، لذلك لا توجد صفوف لإدراجها في ورقة العمل."
+        ],
+        "rows": [],
+        "trial_balance_total": null
+    },
+    "usage": {
+        "input": 12366,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1121
+    }
+}

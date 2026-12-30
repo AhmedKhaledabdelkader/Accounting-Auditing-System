@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "registration_number": "1010221732",
+        "legal_form": null,
+        "expiry_date": null,
+        "owner_name": null,
+        "activity": "عقارات",
+        "readable": true,
+        "city": "الرياض",
+        "issue_date": "2025-12-31",
+        "unified_number": null,
+        "is_commercial_registration": true,
+        "company_name": "شركة أبراج العقارية (وهمية)"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 799
+    }
+}

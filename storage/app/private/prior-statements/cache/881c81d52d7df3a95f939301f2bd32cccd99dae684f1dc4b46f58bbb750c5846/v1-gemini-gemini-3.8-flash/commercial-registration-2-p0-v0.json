@@ -1,0 +1,22 @@
+{
+    "input": {
+        "owner_name": null,
+        "issue_date_hijri": null,
+        "city": "الرياض",
+        "company_name": "شركة الصفوة للصناعات (وهمية)",
+        "unified_number": null,
+        "legal_form": null,
+        "registration_number": "1010293003",
+        "issue_date": "2025-12-31",
+        "readable": true,
+        "expiry_date": null,
+        "is_commercial_registration": true,
+        "activity": "صناعات غذائية"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1484
+    }
+}

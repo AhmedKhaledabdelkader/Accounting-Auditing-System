@@ -24,17 +24,18 @@ use App\Services\Statements\MovementSuggester;
 use App\Services\Statements\NarrativeRenderer;
 use App\Services\Statements\NoteComparatives;
 use App\Services\Statements\OpeningCheck;
-use App\Services\Statements\ArticlesOfAssociation;
 use App\Services\Statements\ZakatCalculator;
 use App\Services\Statements\ComparableLines;
 use App\Services\Statements\ScheduleContext;
 use App\Services\Statements\PriorPdf;
 use App\Models\KnownWord;
 use App\Services\Statements\NotesTemplate;
+use App\Services\Statements\NotesBuilder;
 use App\Services\Statements\Figure;
 use App\Services\Statements\ReportIntake;
 use App\Services\Statements\ReportChecks;
 use App\Services\Statements\ReportSource;
+use App\Services\Statements\PartyBalances;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -42,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -75,8 +77,8 @@ class FinancialReportController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'classification_run_id' => ['required', 'uuid', 'exists:classification_runs,id'],
-            'company_id'            => ['nullable', 'uuid', 'exists:companies,id'],
+            'classification_run_id' => ['required', 'uuid', new \App\Rules\VisibleRow(\App\Models\ClassificationRun::class)],
+            'company_id'            => ['nullable', 'uuid', new \App\Rules\VisibleRow(\App\Models\Company::class)],
             'period_start'          => ['required', 'date_format:Y-m-d'],
             'period_end'            => ['required', 'date_format:Y-m-d', 'after:period_start'],
         ]);
@@ -107,6 +109,33 @@ class FinancialReportController extends Controller
     }
 
     /**
+     * What a page polls (BK-24): the report's state in a few hundred bytes, never its statements (GET /{id} builds them
+     * whole): whether its trial balance changed since it was built, the reading of last year's file, its latest version.
+     */
+    public function status(string $id): JsonResponse
+    {
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $run = $report->run;
+        $upload = $report->prior_upload;
+        $latest = FinancialReportVersion::where('report_id', $report->id)->orderByDesc('version')->first(['version', 'kind', 'created_at']);
+
+        return response()->json([
+            'id' => $report->id, 'company_id' => $report->company_id, 'classification_run_id' => $report->classification_run_id,
+            'period_start' => $report->period_start?->format('Y-m-d'), 'period_end' => $report->period_end?->format('Y-m-d'),
+            'run_status' => $run?->status,
+            'run_changed' => $run !== null && $report->run_result_hash !== $this->source->hash($run),
+            'prior_upload' => is_array($upload) && $upload !== [] ? ['status' => $upload['status'] ?? null, 'error' => $upload['error'] ?? null,
+                'pages_total' => $upload['pages_total'] ?? null, 'original_name' => $upload['original_name'] ?? null] : null,
+            'latest_version' => $latest ? ['version' => $latest->version, 'kind' => $latest->kind, 'created_at' => $latest->created_at?->toIso8601String()] : null,
+            'updated_at' => $report->updated_at?->toIso8601String(),
+            'url' => route('financial-reports.show', $report->id, false),
+        ]);
+    }
+
+    /**
      * Changes the report's company or period (the wizard's first step): {company_id?, period_start?, period_end?}, partial.
      * The period keeps ending after it starts, and after the comparative period when one is set; a prior report keeps
      * being the same company's. Change the prior year first when it no longer fits.
@@ -114,10 +143,12 @@ class FinancialReportController extends Controller
     public function update(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'company_id'   => ['sometimes', 'nullable', 'uuid', 'exists:companies,id'],
+            'company_id'   => ['sometimes', 'nullable', 'uuid', new \App\Rules\VisibleRow(\App\Models\Company::class)],
             'period_start' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'period_end'   => ['sometimes', 'required', 'date_format:Y-m-d'],
-        ]);
+            // BK-14: never silently ignored; a new trial balance has its own call, which says what it changed.
+            'classification_run_id' => ['prohibited'],
+        ], ['classification_run_id.prohibited' => __('report_messages.errors.run_changed_by_replace')]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();
@@ -142,6 +173,89 @@ class FinancialReportController extends Controller
         $report->update($data + ['last_computed_at' => now()]);
 
         return response()->json($this->state($report->fresh(), $report->run));
+    }
+
+    /**
+     * Another trial balance for the report's year (BK-14: a corrected file, the audited one): the report keeps everything
+     * the user entered (inputs, decisions, last year, notes) and is built again on the new one. The answer is the report,
+     * with `replaced`: the old and new run, and every line of the statements whose figure changed (old, new, difference).
+     * The run must be done and the report's company's (or of none).
+     */
+    public function replaceTrialBalance(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate(['classification_run_id' => ['required', 'uuid', new \App\Rules\VisibleRow(\App\Models\ClassificationRun::class)]]);
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $run = ClassificationRun::find($data['classification_run_id']);
+        if ($reason = $this->source->unusable($run)) {
+            return response()->json(['message' => $reason, 'run_status' => $run->status], 409);
+        }
+        if ($run->id === $report->classification_run_id) {
+            throw ValidationException::withMessages(['classification_run_id' => [__('report_messages.errors.run_same')]]);
+        }
+        if ($run->company_id !== null && $report->company_id !== null && $run->company_id !== $report->company_id) {
+            throw ValidationException::withMessages(['classification_run_id' => [__('report_messages.errors.run_other_company')]]);
+        }
+        $before = $this->figures($report);
+        $old = $report->classification_run_id;
+        $report->update(['classification_run_id' => $run->id, 'run_result_hash' => $this->source->hash($run), 'last_computed_at' => now()]);
+        $report = $report->fresh();
+        $report->company && \App\Models\AuditLog::record($report->company, $report->period_end?->year, 'replace_trial_balance', 'report', $report->id, ['run' => $old], ['run' => $run->id]);
+
+        $state = $this->state($report, $run);
+        $after = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            $after += $this->linesOf($state['statements'][$st] ?? []);
+        }
+        $changes = [];
+        foreach (array_keys($before + $after) as $key) {
+            $was = $before[$key]['amount'] ?? null;
+            $now = $after[$key]['amount'] ?? null;
+            if ($was !== $now && abs((float) $now - (float) $was) >= 0.005) {
+                $changes[] = ['line_key' => $key, 'label' => $after[$key]['label'] ?? $before[$key]['label'], 'before' => $was, 'after' => $now,
+                    'difference' => round((float) $now - (float) $was, 2)];
+            }
+        }
+
+        return response()->json($state + ['replaced' => ['from_run_id' => $old, 'to_run_id' => $run->id, 'changes' => $changes]]);
+    }
+
+    /** The statements' lines with a figure (before a change): key → label, amount. */
+    private function figures(FinancialReport $report): array
+    {
+        try {
+            $built = $this->statements->build($report);
+        } catch (\Throwable) {
+            return [];
+        }
+        $out = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($built['statements'][$st] ?? [] as $r) {
+                $f = $r['current'] ?? null;
+                if (isset($r['key']) && $f instanceof Figure && ! $f->isMissing()) {
+                    $out[$r['key']] = ['label' => (string) ($r['label_ar'] ?? $r['key']), 'amount' => round($f->amount, 2)];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** The same lines of a presented state (amounts as numbers). */
+    private function linesOf(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $amount = $r['current'] ?? null;
+            $amount = is_array($amount) ? ($amount['amount'] ?? null) : $amount;
+            if (isset($r['key']) && is_numeric($amount)) {
+                $out[$r['key']] = ['label' => (string) ($r['label_ar'] ?? $r['key']), 'amount' => round((float) $amount, 2)];
+            }
+        }
+
+        return $out;
     }
 
     /** The fields this report asks the user, driven by the run's layout and balances. */
@@ -204,7 +318,9 @@ class FinancialReportController extends Controller
      */
     public function updateZakatTax(Request $request, string $id): JsonResponse
     {
-        $request->validate(['inputs' => ['sometimes', 'array'], 'apply' => ['sometimes', 'array:zakat,income_tax'], 'apply.*' => ['boolean']]);
+        $request->validate(['inputs' => ['sometimes', 'array'], 'apply' => ['sometimes', 'array:zakat,income_tax'], 'apply.*' => ['boolean'],
+            'adopt' => ['sometimes', 'array:zakat,income_tax'], 'adopt.*' => ['nullable', 'in:calculated,booked,manual'],
+            'manual' => ['sometimes', 'array:zakat,income_tax'], 'manual.*' => ['nullable', 'numeric', 'min:0', 'max:999999999999']]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();
@@ -217,13 +333,33 @@ class FinancialReportController extends Controller
         foreach (ZakatCalculator::errors($patch) as $key => $code) {
             $errors["inputs.{$key}"] = [ReportIntake::error($code)];
         }
+        // FE-04: a company's share comes from its articles (partners and shares); only a sole proprietorship's is chosen by hand.
+        if (array_key_exists('saudi_share', $patch) && $patch['saudi_share'] !== null && $report->company?->legal_form !== 'sole_proprietorship') {
+            $errors['inputs.saudi_share'] = [ReportIntake::error('zakat_share_from_articles')];
+        }
         if ($errors) {
             throw ValidationException::withMessages($errors);
         }
         $saved = array_filter(array_merge((array) ($report->zakat_tax['inputs'] ?? []), $patch), fn ($v) => $v !== null);
+        $shareBy = $report->zakat_tax['share_by'] ?? null;
+        if (array_key_exists('saudi_share', $patch) && ($patch['saudi_share'] ?? null) !== ($report->zakat_tax['inputs']['saudi_share'] ?? null)) {
+            $shareBy = $patch['saudi_share'] === null ? null : ['user_id' => $request->user()?->id, 'name' => $request->user()?->name, 'at' => now()->toIso8601String(),
+                'share' => (float) $patch['saudi_share']];
+            \App\Models\AuditLog::record($report->company, (int) $report->period_end->format('Y'), 'zakat_share', 'report', $report->id,
+                ['saudi_share' => $report->zakat_tax['inputs']['saudi_share'] ?? null], ['saudi_share' => $patch['saudi_share']]);
+        }
         $applied = (array) ($report->zakat_tax['applied'] ?? []);
         $off = (array) ($report->zakat_tax['off'] ?? []);
-        $report->update(['zakat_tax' => ['inputs' => $saved, 'applied' => $applied] + ($off ? ['off' => $off] : []), 'last_computed_at' => now()]);
+        // Which amount the statements carry (the calculated, the books', or the accountant's own), and that own amount: null resets.
+        $adopt = array_filter(array_merge((array) ($report->zakat_tax['adopt'] ?? []), (array) $request->input('adopt', [])), fn ($v) => $v !== null);
+        $manual = array_filter(array_merge((array) ($report->zakat_tax['manual'] ?? []), array_map(fn ($v) => $v === null ? null : round((float) $v, 2), (array) $request->input('manual', []))), fn ($v) => $v !== null);
+        foreach ($adopt as $charge => $choice) {
+            if ($choice === 'manual' && ! isset($manual[$charge])) {
+                throw ValidationException::withMessages(["manual.{$charge}" => [ReportIntake::error('zakat_manual_required')]]);
+            }
+        }
+        $report->update(['zakat_tax' => self::zakatState($report, ['inputs' => $saved, 'applied' => $applied, 'off' => $off, 'adopt' => $adopt, 'manual' => $manual,
+            'share_by' => $shareBy]), 'last_computed_at' => now()]);
 
         if ($request->has('apply')) {
             $report = $report->fresh();
@@ -239,10 +375,18 @@ class FinancialReportController extends Controller
                     throw ValidationException::withMessages(["apply.{$charge}" => [ReportIntake::error('zakat_not_applicable')]]);
                 }
             }
-            $report->update(['zakat_tax' => ['inputs' => $saved, 'applied' => $applied] + ($off ? ['off' => $off] : [])]);
+            $report->update(['zakat_tax' => self::zakatState($report, ['inputs' => $saved, 'applied' => $applied, 'off' => $off])]);
         }
 
         return response()->json($this->state($report->fresh(), $report->run));
+    }
+
+    /** The report's zakat state with the given parts changed: every other part kept (an empty one dropped). */
+    private static function zakatState(FinancialReport $report, array $parts): array
+    {
+        $state = array_merge((array) $report->zakat_tax, $parts);
+
+        return array_filter($state, fn ($v, $k) => (! in_array($k, ['off', 'adopt', 'manual'], true) || $v !== []) && ($k !== 'share_by' || $v !== null), ARRAY_FILTER_USE_BOTH);
     }
 
     /**
@@ -255,7 +399,10 @@ class FinancialReportController extends Controller
      */
     private function autoCharge(FinancialReport $report, array $built): array
     {
-        if ($built['profile']->postClosing || ! config('financial_statements.auto_charge')) {
+        $adopt = (array) ($report->zakat_tax['adopt'] ?? []);
+        $auto = (bool) config('financial_statements.auto_charge');
+        // The calculation adopted by the accountant is carried whatever the setting; otherwise only with auto-charging on.
+        if ($built['profile']->postClosing || (! $auto && ! in_array('calculated', $adopt, true))) {
             return [$report, $built];
         }
         $calc = $this->zakatTax($report, $built);
@@ -264,7 +411,11 @@ class FinancialReportController extends Controller
         $before = $applied;
         foreach (['zakat' => $calc['zakat']['amount'], 'income_tax' => $calc['income_tax']['amount']] as $charge => $amount) {
             $source = $calc['charged'][$charge === 'zakat' ? 'zakat_source' : 'tax_source'];
-            if (isset($off[$charge]) || ! in_array($source, [null, 'dialog'], true)) {
+            if (($adopt[$charge] ?? null) === 'calculated') {
+                $applied[$charge] = $amount;   // adopted: the statements carry the calculation, the books' figure corrected to it
+                continue;
+            }
+            if (! $auto || isset($adopt[$charge]) || isset($off[$charge]) || ! in_array($source, [null, 'dialog'], true)) {
                 continue;
             }
             if ($calc['can_apply'][$charge]) {
@@ -276,7 +427,7 @@ class FinancialReportController extends Controller
         if ($applied == $before) {
             return [$report, $built];
         }
-        $report->update(['zakat_tax' => ['inputs' => (array) ($report->zakat_tax['inputs'] ?? []), 'applied' => $applied] + ($off ? ['off' => $off] : [])]);
+        $report->update(['zakat_tax' => self::zakatState($report, ['applied' => $applied, 'off' => $off])]);
         $report = $report->fresh();
 
         return [$report, $this->statements->build($report)];
@@ -309,21 +460,114 @@ class FinancialReportController extends Controller
         };
         // The Saudi and Gulf owners' share: the accountant's answer, else the owners' (the articles of association's partners, notes 10–12;
         // a sole proprietorship is a Saudi's: all of it).
-        $inputs = (array) ($report->zakat_tax['inputs'] ?? []);
-        $share = isset($inputs['saudi_share']) ? null : ArticlesOfAssociation::zakatShare($report->company?->owners() ?? []);
-        if ($share !== null) {
-            $inputs['saudi_share'] = $share;
-        }
-        $calc = ZakatCalculator::of($built['statements'], $inputs,
+        $answers = ZakatCalculator::answers($report, $built['schedules']);
+        $calc = ZakatCalculator::of($built['statements'], $answers['inputs'],
             ['start' => $report->period_start->format('Y-m-d'), 'end' => $report->period_end->format('Y-m-d')],
             ['zakat_source' => $zakatSource, 'tax_source' => $taxSource, 'applied' => $applied]);
-        $calc['saudi_share_from'] = isset($report->zakat_tax['inputs']['saudi_share']) ? 'user' : ($share !== null ? $report->company->ownersSource() : 'default');
+        $adopt = (array) ($report->zakat_tax['adopt'] ?? []);
+        $manual = (array) ($report->zakat_tax['manual'] ?? []);
+        $books = (array) ($built['zakat_booked'] ?? ['zakat' => 0.0, 'income_tax' => 0.0]);
+        $calc['adopt'] = ['zakat' => $adopt['zakat'] ?? 'auto', 'income_tax' => $adopt['income_tax'] ?? 'auto'];
+        $calc['candidates'] = [
+            'zakat' => ['calculated' => $calc['zakat']['amount'], 'booked' => round((float) ($books['zakat'] ?? 0.0), 2), 'manual' => isset($manual['zakat']) ? (float) $manual['zakat'] : null],
+            'income_tax' => ['calculated' => $calc['income_tax']['amount'], 'booked' => round((float) ($books['income_tax'] ?? 0.0), 2), 'manual' => isset($manual['income_tax']) ? (float) $manual['income_tax'] : null],
+        ];
+        $calc['in_statements'] = ['zakat' => round($booked('is.zakat'), 2) + 0.0, 'income_tax' => round($booked('is.income_tax'), 2) + 0.0];
+        $calc['saudi_share_from'] = $answers['share_from'];
+        // FE-04 (2026-12-04): zakat or income tax is decided by the owners: the articles of association's partners (their
+        // nationalities and shares), or a sole proprietorship's owner. A company whose articles aren't in yet is not charged
+        // (nothing posted, the zakat step not complete) until they are: an assumed 100% is no longer charged.
+        $calc['saudi_share_by'] = $report->zakat_tax['share_by'] ?? null;
+        $calc['articles_missing'] = $calc['saudi_share_from'] === 'default';
+        if ($calc['articles_missing']) {
+            $calc['warnings'][] = 'articles_missing';
+            $calc['can_apply'] = ['zakat' => false, 'income_tax' => false];
+        }
         if ($built['profile']->postClosing) {   // the result is closed into retained earnings already: nothing to charge by here
             $calc['can_apply'] = ['zakat' => false, 'income_tax' => false];
             $calc['warnings'][] = 'post_closing_tb';
         }
+        $calc['entry'] = $this->zakatEntry($report, $built, $calc);
+        // 2026-12-21 (the demo's full cycle): the provisions formed in the year (end of service, the receivables' impairment, others),
+        // and what was used of them, as the notes show them: the adjusted profit adds the one and takes off the other (they are
+        // allowed when paid or written off, not when formed). Shown, and said while the profit is not adjusted at all.
+        // Since the user's decision the same day, what was formed is added by itself (ZakatCalculator::answers), and that is said; what was
+        // used of them is the accountant's to take off.
+        $calc['provisions'] = $answers['provisions'];
+        $calc['profit_additions_from'] = $answers['additions_from'];
+        if ($answers['additions_from'] === 'provisions') {
+            $calc['warnings'][] = 'provisions_added';
+            $answers['provisions']['used'] > 0.005 && abs($calc['inputs']['profit_deductions']) < 0.005 && $calc['warnings'][] = 'provisions_used';
+        } elseif (round($answers['provisions']['formed'] - $answers['provisions']['used'], 2) > 0.005 && abs($calc['inputs']['profit_additions']) < 0.005
+            && abs($calc['inputs']['profit_deductions']) < 0.005) {
+            $calc['warnings'][] = 'provisions_not_adjusted';
+        }
 
         return $calc;
+    }
+
+    /**
+     * The entry after the zakat (القيد بعد الزكاة): for the zakat and the income tax, what the books carry, what the statements
+     * carry (the amount adopted), and the entry that takes the one to the other (Dr expense, Cr provision; reversed when the
+     * books carry more), on the trial balance's own accounts where it has them, else on the statement lines. Then the year's
+     * result before and after the charge, and the provision's movement with it.
+     *
+     * @return array{lines: list<array>, profit: array, provision: ?array}
+     */
+    private function zakatEntry(FinancialReport $report, array $built, array $calc): array
+    {
+        $names = array_column(array_map(fn ($r) => [$r['row'], $r], $report->run->result['data']), 1, 0);
+        $catalogue = $built['context']->catalogue;
+        $labels = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($catalogue->statement($st) as $i) {
+                if (isset($i['key'])) {
+                    $labels[$i['key']] = $i['label_ar'];
+                }
+            }
+        }
+        // The accounts on a line (by their share), the largest first: the account the entry goes to.
+        $account = function (string $line) use ($built, $names, $labels) {
+            $rows = [];
+            foreach ($built['mapping']['rows'] as $n => $m) {
+                if (isset($m['lines']['closing'][$line])) {
+                    $rows[] = $n;
+                }
+            }
+            $n = $rows[0] ?? null;
+
+            return ['line' => $line, 'line_label' => $labels[$line] ?? $line, 'row' => $n,
+                'number' => $n === null ? null : ($names[$n]['account_number'] ?? null), 'name' => $n === null ? ($labels[$line] ?? $line) : ($names[$n]['account_name'] ?? null)];
+        };
+        $lines = [];
+        foreach (['zakat' => ['is.zakat', 'sofp.zakat_provision'], 'income_tax' => ['is.income_tax', 'sofp.income_tax_provision']] as $kind => [$expense, $provision]) {
+            $carried = (float) ($calc['in_statements'][$kind] ?? 0.0);
+            $booked = (float) ($calc['candidates'][$kind]['booked'] ?? 0.0);
+            if (abs($carried) < 0.005 && abs($booked) < 0.005) {
+                continue;
+            }
+            if (! $catalogue->has($provision)) {
+                $provision = 'sofp.zakat_provision';
+            }
+            $adjust = round($carried - $booked, 2);
+            $lines[] = ['kind' => $kind, 'carried' => round($carried, 2), 'booked' => round($booked, 2), 'adjustment' => $adjust,
+                // The adjusting entry: debit the expense, credit the provision; the books carrying more: the other way round.
+                'debit' => $adjust >= 0 ? $account($expense) : $account($provision), 'credit' => $adjust >= 0 ? $account($provision) : $account($expense),
+                'amount' => abs($adjust),
+                // The year's whole charge as one entry (what the statements carry).
+                'full' => ['debit' => $account($expense), 'credit' => $account($provision), 'amount' => round($carried, 2)]];
+        }
+        $figure = fn (string $key) => collect($built['statements']['comprehensive_income'])->firstWhere('key', $key)['current'] ?? null;
+        $amount = fn (string $key) => ($f = $figure($key)) !== null && ! $f->isMissing() ? round($f->amount, 2) : null;
+        $schedule = collect($built['schedules'])->firstWhere('key', 'zakat');
+        $cell = fn (string $row) => ($c = collect($schedule['rows'] ?? [])->firstWhere('key', $row)['cells']['amount'] ?? null) !== null && ! $c->isMissing() ? round($c->amount, 2) : null;
+
+        return [
+            'lines' => $lines,
+            'profit' => ['before' => $amount('is.profit_before_zakat'), 'zakat' => $amount('is.zakat'), 'income_tax' => $amount('is.income_tax'), 'after' => $amount('is.net_profit')],
+            'provision' => $schedule === null ? null : ['opening' => $cell('opening'), 'charge' => $cell('charge'), 'paid' => $cell('paid'),
+                'prior_year_adjustments' => $cell('prior_year_adjustments'), 'closing' => $cell('closing')],
+        ];
     }
 
     /**
@@ -680,7 +924,9 @@ class FinancialReportController extends Controller
     {
         \App\Support\ClientFileSource::attach($request);   // or a file the client uploaded in the portal (`client_file_id`)
         $isPdf = strtolower((string) $request->file('file')?->getClientOriginalExtension()) === 'pdf';
-        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,pdf', 'max:'.($isPdf ? config('financial_statements.prior_pdf.max_kb') : 10240)]]);
+        // A spreadsheet's rule checks its bytes too (FileContent); a PDF's here.
+        $request->validate(['file' => ['required', 'file', 'max:'.($isPdf ? config('financial_statements.prior_pdf.max_kb') : 10240),
+            ...($isPdf ? ['mimes:pdf', \App\Support\FileContent::rule()] : [\App\Support\SpreadsheetFile::rule()])]]);
         $report = FinancialReport::find($id);
         if (! $report) {
             return $this->notFound();
@@ -694,8 +940,11 @@ class FinancialReportController extends Controller
             } catch (\Throwable $e) {
                 throw ValidationException::withMessages(['file' => __(str_starts_with($e->getMessage(), \App\Support\Pdf\Qpdf::MISSING) ? 'report_messages.errors.pdf_tool_missing' : 'report_messages.errors.pdf_unreadable')]);
             }
-            if ($pages > config('financial_statements.prior_pdf.max_pages')) {
-                throw ValidationException::withMessages(['file' => __('report_messages.errors.pdf_too_many_pages', ['max' => config('financial_statements.prior_pdf.max_pages')])]);
+            // Claude reads at most 100 pages of a PDF in one request (the file is described whole first).
+            $maxPages = (int) config('financial_statements.prior_pdf.max_pages');
+            $maxPages = \App\Support\Llm\Provider::statementsPdf()[0] === 'anthropic' ? min($maxPages, 100) : $maxPages;
+            if ($pages > $maxPages) {
+                throw ValidationException::withMessages(['file' => __('report_messages.errors.pdf_too_many_pages', ['max' => $maxPages])]);
             }
             $uploadId = (string) Str::uuid();
             $path = $file->storeAs("prior-statements/{$report->id}", "{$uploadId}.pdf", 'local');
@@ -750,7 +999,8 @@ class FinancialReportController extends Controller
             'pages.*.from'   => ['required', 'integer', 'min:1', "max:{$max}"],
             'pages.*.to'     => ['required', 'integer', 'min:1', "max:{$max}"],
             'page_kinds'            => ['nullable', 'array', "size:{$max}"],
-            'page_kinds.*'          => ['array:page,kind,rotation'],
+            // BK-33: the items as GET gave them may come back whole; printed_page and notes are the AI's reading and stay its own.
+            'page_kinds.*'          => ['array:page,kind,rotation,printed_page,notes'],
             'page_kinds.*.page'     => ['required', 'integer', 'min:1', "max:{$max}", 'distinct'],
             'page_kinds.*.kind'     => ['required', 'string', 'in:'.implode(',', PageClassifier::KINDS)],
             'page_kinds.*.rotation' => ['nullable', 'integer', 'in:'.implode(',', PageClassifier::ROTATIONS)],
@@ -1017,8 +1267,27 @@ class FinancialReportController extends Controller
             // Last year's PPE categories (R13): account (row number) → a category's key, `none`, or null (back to the proposal).
             'ppe'          => ['nullable', 'array'],
             'ppe.*'        => ['nullable', 'string', 'max:20'],
+            // The notes' order (the freedom to arrange them): the note keys in the order wanted; [] back to the template's.
+            'order'        => ['nullable', 'array', 'max:100'],
+            'order.*'      => ['string', 'max:60'],
+            // An account moved to any note (the freedom to choose its note): account (row number) => {note, line?, item?}, or
+            // null (back to where the classification puts it). Its statement line becomes the note's line.
+            'moves'        => ['nullable', 'array', 'max:2000'],
+            'moves.*'      => ['nullable', 'array'],
+            'moves.*.note' => ['required_with:moves.*', 'string', 'max:60'],
+            'moves.*.line' => ['nullable', 'string', 'max:100'],
+            'moves.*.item' => ['nullable', 'string', 'max:300'],
+            // The accountant's own notes and policies (the freedom to add them, 2026-12-07): the whole list, as it is to be.
+            // Each: {id?, kind: note|policy, title (a note's), text (paragraphs between blank lines), after? (a note's key)}.
+            'custom'          => ['nullable', 'array', 'max:50'],
+            'custom.*'        => ['array'],
+            'custom.*.id'     => ['nullable', 'string', 'regex:/^c[0-9]{1,4}$/'],
+            'custom.*.kind'   => ['required', 'in:note,policy'],
+            'custom.*.title'  => ['nullable', 'required_if:custom.*.kind,note', 'string', 'max:200'],
+            'custom.*.text'   => ['required', 'string', 'min:3', 'max:10000'],
+            'custom.*.after'  => ['nullable', 'string', 'max:60'],
         ]);
-        if (! $request->has('visibility') && ! $request->has('texts') && ! $request->has('items') && ! $request->has('ppe')) {
+        if (! $request->has('visibility') && ! $request->has('texts') && ! $request->has('items') && ! $request->has('ppe') && ! $request->has('order') && ! $request->has('moves') && ! $request->has('custom')) {
             throw ValidationException::withMessages(['visibility' => [__('report_messages.errors.notes_nothing_sent')]]);
         }
         $report = FinancialReport::find($id);
@@ -1027,7 +1296,8 @@ class FinancialReportController extends Controller
         }
 
         $catalogue = new LineCatalogue($report->template_version);
-        $allowed   = [...array_keys(array_filter($catalogue->notes(), fn ($n) => isset($n['block']))), ...array_keys(__('statements.policies', [], 'ar'))];
+        // Any note can be hidden (deleted) or brought back, and any policy (2026-12-07: «يسمحلي اضيف او احذف براحتي»).
+        $allowed   = [...array_keys($catalogue->notes()), ...array_keys(__('statements.policies', [], 'ar'))];
         $counts    = NarrativeRenderer::paragraphCounts(NotesTemplate::load($report->template_version), array_keys($catalogue->notes()));
         $options   = $report->notes ?? [];
         $shown     = [];
@@ -1048,7 +1318,7 @@ class FinancialReportController extends Controller
         }
         foreach ((array) $request->input('visibility', []) as $key => $choice) {
             if (! in_array($key, $allowed, true)) {
-                $errors["visibility.{$key}"][] = __('report_messages.errors.note_visibility_fixed');
+                $errors["visibility.{$key}"][] = __('report_messages.errors.note_unknown');
                 continue;
             }
             if ($choice === 'auto') {
@@ -1087,7 +1357,8 @@ class FinancialReportController extends Controller
             foreach ($accounts as $ref => $item) {
                 if (! in_array((string) $ref, array_column($known['accounts'], 'ref'), true)) {
                     $errors["items.{$note}.{$ref}"][] = __('report_messages.errors.note_items_account');
-                } elseif ($item !== null && $item !== 'new' && ! in_array($item, array_column($known['items'], 'key'), true)) {
+                } elseif ($item !== null && $item !== 'new' && ! in_array($item, array_column($known['items'], 'key'), true)
+                    && ! (is_string($item) && str_starts_with($item, 'class:') && in_array(substr($item, 6), $known['classes'] ?? [], true))) {
                     $errors["items.{$note}.{$ref}"][] = __('report_messages.errors.note_items_line');
                 } elseif ($item === null) {
                     unset($options['items'][$note][$ref]);
@@ -1108,20 +1379,226 @@ class FinancialReportController extends Controller
                 $options['ppe'][(string) $row] = $category;
             }
         }
+        if ($request->has('custom')) {
+            $custom = [];
+            $used = array_column(array_filter((array) $request->input('custom', []), fn ($c) => isset($c['id'])), 'id');
+            $next = 1 + max([0, ...array_map(fn ($id) => (int) substr((string) $id, 1), [...$used, ...array_column($options['custom'] ?? [], 'id')])]);
+            foreach (array_values((array) $request->input('custom', [])) as $i => $c) {
+                $after = $c['after'] ?? null;
+                if ($after !== null && ! isset($catalogue->notes()[$after]) && ! in_array(substr($after, 7), $used, true)) {
+                    $errors["custom.{$i}.after"][] = __('report_messages.errors.note_unknown');
+                }
+                $custom[] = ['id' => $c['id'] ?? 'c'.$next++, 'kind' => $c['kind'], 'title' => trim((string) ($c['title'] ?? '')), 'text' => trim($c['text']),
+                    'after' => $c['kind'] === 'note' ? $after : null];
+            }
+            if (count(array_unique(array_column($custom, 'id'))) !== count($custom)) {
+                $errors['custom'][] = __('report_messages.errors.note_custom_duplicate');
+            }
+            $options['custom'] = $custom;
+        }
+        $customKeys = array_map(fn ($c) => $c['key'], NotesBuilder::customNotes($options));
+        if ($request->has('order')) {
+            $order = array_values((array) $request->input('order', []));
+            foreach ($order as $i => $key) {
+                if (! isset($catalogue->notes()[$key]) && ! in_array($key, $customKeys, true)) {
+                    $errors["order.{$i}"][] = __('report_messages.errors.note_unknown');
+                }
+            }
+            $options['order'] = $order;
+        }
+        $overrides = $report->account_overrides ?? [];
+        $rows = array_flip(array_column($report->run->result['data'], 'row'));
+        foreach ((array) $request->input('moves', []) as $row => $move) {
+            $was = $options['moves'][(string) $row] ?? null;
+            if ($move === null) {
+                // Back: the override the move made goes, and its line's choice.
+                if ($was !== null) {
+                    $overrides = array_values(array_filter($overrides, fn ($o) => ! ((int) $o['row'] === (int) $row && ($o['line_key'] ?? null) === $was['line'])));
+                    unset($options['moves'][(string) $row], $options['items'][$was['note']][(string) $row]);
+                }
+                continue;
+            }
+            $note = $catalogue->notes()[$move['note']] ?? null;
+            $line = $move['line'] ?? ($note['lines'][0] ?? null);
+            if (! isset($rows[(int) $row])) {
+                $errors["moves.{$row}"][] = __('report_messages.errors.account_not_in_tb');
+            } elseif ($note === null || $line === null || ! in_array($line, $note['lines'] ?? [], true)) {
+                $errors["moves.{$row}.note"][] = __('report_messages.errors.note_move_target');
+            } else {
+                if ($was !== null) {
+                    unset($options['items'][$was['note']][(string) $row]);
+                }
+                $overrides = array_values(array_filter($overrides, fn ($o) => (int) $o['row'] !== (int) $row || isset($o['exclude'])));
+                $overrides[] = ['row' => (int) $row, 'line_key' => $line];
+                $options['moves'][(string) $row] = ['note' => $move['note'], 'line' => $line];
+                if (($move['item'] ?? null) !== null) {
+                    $options['items'][$move['note']][(string) $row] = $move['item'];
+                }
+            }
+        }
         if ($errors) {
             throw ValidationException::withMessages($errors);
         }
         $options = array_filter(['visibility' => $options['visibility'] ?? [], 'texts' => $options['texts'] ?? [], 'items' => array_filter($options['items'] ?? []),
-            'ppe' => $options['ppe'] ?? []]);
-        $report->update(['notes' => $options ?: null, 'last_computed_at' => now()]);
+            'ppe' => $options['ppe'] ?? [], 'order' => array_values(array_filter($options['order'] ?? [], fn ($k) => ! str_starts_with($k, 'custom_') || in_array($k, $customKeys, true))),
+            'moves' => $options['moves'] ?? [], 'custom' => $options['custom'] ?? []]);
+        $report->update(['notes' => $options ?: null, 'account_overrides' => $overrides, 'last_computed_at' => now()]);
 
         return response()->json($this->state($report->fresh(), $report->run));
+    }
+
+    /**
+     * The notes an account can be moved to: each note with an item table (a breakdown), as numbered now, with its statement
+     * lines and, with last year's statements from a PDF, its lines as printed there.
+     */
+    private function noteTargets(array $built): array
+    {
+        $catalogue = $built['context']->catalogue;
+        $numbers = array_column($built['notes'], 'number', 'key');
+        $titles = array_column($built['notes'], 'title_ar', 'key');
+        $labels = [];
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($catalogue->statement($st) as $i) {
+                if (isset($i['key'])) {
+                    $labels[$i['key']] = $i['label_ar'];
+                }
+            }
+        }
+        $ctx = $built['context'];
+        $out = [];
+        foreach ($catalogue->notes() as $key => $n) {
+            if (! isset($n['breakdown']) || ($n['lines'] ?? []) === []) {
+                continue;
+            }
+            // The trial balance's accounts on the note's lines now, with their balance (as the line shows it).
+            $accounts = [];
+            foreach ($ctx->mapping['rows'] as $row => $m) {
+                $on = array_values(array_intersect(array_keys($m['lines']['closing']), $n['lines']));
+                if ($on === []) {
+                    continue;
+                }
+                $sum = $ctx->sum([$row => 1.0], $catalogue->side($on[0]));
+                if (abs((float) ($sum['closing'] ?? 0)) < 0.005 && abs((float) ($sum['opening'] ?? 0)) < 0.005) {
+                    continue;
+                }
+                $accounts[] = ['row' => $row, 'number' => $ctx->rows[$row]['account_number'] ?? null, 'name' => $ctx->rows[$row]['account_name'] ?? (string) $row,
+                    'line' => $on[0], 'amount' => round((float) ($sum['closing'] ?? 0), 2)];
+            }
+            $out[] = ['note' => $key, 'number' => $numbers[$key] ?? null, 'title' => $titles[$key] ?? $key,
+                'lines' => array_map(fn ($l) => ['key' => $l, 'label' => $labels[$l] ?? $l], $n['lines']),
+                'items' => array_map(fn ($i) => ['key' => $i['key'], 'label' => $i['label']], $built['note_items'][$key]['items'] ?? []),
+                'accounts' => $accounts];
+        }
+
+        return $out;
     }
 
     /**
      * Replaces the acknowledged warnings: [{key, note?}], each key a warning the report has now. Acknowledging
      * `run_changed` takes the run as it is now instead of being stored.
      */
+    /**
+     * Release gates (2026-12-08): each comparative cell left empty, and each year of the cash flow statement not prepared,
+     * says why — `not_applicable`, or `missing` with its reason. The whole list is replaced; a key that is not such a gap
+     * now is refused. A reason is required for `missing`, and for the cash flow statement in any case.
+     */
+    public function updateComparativeStatuses(Request $request, string $id): JsonResponse
+    {
+        $request->validate([
+            'statuses'          => ['present', 'array', 'list'],
+            'statuses.*.key'    => ['required', 'string', 'max:150'],
+            'statuses.*.status' => ['required', Rule::in(['not_applicable', 'missing'])],
+            'statuses.*.reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $gaps = array_column($this->statements->build($report)['comparative_gaps'], null, 'key');
+        $previous = array_column($report->comparative_statuses ?? [], null, 'key');
+        $stored = $errors = [];
+        foreach ($request->input('statuses') as $i => $s) {
+            $gap = $gaps[$s['key']] ?? null;
+            $reason = trim((string) ($s['reason'] ?? ''));
+            if ($gap === null) {
+                $errors["statuses.{$i}.key"] = [__('report_messages.errors.gap_unknown')];
+                continue;
+            }
+            if (($s['status'] === 'missing' || $gap['kind'] === 'cash_flows') && mb_strlen($reason) < 5) {
+                $errors["statuses.{$i}.reason"] = [__('report_messages.errors.gap_reason')];
+                continue;
+            }
+            $same = ($previous[$s['key']]['status'] ?? null) === $s['status'] && ($previous[$s['key']]['reason'] ?? null) === ($reason ?: null);
+            $stored[$s['key']] = ['key' => $s['key'], 'status' => $s['status'], 'reason' => $reason ?: null,
+                'by' => $same ? ($previous[$s['key']]['by'] ?? null) : $request->user()?->name, 'at' => $same ? ($previous[$s['key']]['at'] ?? null) : now()->toIso8601String()];
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+        $report->update(['comparative_statuses' => array_values($stored) ?: null, 'last_computed_at' => now()]);
+
+        return response()->json($this->state($report->fresh(), $report->run));
+    }
+
+    /** Reads the analyses again (PartyBalances::refresh); whether the report's party analysis changed. */
+    private function refreshParties(FinancialReport $report, array $built): bool
+    {
+        try {
+            $rows = app(ReportSource::class)->result($report->run)['data'] ?? [];
+
+            return app(PartyBalances::class)->refresh($report, $rows, $built['profile'], new LineCatalogue($report->template_version));
+        } catch (\Throwable $e) {
+            report($e);   // an unreadable upload never stops the statements
+
+            return false;
+        }
+    }
+
+    /** The party analysis as the page shows it: each kind with its lines' names and whether its entries are applied. */
+    private static function partyAnalysisShown(FinancialReport $report): array
+    {
+        $state = (array) ($report->party_analysis ?? []);
+        $catalogue = new LineCatalogue($report->template_version);
+        $kinds = [];
+        foreach ((array) ($state['kinds'] ?? []) as $kind => $a) {
+            $named = fn (?string $line) => $line !== null && $catalogue->has($line) ? $catalogue->label($line) : null;
+            $a['parties'] = array_map(fn ($p) => $p + ['line_label' => $named($p['line'])], $a['parties'] ?? []);
+            $a['entries'] = array_map(fn ($e) => $e + ['line_label' => $named($e['line'])], $a['entries'] ?? []);
+            $kinds[$kind] = $a + ['accepted' => PartyBalances::isAccepted($state, $kind), 'decision' => $state['decisions'][$kind] ?? null];
+        }
+
+        return ['kinds' => (object) $kinds];
+    }
+
+    /**
+     * The accountant accepts a kind's reclassification entries per party (the analysis must tie to the trial balance), or
+     * takes the acceptance back. Accepted for the analysis as it is: a new analysis waits for its own acceptance.
+     */
+    public function partyAnalysis(Request $request, string $id): JsonResponse
+    {
+        $request->validate(['kind' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(PartyBalances::kinds()))],
+            'decision' => ['required', 'string', \Illuminate\Validation\Rule::in(['accept', 'undo'])]]);
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $kind = $request->input('kind');
+        $state = (array) ($report->party_analysis ?? []);
+        $a = $state['kinds'][$kind] ?? null;
+        if ($request->input('decision') === 'accept') {
+            if (($a['status'] ?? null) !== 'reconciled' || ($a['entries'] ?? []) === []) {
+                return response()->json(['message' => __('report_messages.errors.party_not_reconciled'),
+                    'errors' => ['kind' => [__('report_messages.errors.party_not_reconciled')]]], 422);
+            }
+            $state['decisions'][$kind] = ['status' => 'accepted', 'fingerprint' => $a['fingerprint'], 'by' => $request->user()?->id, 'at' => now()->toIso8601String()];
+        } else {
+            unset($state['decisions'][$kind]);
+        }
+        $report->update(['party_analysis' => $state, 'last_computed_at' => now()]);
+
+        return response()->json($this->state($report->fresh(), $report->run));
+    }
+
     public function updateAcknowledgements(Request $request, string $id): JsonResponse
     {
         $request->validate([
@@ -1321,6 +1798,8 @@ class FinancialReportController extends Controller
                 array_fill_keys(KnownWord::query()->pluck('word')->all(), true), $file['total_choices'] ?? []),
             // Last year's changes in equity read from the file (PriorPdf\EquityBlock), to prefill the comparative grid.
             'equity' => $file['equity'] ?? null,
+            // Every note as read, in order, with its page, paragraphs, tables and line: the accountant checks it against the file.
+            'notes_read' => PriorPdf\NotesRead::of($file['document'] ?? null, $file['wording_choices'] ?? []),
             // The company as last year's notes describe it (CompanyFacts, the corrections as the accountant keeps them).
             'company' => (object) (isset($file['document']) ? PriorPdf\CompanyFacts::of($file['document'], $file['document']['corrections'] ?? [], $file['wording_choices'] ?? []) : []),
             // Whether that company is the report's: the name or registration differing from its profile, and the app's other
@@ -1367,7 +1846,10 @@ class FinancialReportController extends Controller
 
         return [
             'figures'           => PriorYearResolver::manualKeys($catalogue),
-            'changes_in_equity' => ['rows' => EquityStatementBuilder::ENTERED, 'columns' => array_keys($catalogue->changesInEquity()['columns'])],
+            // Each column's name too: a column this report's statement doesn't show (the partners' current account of a company
+            // without one) is still named, never «بند غير معروف».
+            'changes_in_equity' => ['rows' => EquityStatementBuilder::ENTERED, 'columns' => array_keys($catalogue->changesInEquity()['columns']),
+                'column_labels' => (object) array_map(fn ($c) => $c['label_ar'], $catalogue->changesInEquity()['columns'])],
             'cash_flows'        => array_column(array_filter($catalogue->statement('cash_flows'), fn ($i) => $i['type'] === 'line'), 'key'),
             'notes'             => (object) $notes,
             'notes_prior'       => (object) $inUse,
@@ -1376,6 +1858,96 @@ class FinancialReportController extends Controller
             'schedules_prior'   => (object) array_intersect_key($schedulesPrior, array_flip(NoteComparatives::typedScheduleKeys($built['schedules']))),
             'ppe_from_pdf'      => $ppeRead ? ['page' => $built['ppe_prior']['categories'][0]['page'] ?? null] : null,
         ];
+    }
+
+    /**
+     * FE-26 «مصدر الرقم»: where a statement's figure comes from. A line: the trial balance's accounts on it (each one's
+     * number, name, classification, share of it, opening and closing, as the statement signs it, and a link to its row in
+     * the trial balance), what the report's entries and inputs add, and whatever is left (a derived or typed figure). A
+     * total: the lines it adds up, each one opened the same way.
+     */
+    public function lineSources(Request $request, string $id, string $key): JsonResponse
+    {
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        $built = $this->statements->build($report);
+        $ctx = $built['context'];
+        $catalogue = $ctx->catalogue;
+        $statement = null;
+        $item = null;
+        foreach (['financial_position', 'comprehensive_income'] as $st) {
+            foreach ($catalogue->statement($st) as $i) {
+                if (($i['key'] ?? null) === $key) {
+                    [$statement, $item] = [$st, $i];
+                    break 2;
+                }
+            }
+        }
+        if ($item === null) {
+            return response()->json(['message' => __('report_messages.errors.line_sources_not_found')], 404);
+        }
+        $shownRow = collect($built['statements'][$statement])->firstWhere('key', $key);
+        $figure = fn ($row, string $col) => ($f = $row[$col] ?? null) instanceof Figure ? ($f->isMissing() ? null : $f->amount) : null;
+        $amount = $figure($shownRow, 'current');
+
+        if ($item['type'] === 'total') {
+            $parts = [];
+            foreach ((array) $item['sum'] as $part) {
+                $partKey = ltrim((string) $part, '-');
+                $row = collect($built['statements'][$statement])->firstWhere('key', $partKey);
+                $parts[] = ['key' => $partKey, 'label_ar' => $row['label_ar'] ?? ($catalogue->has($partKey) ? $catalogue->label($partKey) : $partKey),
+                    'amount' => $row ? $figure($row, 'current') : null, 'subtracted' => str_starts_with((string) $part, '-')];
+            }
+
+            return response()->json(['line' => ['key' => $key, 'label_ar' => $item['label_ar'], 'statement' => $statement, 'kind' => 'total'], 'amount' => $amount,
+                'accounts' => [], 'accounts_total' => null, 'postings' => [], 'other' => null, 'parts' => $parts]);
+        }
+
+        $side = $catalogue->has($key) ? $catalogue->side($key) : 'debit';
+        // As the statement shows it: an expense (a debit line of the income statement) in brackets.
+        $shown = fn (?float $v) => $v === null ? null : round($statement === 'comprehensive_income' && $side === 'debit' ? -$v : $v, 2) + 0.0;
+        $runRows = array_column((array) ($report->run?->result['data'] ?? []), null, 'row');
+        $accounts = [];
+        foreach ($ctx->rowsOn($key) as $n => $share) {
+            $sum = $ctx->sum([$n => $share], $side);
+            $r = $runRows[$n] ?? [];
+            $accounts[] = [
+                'row' => (int) $n,
+                'account_number' => isset($r['account_number']) ? (string) $r['account_number'] : null,
+                'account_name' => (string) ($r['account_name'] ?? ''),
+                'main_class' => $r['main_class'] ?? null,
+                'sub_class' => $r['sub_class'] ?? null,
+                'classified_by' => $r['classification_source'] ?? null,
+                'share' => round((float) $share, 4),
+                'opening' => $shown($sum['opening']),
+                'closing' => $shown($sum['closing']),
+                // The row in the trial balance, highlighted (the classification page opens on it).
+                'trial_balance_url' => rtrim((string) config('app.frontend_url'), '/').'/upload?run='.$report->classification_run_id.'&row='.$n,
+            ];
+        }
+        usort($accounts, fn ($a, $b) => abs($b['closing'] ?? 0) <=> abs($a['closing'] ?? 0));
+        $accountsTotal = round(array_sum(array_column($accounts, 'closing')), 2) + 0.0;
+        $postings = [];
+        foreach ($ctx->postingsOn($ctx->rowsOn($key), $side, $key, [$key]) as $direction => $list) {
+            foreach ($list as $f) {
+                $postings[] = ['amount' => $shown($direction === 'increase' ? $f->amount : -$f->amount), 'origin' => $f->origin];
+            }
+        }
+        $postingsTotal = round(array_sum(array_column($postings, 'amount')), 2);
+        $other = $amount === null ? null : round($amount - $accountsTotal - $postingsTotal, 2) + 0.0;
+
+        return response()->json([
+            'line' => ['key' => $key, 'label_ar' => $item['label_ar'], 'statement' => $statement, 'kind' => $item['input'] ? 'input' : 'line'],
+            'amount' => $amount,
+            'accounts' => $accounts,
+            'accounts_total' => $accountsTotal,
+            'postings' => $postings,
+            // What neither the accounts nor the entries explain: a figure derived (the year's result) or typed in the intake.
+            'other' => $other !== null && abs($other) >= 0.01 ? $other : null,
+            'parts' => [],
+        ]);
     }
 
     private function notFound(): JsonResponse
@@ -1403,6 +1975,11 @@ class FinancialReportController extends Controller
     private function state(FinancialReport $report, ClassificationRun $run): array
     {
         $built = $this->statements->build($report);
+        // The customers' and suppliers' analyses (2026-12-21): read again from the client's uploads, the missing ones asked
+        // for; the statements built again when that changed what they show. A final report is left as it was issued.
+        if ($report->status === FinancialReport::DRAFT && $this->refreshParties($report, $built)) {
+            $built = $this->statements->build($report);
+        }
         [$report, $built] = $this->autoCharge($report, $built);
         $names = array_column(array_map(fn ($r) => [$r['row'], ['account_number' => $r['account_number'] ?? null, 'account_name' => $r['account_name'] ?? null]], $run->result['data']), 1, 0);
         $named = fn (array $items) => array_values(array_map(fn ($i) => $i + ($names[$i['row']] ?? ['account_number' => null, 'account_name' => null]), $items));
@@ -1455,7 +2032,11 @@ class FinancialReportController extends Controller
                 ? ['rows' => array_map(fn ($r) => ['cells' => array_map(fn ($c) => isset($c['amount']) ? ['amount' => $c['amount']->toArray()] : $c, $r['cells'])], $b['rows'])] + $b
                 : $b, $n['blocks'])] + $n, $built['notes']),
             'note_options'      => ['visibility' => (object) ($report->notes['visibility'] ?? []), 'texts' => (object) ($report->notes['texts'] ?? []),
-                'items' => (object) ($report->notes['items'] ?? []), 'ppe' => (object) ($report->notes['ppe'] ?? [])],
+                'items' => (object) ($report->notes['items'] ?? []), 'ppe' => (object) ($report->notes['ppe'] ?? []),
+                'order' => $report->notes['order'] ?? [], 'moves' => (object) ($report->notes['moves'] ?? []), 'custom' => $report->notes['custom'] ?? []],
+            // Where an account can be moved (the freedom to choose its note): each note with an item table, its lines, and its
+            // last year's lines when the PDF gives them.
+            'note_targets'      => $this->noteTargets($built),
             // Last year's PPE note (R13) with a PDF of last year's statements: its categories (rate, useful life, last
             // year's cells, this year's from the accounts placed on them, the opening check) and the accounts.
             'ppe_prior'         => $built['ppe_prior'] ?? null,
@@ -1468,6 +2049,9 @@ class FinancialReportController extends Controller
             'zakat_base'        => $built['zakat_base'] ?? null,
             // The zakat and income tax of the year, calculated from the statements (ZakatCalculator) with the accountant's answers.
             'zakat_tax'         => $this->zakatTax($report, $built),
+            // The customers' and suppliers' analyses per party (PartyBalances): each kind's file, its tie to the trial
+            // balance, its parties (side, line, related party and where it was found) and its reclassification entries.
+            'party_analysis'    => self::partyAnalysisShown($report),
             'comparative'       => [
                 'source'           => $built['comparative']['source'],
                 'prior_report_id'  => $report->prior_report_id,
@@ -1498,6 +2082,8 @@ class FinancialReportController extends Controller
             ],
             'run_changed' => $report->run_result_hash !== $this->source->hash($run),
             'acknowledgements' => $report->acknowledgements ?? [],
+            // Release gates: the comparative cells left empty and the cash flow statement's years, each with its status.
+            'comparative_gaps' => $built['comparative_gaps'],
             'can_finalize'     => $built['blocking'] === [],
             'blocking'         => $built['blocking'],
         ];
@@ -1506,7 +2092,45 @@ class FinancialReportController extends Controller
         $at       = fn ($v) => $v ? ['version' => $v->version, 'kind' => $v->kind, 'created_at' => $v->created_at?->toIso8601String()] : null;
         $state['versions']            = ['count' => $versions->count(), 'latest' => $at($versions->first()), 'final' => $at($final)];
         $state['changed_since_final'] = $final ? $final->content_hash !== self::contentHash($state) : null;
+        // The AI's second look at the statements (POST …/ai-review), old when the statements changed since.
+        $state['ai_review'] = self::aiReviewShown($report, $built);
 
         return $state;
+    }
+
+    private static function aiReviewShown(FinancialReport $report, array $built): ?array
+    {
+        $review = $report->ai_review;
+        if (! is_array($review)) {
+            return null;
+        }
+
+        return array_diff_key($review, ['usage' => 1, 'fingerprint' => 1])
+            + ['stale' => ($review['fingerprint'] ?? null) !== \App\Services\Statements\AiStatementsReview::brief($built)['fingerprint']];
+    }
+
+    /**
+     * The AI's second look at the four statements (the accountant's request, 2026-12-06): the arithmetic and the links
+     * between the financial position, comprehensive income, changes in equity, cash flows and the trial balance. It
+     * changes no figure; its findings are kept on the report and shown. Uses the office's AI budget.
+     */
+    public function aiReview(string $id): JsonResponse
+    {
+        $report = FinancialReport::find($id);
+        if (! $report) {
+            return $this->notFound();
+        }
+        @set_time_limit(300);
+        $built = $this->statements->build($report);
+        try {
+            $review = app(\App\Services\Statements\AiStatementsReview::class)->run($built);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => __('report_messages.errors.ai_review_failed')], 502);
+        }
+        $report->forceFill(['ai_review' => $review])->saveQuietly();
+
+        return response()->json(['ai_review' => self::aiReviewShown($report, $built)]);
     }
 }

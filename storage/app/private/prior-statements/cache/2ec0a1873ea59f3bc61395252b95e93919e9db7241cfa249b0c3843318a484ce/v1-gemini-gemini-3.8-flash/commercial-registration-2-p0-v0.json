@@ -1,0 +1,22 @@
+{
+    "input": {
+        "expiry_date": null,
+        "readable": true,
+        "city": "الرياض",
+        "unified_number": null,
+        "registration_number": "1010166299",
+        "issue_date_hijri": null,
+        "is_commercial_registration": true,
+        "issue_date": "2025-12-31",
+        "legal_form": null,
+        "owner_name": null,
+        "company_name": "شركة الوفرة للتجارة (وهمية)",
+        "activity": "تجارة عامة"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 3027
+    }
+}

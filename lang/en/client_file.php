@@ -8,7 +8,7 @@ return [
             'details' => 'Client details and period', 'registration' => 'Commercial registration', 'articles' => 'Articles of association',
             'trial_balance' => 'Trial balance (current and previous, if any)', 'prior' => 'Previous financial statements (opening balances comparison)',
             'statements' => 'Financial statements', 'zakat' => 'Zakat and income tax',
-            'requirements' => 'Requirements', 'papers' => 'Working papers', 'recalc' => 'Recalculation',
+            'requirements' => 'Requirements', 'papers' => 'Working papers', 'recalc' => 'Recalculation', 'findings' => 'Audit findings', 'materiality' => 'Materiality', 'sampling' => 'Samples', 'procedures' => 'Audit procedures', 'engagement' => 'Engagement', 'classification' => 'Classification', 'risks' => 'Risks', 'adjustments' => 'Entries & misstatements', 'completion' => 'Completion', 'release' => 'Release', 'letters' => 'Statutory letters',
         ],
         'follow_up' => 'Follow-up', 'requests' => 'Requests and chat',
     ],
@@ -67,6 +67,10 @@ return [
         'share_unknown' => 'The ownership shares are not known yet; upload the articles of association (step 3) or enter the share in the zakat step.', 'per_statement' => 'The zakat calculation of each set of financial statements',
         'period' => 'Period', 'status' => 'Status', 'charged' => 'Entered in the statements', 'charged_yes' => 'Entered', 'charged_no' => 'Not entered', 'open' => 'Open the zakat calculation', 'none' => 'There are no financial statements for this client yet; start by preparing them.',
         'statuses' => ['draft' => 'Draft', 'final' => 'Final'],
+    ],
+    'recalc' => [
+        'unknown' => 'Unknown recalculation.',
+        'added' => '{0} Every request it needs is already there.|{1} One request was added for the client.|[2,*] :count requests were added for the client.',
     ],
     'prepared' => [
         'paper' => ['title' => 'Working papers', 'sub' => 'The AI reviewer prepares the working papers from the documents the client uploaded and from the trial balance; neither the accountant nor the client prepares them. The client only sends the documents asked for in «Requirements».'],

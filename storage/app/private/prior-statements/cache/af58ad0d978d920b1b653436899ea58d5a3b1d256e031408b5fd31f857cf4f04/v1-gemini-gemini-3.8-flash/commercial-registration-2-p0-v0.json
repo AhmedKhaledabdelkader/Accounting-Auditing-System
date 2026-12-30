@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "is_commercial_registration": true,
+        "issue_date": "2025-12-31",
+        "readable": true,
+        "activity": "صناعات غذائية",
+        "city": "الرياض",
+        "owner_name": null,
+        "registration_number": "1010134623",
+        "legal_form": null,
+        "unified_number": null,
+        "company_name": "شركة حصاد للصناعات الغذائية (وهمية)",
+        "expiry_date": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1148
+    }
+}

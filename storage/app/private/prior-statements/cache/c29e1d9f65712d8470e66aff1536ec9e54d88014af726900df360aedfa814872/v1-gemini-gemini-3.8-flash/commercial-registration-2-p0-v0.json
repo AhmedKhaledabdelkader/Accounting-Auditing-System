@@ -1,0 +1,22 @@
+{
+    "input": {
+        "company_name": "شركة مدائن العقارية (وهمية)",
+        "unified_number": null,
+        "city": "الرياض",
+        "expiry_date": null,
+        "legal_form": null,
+        "readable": true,
+        "registration_number": "1010300922",
+        "issue_date": "2025-12-31",
+        "is_commercial_registration": true,
+        "owner_name": null,
+        "activity": "عقارات",
+        "issue_date_hijri": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1288
+    }
+}

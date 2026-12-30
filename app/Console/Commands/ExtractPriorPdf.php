@@ -70,8 +70,9 @@ class ExtractPriorPdf extends Command
         }
         $result = ['file' => basename($path), 'sha256' => hash_file('sha256', $path), 'page_kinds' => $classified['pages'], 'document' => array_diff_key($doc, ['usage' => 1])];
 
-        $cost = LlmCost::usd($usage, Provider::model());
-        $result['usage'] = $usage + ['cost_usd' => $cost, 'provider' => Provider::name(), 'model' => Provider::model()];
+        [$provider, $model] = Provider::statementsPdf();
+        $cost = LlmCost::usd($usage, $model);
+        $result['usage'] = $usage + ['cost_usd' => $cost, 'provider' => $provider, 'model' => $model];
         file_put_contents("{$out}/result.json", json_encode($result, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
         $this->table(['page', 'kind', 'printed', 'turn', 'notes'], array_map(fn ($p) => [$p['page'], $p['kind'], $p['printed_page'] ?? '', $p['rotation'],

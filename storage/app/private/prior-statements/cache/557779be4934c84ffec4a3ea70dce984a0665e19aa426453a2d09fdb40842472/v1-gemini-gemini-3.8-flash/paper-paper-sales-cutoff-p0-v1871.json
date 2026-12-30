@@ -1,0 +1,15 @@
+{
+    "input": {
+        "trial_balance_total": null,
+        "notes": [
+            "المستند المقدم خاص بمصادقات العملاء (customer confirmations) ولا يحتوي على بيانات اختبار قطع المبيعات (Sales Cut-off)، لذا لا توجد بيانات لإدراجها في ورقة العمل هذه."
+        ],
+        "rows": []
+    },
+    "usage": {
+        "input": 12388,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1185
+    }
+}

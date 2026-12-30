@@ -46,7 +46,7 @@ final class Recalculations
                 ['name', 'اسم الأصل', 'text'], ['category', 'البند / الفئة', 'text'], ['cost', 'تكلفة الشراء', 'num'], ['additions', 'الإضافات', 'num'], ['disposals', 'الاستبعادات', 'num'],
                 ['bought', 'تاريخ الشراء', 'date'], ['rate', 'نسبة الإهلاك (مثال 10%)', 'num'], ['opening', 'مجمع الإهلاك أول المدة', 'num'], ['disposal_dep', 'مجمع إهلاك الاستبعادات', 'num'],
                 ['total', 'إجمالي قيمة الأصل', 'calc', '=IF({name}{r}="","",{cost}{r}+{additions}{r}-{disposals}{r})'],
-                ['charge', 'إهلاك العام', 'calc', '=IF({name}{r}="","",MAX(0,MIN({total}{r},{total}{r}*{rate}{r}*($D$4-{bought}{r})/365)-{opening}{r}))'],
+                ['charge', 'إهلاك العام', 'calc', '=IF({name}{r}="","",MAX(0,MIN({total}{r},{total}{r}*IF({rate}{r}>1,{rate}{r}/100,{rate}{r})*($D$4-{bought}{r})/365)-{opening}{r}))'],
                 ['closing', 'مجمع الإهلاك آخر المدة', 'calc', '=IF({name}{r}="","",{opening}{r}+{charge}{r}-{disposal_dep}{r})'],
                 ['nbv', 'الصافي (إعادة الاحتساب)', 'calc', '=IF({name}{r}="","",{total}{r}-{closing}{r})'],
                 ['book', 'الصافي حسب الدفاتر', 'num'],
@@ -70,6 +70,22 @@ final class Recalculations
                 ['book', 'المخصص حسب الدفاتر', 'num'],
                 ['diff', 'الفرق', 'calc', '=IF({name}{r}="","",{allowance}{r}-{book}{r})'],
             ],
+            // The balance rolled forward (or the bank's own, when the year's repayments aren't given), the year's finance cost on the
+            // average balance for the days it was owed, the profit accrued since it was last paid, and what falls due within 12 months.
+            'loans' => [
+                ['name', 'القرض / جهة التمويل (ورقم العقد)', 'text'], ['start', 'تاريخ بدء القرض', 'date'], ['end', 'تاريخ آخر قسط', 'date'],
+                ['repayment', 'السداد (أقساط / دفعة واحدة)', 'choice'], ['rate', 'معدل الربح السنوي (مثال 5%)', 'num'],
+                ['opening', 'رصيد الأصل أول المدة', 'num'], ['drawn', 'المسحوب خلال العام', 'num'], ['repaid', 'المسدد من الأصل خلال العام', 'num'],
+                ['last_paid', 'تاريخ آخر سداد للربح حتى نهاية الفترة', 'date'], ['confirmed', 'رصيد الأصل حسب الجدول أو مصادقة البنك', 'num'],
+                ['after12', 'رصيد الأصل حسب الجدول بعد 12 شهرًا', 'num'],
+                ['closing', 'رصيد الأصل آخر المدة (إعادة الاحتساب)', 'calc', '=IF({name}{r}="","",IF(AND({confirmed}{r}<>"",OR({repaid}{r}="",AND({opening}{r}="",{drawn}{r}=""))),{confirmed}{r},{opening}{r}+{drawn}{r}-{repaid}{r}))'],
+                ['finance', 'تكلفة التمويل للعام (تقديرية)', 'calc', '=IF(OR({name}{r}="",{rate}{r}="",AND({opening}{r}="",{drawn}{r}="")),"",ROUND(({opening}{r}+{drawn}{r}+{closing}{r})/2*IF({rate}{r}>=1,{rate}{r}/100,{rate}{r})*MAX(0,IF({end}{r}="",$D$4,MIN($D$4,{end}{r}))-MAX(EDATE($D$4,-12),{start}{r}))/365,2))'],
+                ['accrued', 'الربح المستحق غير المدفوع', 'calc', '=IF(OR({name}{r}="",{rate}{r}="",{last_paid}{r}=""),"",ROUND({closing}{r}*IF({rate}{r}>=1,{rate}{r}/100,{rate}{r})*MAX(0,$D$4-{last_paid}{r})/365,2))'],
+                ['current', 'الجزء المتداول (خلال 12 شهرًا)', 'calc', '=IF({name}{r}="","",IF({after12}{r}<>"",MAX(0,{closing}{r}-{after12}{r}),IF({end}{r}="",IF({closing}{r}=0,0,""),IF({end}{r}-$D$4<=366,{closing}{r},IF({repayment}{r}="دفعة واحدة",0,ROUND({closing}{r}*365/({end}{r}-$D$4),2))))))'],
+                ['non_current', 'الجزء غير المتداول', 'calc', '=IF(OR({name}{r}="",{current}{r}=""),"",{closing}{r}-{current}{r})'],
+                ['book', 'الرصيد حسب الدفاتر', 'num'],
+                ['diff', 'الفرق', 'calc', '=IF(OR({name}{r}="",{book}{r}=""),"",{closing}{r}-{book}{r})'],
+            ],
             'payroll' => [
                 ['name', 'الموظف', 'text'], ['payroll', 'صافي الراتب حسب كشف الرواتب', 'num'], ['paid', 'المسدد حسب ملف السداد', 'num'], ['bank', 'المخصوم حسب كشف حساب البنك', 'num'],
                 ['diff_paid', 'فرق الكشف عن السداد', 'calc', '=IF({name}{r}="","",{payroll}{r}-{paid}{r})'],
@@ -87,6 +103,53 @@ final class Recalculations
         }
 
         return $out;
+    }
+
+    /**
+     * The rows read, put the way the paper's formulas take them (2026-12-21, the demo's full cycle): a depreciation rate
+     * written as a percentage (10 for 10%) as its fraction, else the year's charge was the whole cost; an asset bought within
+     * the period has its cost as the year's addition, once (the register's cost and the invoices' addition of one asset, read
+     * from two files, are the same money). An asset gone within the period (its disposals the whole of its cost) has nothing charged on
+     * it by the paper, so what is removed with it is its opening accumulated depreciation: its net book value nil, whatever the
+     * register's accumulated depreciation to the date of the sale.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    public static function tidy(string $key, array $rows, string $periodStart): array
+    {
+        if ($key === 'loans') {
+            foreach ($rows as &$r) {
+                if (is_numeric($r['rate'] ?? null) && (float) $r['rate'] >= 1) {
+                    $r['rate'] = round((float) $r['rate'] / 100, 6);
+                }
+            }
+
+            return $rows;
+        }
+        if ($key !== 'depreciation') {
+            return $rows;
+        }
+        foreach ($rows as &$r) {
+            if (is_numeric($r['rate'] ?? null) && (float) $r['rate'] > 1) {
+                $r['rate'] = round((float) $r['rate'] / 100, 6);
+            }
+            $bought = is_string($r['bought'] ?? null) ? substr($r['bought'], 0, 10) : null;
+            if ($bought !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bought) && $bought >= $periodStart && is_numeric($r['cost'] ?? null) && (float) $r['cost'] > 0) {
+                $added = is_numeric($r['additions'] ?? null) ? (float) $r['additions'] : 0.0;
+                if ($added == 0.0) {
+                    $r['additions'] = (float) $r['cost'];
+                }
+                if ($added == 0.0 || abs($added - (float) $r['cost']) < 0.01) {
+                    $r['cost'] = null;
+                }
+            }
+            $total = (float) ($r['cost'] ?? 0) + (float) ($r['additions'] ?? 0);
+            if ($total > 0 && is_numeric($r['disposals'] ?? null) && (float) $r['disposals'] >= $total - 0.01) {
+                $r['disposal_dep'] = (float) ($r['opening'] ?? 0);
+            }
+        }
+
+        return $rows;
     }
 
     public static function has(string $key): bool
@@ -160,7 +223,7 @@ final class Recalculations
             }
             if ($type === 'choice') {
                 $v = $sheet->getCell($col.self::FIRST_ROW)->getDataValidation();
-                $v->setType(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_LIST)->setFormula1('"إنهاء,استقالة"')->setShowDropDown(true);
+                $v->setType(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_LIST)->setFormula1($k === 'repayment' ? '"أقساط,دفعة واحدة"' : '"إنهاء,استقالة"')->setShowDropDown(true);
                 $sheet->setDataValidation($col.self::FIRST_ROW.':'.$col.(self::FIRST_ROW + self::ROWS - 1), $v);
             }
         }
@@ -223,12 +286,15 @@ final class Recalculations
         $computed = 0.0;
         $book = 0.0;
         $differing = [];
+        $loans = [];
+        $booked = false;
         $tolerance = (float) config('recalculations.tolerance', 1.0);
         for ($r = self::FIRST_ROW; $r < self::FIRST_ROW + self::ROWS; $r++) {
-            $row = [];
+            $row = ['blank' => []];
             foreach ($cols as [$k, , $type]) {
                 if ($type !== 'calc') {
                     $raw = $sheet->getCell($letters[$k].$r)->getValue();
+                    trim((string) $raw) === '' && $row['blank'][] = $k;
                     $row[$k] = match ($type) {
                         'date' => self::date($raw), 'num' => is_numeric($raw) ? (float) $raw : 0.0, default => trim((string) $raw),
                     };
@@ -241,26 +307,124 @@ final class Recalculations
             if ($at === null) {
                 continue;
             }
-            [$value, $booked, $why] = $this->figures($key, $row, $at, $rates);
+            [$value, $inBooks, $why] = $this->figures($key, $row, $at, $rates);
             if ($why !== null) {
                 $missing[] = "{$row['name']}: {$why}";
                 continue;
             }
             $computed += $value;
-            $book += $booked;
+            $book += $inBooks;
             if ($key === 'payroll' && abs($row['paid'] - $row['bank']) > $tolerance) {   // the payment against the bank statement
                 $differing[] = ['row' => $r - self::FIRST_ROW + 1, 'name' => $row['name'].' ('.__('portal.recalc.paid_vs_bank').')', 'computed' => round($row['paid'], 2), 'book' => round($row['bank'], 2), 'difference' => round($row['paid'] - $row['bank'], 2)];
             }
             if ($key === 'ecl' && abs(array_sum(array_intersect_key($row, $rates)) - $row['balance']) > $tolerance) {
                 $missing[] = "{$row['name']}: ".__('portal.recalc.bands_differ');
             }
-            if (abs($value - $booked) > $tolerance) {
-                $differing[] = ['row' => $r - self::FIRST_ROW + 1, 'name' => $row['name'], 'computed' => round($value, 2), 'book' => round($booked, 2), 'difference' => round($value - $booked, 2)];
+            if ($key === 'loans') {
+                $loans[] = $loan = self::loan($row, $at);
+                foreach ($loan['gaps'] as $gap) {
+                    $missing[] = "{$row['name']}: {$gap}";
+                }
+                if (! in_array('confirmed', $row['blank'], true) && abs($loan['closing'] - $row['confirmed']) > $tolerance) {   // against the bank's own balance
+                    $differing[] = ['row' => $r - self::FIRST_ROW + 1, 'name' => $row['name'].' ('.__('portal.recalc.loan_vs_bank').')', 'computed' => $loan['closing'], 'book' => round($row['confirmed'], 2), 'difference' => round($loan['closing'] - $row['confirmed'], 2)];
+                }
+                if (in_array('book', $row['blank'], true)) {
+                    continue;   // the books' balance of this loan isn't known: the total is compared with the trial balance
+                }
+                $booked = true;
             }
+            if (abs($value - $inBooks) > $tolerance) {
+                $differing[] = ['row' => $r - self::FIRST_ROW + 1, 'name' => $row['name'], 'computed' => round($value, 2), 'book' => round($inBooks, 2), 'difference' => round($value - $inBooks, 2)];
+            }
+        }
+        if ($key === 'loans' && ! $booked && $tb !== null) {
+            $book = $tb;   // no loan has its own balance in the books: the trial balance's total is theirs
         }
         usort($differing, fn ($a, $b) => abs($b['difference']) <=> abs($a['difference']));
 
-        return $this->result($key, $used, round($computed, 2), round($book, 2), $tb, $differing, $missing);
+        $result = $this->result($key, $used, round($computed, 2), round($book, 2), $tb, $differing, $missing);
+
+        return $key === 'loans' ? self::withLoans($result, $loans) : $result;
+    }
+
+    /**
+     * One loan at the date: its principal, the year's finance cost (the average balance × the rate × the days owed ÷ 365), the
+     * profit accrued since it was last paid, and its parts due within 12 months and after. The schedule's own balance 12 months on gives the
+     * parts when it is known; else the instalments are taken as equal over the time left (a single payment: by its date). Null: what it
+     * needs isn't there, said in `gaps`. The same rules as the paper's formulas.
+     *
+     * @return array{closing: float, finance: ?float, accrued: ?float, current: ?float, non_current: ?float, gaps: list<string>}
+     */
+    public static function loan(array $row, DateTimeInterface $at): array
+    {
+        $blank = fn (string $k) => in_array($k, $row['blank'] ?? [], true);
+        $days = fn (DateTimeInterface $from, DateTimeInterface $to) => (int) round(($to->getTimestamp() - $from->getTimestamp()) / 86400);
+        $gaps = [];
+        $unopened = $blank('opening') && $blank('drawn');
+        $closing = round(! $blank('confirmed') && ($blank('repaid') || $unopened) ? $row['confirmed'] : $row['opening'] + $row['drawn'] - $row['repaid'], 2);
+        $rate = $row['rate'] >= 1 ? $row['rate'] / 100 : $row['rate'];
+
+        $finance = $accrued = null;
+        if ($blank('rate')) {
+            $gaps[] = 'معدل الربح ناقص (لم تُحتسب تكلفة التمويل)';
+        } else {
+            if ($unopened) {
+                $gaps[] = 'رصيد أول المدة ناقص (لم تُحتسب تكلفة التمويل)';
+            } else {
+                $yearAgo = DateTimeImmutable::createFromInterface($at)->modify('-1 year');
+                $from = $row['start'] !== null && $row['start'] > $yearAgo ? $row['start'] : $yearAgo;
+                $to = $row['end'] !== null && $row['end'] < $at ? $row['end'] : $at;
+                $finance = round(($row['opening'] + $row['drawn'] + $closing) / 2 * $rate * max(0, $days($from, $to)) / 365, 2);
+            }
+            if ($row['last_paid'] !== null) {
+                $accrued = round($closing * $rate * max(0, $days($row['last_paid'], $at)) / 365, 2);
+            } elseif (abs($closing) < 0.005) {
+                $accrued = 0.0;
+            } else {
+                $gaps[] = 'تاريخ آخر سداد للربح ناقص (لم يُحتسب الربح المستحق)';
+            }
+        }
+
+        $left = $row['end'] === null ? null : $days($at, $row['end']);
+        $current = match (true) {
+            ! $blank('after12') => round(max(0, $closing - $row['after12']), 2),
+            abs($closing) < 0.005 => 0.0,
+            $left === null => null,
+            $left <= 366 => $closing,
+            str_starts_with($row['repayment'], 'دفعة') => 0.0,
+            default => round($closing * 365 / $left, 2),
+        };
+        $current === null && $gaps[] = 'تاريخ آخر قسط ناقص (لم يُحدَّد الجزء المتداول)';
+
+        return ['closing' => $closing, 'finance' => $finance, 'accrued' => $accrued, 'current' => $current,
+            'non_current' => $current === null ? null : round($closing - $current, 2), 'gaps' => $gaps];
+    }
+
+    /** The loans' totals on the result; a total one loan has no figure for is null, never short of it. */
+    private static function withLoans(array $result, array $loans): array
+    {
+        $sum = fn (string $k) => $loans === [] || in_array(null, array_column($loans, $k), true) ? null : round(array_sum(array_column($loans, $k)), 2);
+        $result['loans'] = ['finance_cost' => $sum('finance'), 'accrued' => $sum('accrued'), 'current' => $sum('current'), 'non_current' => $sum('non_current'),
+            'finance_booked' => null, 'finance_difference' => null];
+        foreach (['finance_cost', 'accrued', 'current', 'non_current'] as $k) {
+            $result['loans'][$k] !== null && $result['lines'][] = __("portal.recalc.loans.{$k}", ['amount' => number_format($result['loans'][$k], 2)]);
+        }
+
+        return $result;
+    }
+
+    /** The year's finance cost against the interest the books charged (PaperMaker::financeBooked). */
+    public static function withFinanceBooked(array $result, ?float $booked): array
+    {
+        $cost = $result['loans']['finance_cost'] ?? null;
+        if ($booked === null || $cost === null) {
+            return $result;
+        }
+        $result['loans']['finance_booked'] = $booked;
+        $result['loans']['finance_difference'] = round($cost - $booked, 2);
+        $result['lines'][] = __('portal.recalc.loans.finance_vs_books', ['booked' => number_format($booked, 2), 'difference' => number_format($cost - $booked, 2)]);
+
+        return $result;
     }
 
     /**
@@ -319,6 +483,13 @@ final class Recalculations
                 }
 
                 return [$round($allowance), $row['book'], null];
+            case 'loans':
+                $in = fn (string $k) => ! in_array($k, $row['blank'] ?? [], true);
+                if (! $in('opening') && ! $in('drawn') && ! $in('confirmed')) {
+                    return [0.0, 0.0, 'لا يوجد رصيد للقرض'];
+                }
+
+                return [self::loan($row, $at)['closing'], $row['book'], null];
             default: // payroll: the payroll against the payment (the difference to the bank is in the lines)
                 return [$round($row['payroll']), $round($row['paid']), null];
         }
@@ -329,6 +500,11 @@ final class Recalculations
         $title = (string) config("recalculations.papers.{$key}");
         $lines = [__('portal.recalc.rows', ['used' => $used]), __('portal.recalc.totals', ['computed' => number_format($computed, 2), 'book' => number_format($book, 2), 'difference' => number_format($computed - $book, 2)])];
         $tbDifference = $tb === null ? null : round($book - $tb, 2);
+        // The recalculation against the trial balance itself: the difference an adjusting entry would correct.
+        $vsTb = $tb === null || $key === 'payroll' ? null : round($computed - $tb, 2);
+        if ($vsTb !== null) {
+            $lines[] = __('portal.recalc.vs_tb', ['computed' => number_format($computed, 2), 'tb' => number_format($tb, 2), 'difference' => number_format($vsTb, 2)]);
+        }
         if ($tbDifference !== null && abs($tbDifference) > (float) config('recalculations.tolerance', 1.0)) {
             $lines[] = __('portal.recalc.tb', ['difference' => number_format($tbDifference, 2)]);
         }
@@ -339,7 +515,7 @@ final class Recalculations
         $missing !== [] && $lines[] = __('portal.recalc.missing', ['items' => implode('، ', array_slice($missing, 0, 6))]);
 
         return ['kind' => 'recalc', 'key' => $key, 'title' => $title, 'rows_used' => $used, 'computed' => $computed, 'book' => $book, 'difference' => round($computed - $book, 2),
-            'trial_balance' => $tb, 'tb_difference' => $tbDifference, 'differing' => $differing, 'missing' => $missing, 'lines' => $lines];
+            'trial_balance' => $tb, 'tb_difference' => $tbDifference, 'computed_vs_tb' => $vsTb, 'differing' => $differing, 'missing' => $missing, 'lines' => $lines];
     }
 
     private static function date(mixed $raw): ?DateTimeImmutable

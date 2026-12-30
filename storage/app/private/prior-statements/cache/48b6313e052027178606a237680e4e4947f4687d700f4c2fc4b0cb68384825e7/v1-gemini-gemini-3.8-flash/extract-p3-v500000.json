@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "rows": [],
+                "number": null,
+                "text": "قائمة الدخل الشامل",
+                "columns": [],
+                "type": "heading"
+            },
+            {
+                "type": "table",
+                "rows": [
+                    {
+                        "label": "الإيرادات",
+                        "note": null,
+                        "cells": [
+                            "75,941,427.80"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "تكلفة الإيرادات",
+                        "cells": [
+                            "-23,010,252.62"
+                        ]
+                    },
+                    {
+                        "label": "مجمل الربح (الخسارة)",
+                        "cells": [
+                            "52,931,175.18"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "مصروفات عمومية وإدارية",
+                        "cells": [
+                            "-41,129,524.82"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "517,782.46"
+                        ],
+                        "note": null,
+                        "label": "إيرادات أخرى"
+                    },
+                    {
+                        "label": "مخصص الزكاة",
+                        "cells": [
+                            "-1,486,016.23"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "note": null,
+                        "cells": [
+                            "10,833,416.59"
+                        ]
+                    }
+                ],
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "text": null,
+                "number": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1054
+    }
+}

@@ -46,6 +46,45 @@ final class LineCatalogue
         }, $this->config['statements'][$name] ?? throw new InvalidArgumentException("Unknown statement {$name}"));
     }
 
+    /** Lines the template shows as current liabilities that last year's statements may show as non-current (2026-12-07, مصنع الجزيرة). */
+    public const MOVABLE_TO_NON_CURRENT = ['sofp.other_provisions'];
+
+    /**
+     * The catalogue with these lines under the non-current liabilities (last in them, before their total) and out of the
+     * current ones: as last year's statements present them (the accountant's rule: «اعملها زي ما هي معمولة»).
+     *
+     * @param list<string> $lines among MOVABLE_TO_NON_CURRENT
+     */
+    public function withNonCurrent(array $lines): self
+    {
+        $lines = array_values(array_intersect($lines, self::MOVABLE_TO_NON_CURRENT));
+        if ($lines === []) {
+            return $this;
+        }
+        $copy = clone $this;
+        $out = [];
+        foreach ($this->config['statements']['financial_position'] as $r) {
+            if (is_string($r) && in_array($r, $lines, true)) {
+                continue;
+            }
+            if (is_array($r) && ($r['total'] ?? null) === 'sofp.total_current_liabilities') {
+                $r['sum'] = array_values(array_diff($r['sum'], $lines));
+            }
+            if (is_array($r) && ($r['total'] ?? null) === 'sofp.total_non_current_liabilities') {
+                array_push($out, ...$lines);
+                $r['sum'] = [...$r['sum'], ...$lines];
+            }
+            $out[] = $r;
+        }
+        $copy->config['statements']['financial_position'] = $out;
+        $copy->nonCurrent = $lines;
+
+        return $copy;
+    }
+
+    /** @var list<string> the lines moved under the non-current liabilities (withNonCurrent) */
+    public array $nonCurrent = [];
+
     public function has(string $line): bool
     {
         return isset($this->config['lines'][$line]);
@@ -75,15 +114,40 @@ final class LineCatalogue
     }
 
     /** The line a side rule moves this main class to when its balance sits on $side, or null. */
-    public function sideRule(?string $mainClass, string $side): ?string
+    public function sideRule(?string $mainClass, string $side, ?string $subClass = null): ?string
     {
-        $name = $this->ruleName($mainClass, array_column($this->config['side_rules'], 'main_class'));
+        // A rule on the sub-class wins over one on its main class (2026-12-13: a partner's current account).
+        $sub = $this->ruleName($subClass, array_filter(array_column($this->config['side_rules'], 'sub_class')));
         foreach ($this->config['side_rules'] as $rule) {
-            if ($rule['main_class'] === $name && $rule['side'] === $side) {
+            if ($sub !== null && ($rule['sub_class'] ?? null) === $sub && $rule['side'] === $side) {
+                return $rule['line'];
+            }
+        }
+        $name = $this->ruleName($mainClass, array_filter(array_column($this->config['side_rules'], 'main_class')));
+        foreach ($this->config['side_rules'] as $rule) {
+            if (($rule['main_class'] ?? null) === $name && $name !== null && $rule['side'] === $side) {
                 return $rule['line'];
             }
         }
         return null;
+    }
+
+    /** The line of the other side for an account whose balance is on this side and its line's is not (`opposite_lines`), or null. */
+    /** Where a contra account's excess over its line goes (a credit: an allowance above the customers' balances). */
+    public function contraExcessLine(): ?string
+    {
+        $line = $this->config['contra_excess_line'] ?? null;
+
+        return $line !== null && isset($this->config['lines'][$line]) ? $line : null;
+    }
+
+    public function opposite(string $line, string $side): ?string
+    {
+        if (! isset($this->config['lines'][$line]) || $this->side($line) === $side) {
+            return null;
+        }
+
+        return $this->config['opposite_lines'][$line] ?? null;
     }
 
     /**

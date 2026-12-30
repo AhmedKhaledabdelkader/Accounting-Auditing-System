@@ -29,7 +29,7 @@ class ReadPriorStatementsPdf implements ShouldQueue
 {
     use Queueable;
 
-    public int $timeout = 600;
+    public int $timeout = 1800;   // a long scanned file read page by page, with its re-reads (the queue's retry_after, 1900, stays above it)
     public int $tries = 1;   // the provider calls retry by themselves; a whole step is never run twice
 
     public function __construct(public string $reportId, public string $uploadId, public string $step) {}
@@ -100,8 +100,9 @@ class ReadPriorStatementsPdf implements ShouldQueue
                 || $upload['status'] !== ($this->step === 'locate' ? 'locating' : 'reading')) {
                 return;
             }
-            $values += ['provider' => Provider::name(), 'model' => Provider::model(), 'step' => $this->step];
-            $values['cost_usd'] = isset($values['usage']) ? LlmCost::usd($values['usage'], Provider::model()) : ($upload['cost_usd'] ?? null);
+            [$provider, $model] = Provider::statementsPdf();
+            $values += ['provider' => $provider, 'model' => $model, 'step' => $this->step];
+            $values['cost_usd'] = isset($values['usage']) ? LlmCost::usd($values['usage'], $model) : ($upload['cost_usd'] ?? null);
             $report->update(['prior_upload' => array_merge(array_diff_key($upload, ['error' => 1, 'error_key' => 1]), $values)]);
         });
     }

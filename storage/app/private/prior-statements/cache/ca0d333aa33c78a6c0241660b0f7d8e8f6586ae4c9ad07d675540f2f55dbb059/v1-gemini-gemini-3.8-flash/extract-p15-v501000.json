@@ -1,0 +1,333 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "text": "شركة التوجه الحديث",
+                "number": null,
+                "rows": [],
+                "type": "heading",
+                "columns": []
+            },
+            {
+                "text": "شركة ذات مسئولية محدودة مختلطة",
+                "number": null,
+                "columns": [],
+                "rows": [],
+                "type": "heading"
+            },
+            {
+                "columns": [],
+                "text": "الإيضاحات المتممة للقوائم المالية للسنة المالية المنتهية في ٣١\/١٢\/٢٠٢٤م",
+                "type": "heading",
+                "number": null,
+                "rows": []
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "type": "heading",
+                "text": "١٤- مخصص الزكاة وضريبة الدخل",
+                "number": "١٤"
+            },
+            {
+                "text": "أ- مخصص ضريبة الدخل :",
+                "rows": [],
+                "number": "أ",
+                "type": "heading",
+                "columns": []
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "type": "heading",
+                "text": "أ- احتساب المخصص :-",
+                "number": null
+            },
+            {
+                "text": null,
+                "rows": [
+                    {
+                        "cells": [
+                            "٦٤,١٨٦",
+                            "١٣٤,٩٩٦"
+                        ],
+                        "note": null,
+                        "label": "صافي الربح \/ الخسارة المعدلة الضريبي"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "( ١٣,٦٨٩ )",
+                            "( ١٧,٨٢٣ )"
+                        ],
+                        "label": "فروقات الاهلاك طبقا للاقرار"
+                    },
+                    {
+                        "label": "صافى الربح الضريبي المعدل",
+                        "note": null,
+                        "cells": [
+                            "٥٠,٤٩٧",
+                            "١١٧,١٧٣"
+                        ]
+                    },
+                    {
+                        "label": "الاحتياطي النظامى",
+                        "cells": [
+                            ".",
+                            "."
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            ".",
+                            "."
+                        ],
+                        "label": "خصم جزء من الخسائر المبقاة"
+                    },
+                    {
+                        "cells": [
+                            "٥٠,٤٩٧",
+                            "١١٧,١٧٣"
+                        ],
+                        "note": null,
+                        "label": "الوعاء الضريبي"
+                    },
+                    {
+                        "label": "الضريبة المستحقة",
+                        "cells": [
+                            "١٠,٠٩٩",
+                            "٢٣,٤٣٤"
+                        ],
+                        "note": null
+                    }
+                ],
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "٢٠٢٤ م \/ ريال سعودي"
+                    },
+                    {
+                        "header": "٢٠٢٣ م \/ ريال سعودي"
+                    }
+                ],
+                "number": null
+            },
+            {
+                "columns": [],
+                "number": null,
+                "text": "ب- وقد كانت حركة مخصص الضريبة كما يلي :-",
+                "type": "heading",
+                "rows": []
+            },
+            {
+                "rows": [
+                    {
+                        "cells": [
+                            ".",
+                            "."
+                        ],
+                        "note": null,
+                        "label": "رصيد المخصص أول الفترة"
+                    },
+                    {
+                        "label": "المكون خلال الفترة",
+                        "note": null,
+                        "cells": [
+                            "١٠,٠٩٩",
+                            "٢٣,٤٣٤"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            ".",
+                            "."
+                        ],
+                        "label": "المسدد خلال الفترة"
+                    },
+                    {
+                        "label": "رصيد المخصص في نهاية الفترة",
+                        "note": null,
+                        "cells": [
+                            "١٠,٠٩٩",
+                            "٢٣,٤٣٤"
+                        ]
+                    }
+                ],
+                "number": null,
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "٢٠٢٤ م \/ ريال سعودي"
+                    },
+                    {
+                        "header": "٢٠٢٣ م \/ ريال سعودي"
+                    }
+                ],
+                "text": null
+            },
+            {
+                "type": "heading",
+                "number": "ب",
+                "rows": [],
+                "columns": [],
+                "text": "ب- مخصص الزكاة الشرعية :"
+            },
+            {
+                "number": null,
+                "columns": [],
+                "text": "أ- احتساب المخصص :-",
+                "rows": [],
+                "type": "heading"
+            },
+            {
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٢٠٢٤ م \/ ريال سعودي"
+                    },
+                    {
+                        "header": "٢٠٢٣ م \/ ريال سعودي"
+                    }
+                ],
+                "type": "table",
+                "rows": [
+                    {
+                        "cells": [
+                            "٢٠,٢٥٥",
+                            "٤٣,٥١٣"
+                        ],
+                        "note": null,
+                        "label": "صافي (الربح\/الخسارة) قبل الزكاة"
+                    },
+                    {
+                        "label": "مخصصات مكونة",
+                        "note": null,
+                        "cells": [
+                            ".",
+                            null
+                        ]
+                    },
+                    {
+                        "label": "صافي الدخل المعدل",
+                        "note": null,
+                        "cells": [
+                            "٢٠,٢٥٥",
+                            "٤٣,٥١٣"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "٥١,٤٦٩",
+                            "٤٦,٢١٣"
+                        ],
+                        "label": "إجمالي الإضافات إلى الوعاء"
+                    },
+                    {
+                        "cells": [
+                            ".",
+                            "( ٧٣,٨٣٠ )"
+                        ],
+                        "note": null,
+                        "label": "إجمالي الحسميات من الوعاء"
+                    },
+                    {
+                        "label": "صافي الوعاء",
+                        "note": null,
+                        "cells": [
+                            "٥١,٤٦٩",
+                            "( ٢٧,٦١٧ )"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "٥١,٤٦٩",
+                            "٤٣,٥١٣"
+                        ],
+                        "note": null,
+                        "label": "الوكاء الزكوى"
+                    },
+                    {
+                        "cells": [
+                            "١,٣٣٠",
+                            "١,٠٨٨"
+                        ],
+                        "note": null,
+                        "label": "الزكاة المستحقة"
+                    }
+                ],
+                "text": null
+            },
+            {
+                "columns": [],
+                "number": null,
+                "rows": [],
+                "type": "heading",
+                "text": "ب- وقد كانت حركة مخصص الزكاة كما يلي :-"
+            },
+            {
+                "number": null,
+                "text": null,
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "٢٠٢٤ م \/ ريال سعودي"
+                    },
+                    {
+                        "header": "٢٠٢٣ م \/ ريال سعودي"
+                    }
+                ],
+                "rows": [
+                    {
+                        "cells": [
+                            "١١,٨٩١",
+                            "١٠,٨٠٣"
+                        ],
+                        "note": null,
+                        "label": "رصيد المخصص أول العام"
+                    },
+                    {
+                        "label": "المكون خلال العام",
+                        "cells": [
+                            "١,٣٣٠",
+                            "١,٠٨٨"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            null,
+                            null
+                        ],
+                        "note": null,
+                        "label": "المسدد خلال العام"
+                    },
+                    {
+                        "cells": [
+                            "١٣,٢٢١",
+                            "١١,٨٩١"
+                        ],
+                        "note": null,
+                        "label": "رصيد المخصص في نهاية السنة"
+                    }
+                ]
+            },
+            {
+                "type": "paragraph",
+                "columns": [],
+                "rows": [],
+                "text": "۱۱",
+                "number": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 10031,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 5894
+    }
+}

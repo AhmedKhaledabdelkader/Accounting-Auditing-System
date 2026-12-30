@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "تجزئة",
+        "issue_date_hijri": null,
+        "registration_number": "1010197975",
+        "owner_name": null,
+        "unified_number": null,
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "legal_form": null,
+        "city": "الرياض",
+        "company_name": "شركة سوق الخير للتجزئة (وهمية)",
+        "readable": true,
+        "issue_date": "2025-12-31"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 826
+    }
+}

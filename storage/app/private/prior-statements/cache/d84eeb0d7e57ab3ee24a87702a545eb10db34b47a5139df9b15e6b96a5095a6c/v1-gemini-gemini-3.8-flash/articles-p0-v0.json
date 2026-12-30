@@ -1,0 +1,29 @@
+{
+    "input": {
+        "capital": 7653000,
+        "share_value": null,
+        "shares_total": 7653000,
+        "partners": [
+            {
+                "shares": 4591800,
+                "nationality": null,
+                "name": "أحمد الاختبار",
+                "share_value": null,
+                "percentage": 60
+            },
+            {
+                "share_value": null,
+                "percentage": 40,
+                "nationality": null,
+                "shares": 3061200,
+                "name": "خالد الاختبار"
+            }
+        ]
+    },
+    "usage": {
+        "input": 944,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 896
+    }
+}

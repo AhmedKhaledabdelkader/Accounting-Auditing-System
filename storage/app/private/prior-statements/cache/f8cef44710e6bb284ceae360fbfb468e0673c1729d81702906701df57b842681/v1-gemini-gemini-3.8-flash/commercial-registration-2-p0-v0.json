@@ -1,0 +1,22 @@
+{
+    "input": {
+        "legal_form": null,
+        "readable": true,
+        "activity": "مقاولات",
+        "issue_date": "2025-12-31",
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "issue_date_hijri": null,
+        "registration_number": "1010095028",
+        "unified_number": null,
+        "owner_name": null,
+        "city": "الرياض",
+        "company_name": "شركة الميزان للمقاولات (وهمية)"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 576
+    }
+}

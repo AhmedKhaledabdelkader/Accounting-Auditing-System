@@ -1,0 +1,40 @@
+{
+    "input": {
+        "pages": [
+            {
+                "printed_page": null,
+                "kind": "auditor_report",
+                "rotation": 0,
+                "notes": [],
+                "page": 1
+            },
+            {
+                "kind": "financial_position",
+                "rotation": 0,
+                "notes": [],
+                "page": 2,
+                "printed_page": null
+            },
+            {
+                "printed_page": null,
+                "page": 3,
+                "notes": [],
+                "kind": "comprehensive_income",
+                "rotation": 0
+            },
+            {
+                "page": 4,
+                "printed_page": null,
+                "rotation": 0,
+                "kind": "cash_flows",
+                "notes": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 2703,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 523
+    }
+}

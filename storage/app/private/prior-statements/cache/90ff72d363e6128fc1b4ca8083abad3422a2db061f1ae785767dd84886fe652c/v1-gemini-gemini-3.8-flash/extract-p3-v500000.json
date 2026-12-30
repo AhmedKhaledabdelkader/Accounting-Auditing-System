@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "type": "heading",
+                "text": "قائمة الدخل الشامل",
+                "rows": [],
+                "columns": [],
+                "number": null
+            },
+            {
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "الإيرادات",
+                        "cells": [
+                            "38,403,005.28"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "تكلفة الإيرادات",
+                        "cells": [
+                            "-30,253,887.56"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "8,149,117.72"
+                        ],
+                        "label": "مجمل الربح (الخسارة)"
+                    },
+                    {
+                        "label": "مصروفات عمومية وإدارية",
+                        "cells": [
+                            "-12,030,670.94"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "label": "إيرادات أخرى",
+                        "note": null,
+                        "cells": [
+                            "261,838.67"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "-636,160.93"
+                        ],
+                        "label": "مخصص الزكاة"
+                    },
+                    {
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "cells": [
+                            "-4,255,875.48"
+                        ],
+                        "note": null
+                    }
+                ],
+                "number": null,
+                "text": null,
+                "type": "table"
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1140
+    }
+}

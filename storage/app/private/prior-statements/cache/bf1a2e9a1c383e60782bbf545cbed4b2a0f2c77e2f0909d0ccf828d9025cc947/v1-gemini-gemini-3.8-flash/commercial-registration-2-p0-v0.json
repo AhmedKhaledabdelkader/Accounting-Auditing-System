@@ -1,0 +1,22 @@
+{
+    "input": {
+        "city": "الرياض",
+        "issue_date_hijri": "01\/01\/1440هـ",
+        "unified_number": "7000000000",
+        "is_commercial_registration": true,
+        "readable": true,
+        "expiry_date": null,
+        "owner_name": null,
+        "company_name": "شركة النخبة الوهمية للتجهيزات",
+        "activity": "تجارة الجملة والتجزئة في التجهيزات المكتبية",
+        "registration_number": "1010000000",
+        "issue_date": null,
+        "legal_form": "شركة ذات مسؤولية محدودة"
+    },
+    "usage": {
+        "input": 1190,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 7972
+    }
+}

@@ -26,10 +26,13 @@ final class PriorNoteItems
      * @param array<string, array> $accounts note → NoteBreakdowns::accounts()
      * @param array $file the confirmed file of last year's statements (blocks, document, wording choices)
      * @param array $fileRows the user's choices on its rows (`rows`)
-     * @param array<string, array<string, string>> $choices note → account ref → item key, or `new`
+     * @param array<string, array<string, string>> $choices note → account ref → item key, `new` (its own class), or
+     *        `class:<class>` (a new item named after a classification of the trial balance, «خصم مكتسب»)
+     * @param array<string, list<string>> $classes note → the trial balance's classifications offered beside last year's
+     *        items (every sub-class of the main classes the note's accounts are in)
      * @return array{0: array, 1: array<string, array>} the breakdowns, and each note's items and accounts for the page
      */
-    public static function apply(array $breakdowns, array $accounts, array $file, array $fileRows, array $choices): array
+    public static function apply(array $breakdowns, array $accounts, array $file, array $fileRows, array $choices, array $classes = []): array
     {
         $doc = $file['document'] ?? null;
         if ($doc === null) {
@@ -47,11 +50,15 @@ final class PriorNoteItems
                 $on = array_filter($accounts[$note] ?? [], fn ($a) => ($placed[$a['ref']] ?? null) === $key);
                 $rows[] = self::row($key, $item['label'], $on, new Figure($item['prior'], 'prior_year_statements', 'ok', [['type' => 'prior_pdf', 'page' => $item['page']]]));
             }
-            // Accounts on no line of last year: new items by their class, «-» last year (D3).
+            // Accounts on no line of last year: new items by their class (or the classification chosen for them), «-» last
+            // year (D3).
             $new = [];
             foreach ($accounts[$note] ?? [] as $a) {
-                if (($placed[$a['ref']] ?? 'new') === 'new') {
+                $at = $placed[$a['ref']] ?? 'new';
+                if ($at === 'new') {
                     $new[$a['class']][] = $a;
+                } elseif (str_starts_with($at, 'class:')) {
+                    $new[substr($at, 6)][] = $a;
                 }
             }
             foreach ($new as $class => $on) {
@@ -64,7 +71,11 @@ final class PriorNoteItems
                 'note' => $doc['sections'][$section]['printed'], 'title' => Wording::apply($doc['sections'][$section]['title'], $doc['corrections'] ?? [], $file['wording_choices'] ?? []),
                 'page' => $doc['sections'][$section]['page'],
                 'items' => array_values(array_map(fn ($k, $i) => ['key' => $k, 'label' => $i['label'], 'prior' => $i['prior'], 'page' => $i['page']], array_keys($items), $items)),
-                'accounts' => array_values(array_map(fn ($a) => ['ref' => $a['ref'], 'label' => $a['label'], 'class' => $a['class'], 'current' => $a['current'],
+                // The trial balance's classifications, each a new item an account can be put on (`class:<name>`).
+                'classes' => array_values(array_unique(array_filter([...array_map(fn ($a) => (string) $a['class'],
+                    array_filter($accounts[$note] ?? [], fn ($a) => ! (ctype_digit((string) $a['ref']) && ApprovedOpening::isRow($a['ref'])))), ...($classes[$note] ?? [])],
+                    fn ($c) => trim($c) !== '' && $c !== NoteBreakdowns::ADJUSTMENTS))),
+                'accounts' => array_values(array_map(fn ($a) => ['ref' => $a['ref'], 'code' => $a['code'] ?? null, 'label' => $a['label'], 'class' => $a['class'], 'main' => $a['main'] ?? null, 'current' => $a['current'],
                     'opening' => $a['opening'], 'item' => $placed[$a['ref']] ?? 'new', 'by' => $by[$a['ref']] ?? 'new',
                     // A difference from last year's approved closing (Step B), placed by it: not an account to move.
                     'approved_opening' => ctype_digit((string) $a['ref']) && ApprovedOpening::isRow($a['ref'])], $accounts[$note] ?? [])),
@@ -116,8 +127,24 @@ final class PriorNoteItems
                 }
                 $breakdowns[$note] = self::remainder(['rows' => $rows] + $b, $line);
                 continue;
-            } else {
+            } elseif (str_starts_with($b['lines'][0], 'is.')) {
+                // Last year's statements print the line without a note (no split): its amount on this year's main row (the
+                // largest), the others «-», said by the info check `prior_line_on_main_row` (P3), never left «[ناقص]».
+                // 2026-12-13 (تقرير الفحص #11، الجزيرة): last year's whole line on this year's largest item («رواتب الإدارة»
+                // 1,070,799 against 522,630) read as a comparison that isn't one. Last year's figure stands on a row of its
+                // own, «-» this year, and every item of this year «-» last year: the total still ties, nothing is misread.
+                $label = 'إجمالي السنة السابقة (غير مفصّل في قوائمها)';
+                foreach ($rows as $i => $r) {
+                    $rows[$i]['comparative'] = new Figure(0.0, 'prior_year_statements', 'ok', []);
+                }
+                $rows[] = ['key' => '__prior_total', 'label_ar' => $label, 'prior_item' => false,
+                    'current' => new Figure(0.0, 'trial_balance', 'ok', []), 'opening' => null,
+                    'comparative' => new Figure($line, 'prior_year_statements', 'ok', $refs), 'rows' => []];
+                $breakdowns[$note]['rows'] = $rows;
+                $breakdowns[$note]['prior_on_main_row'] = ['item' => $label, 'amount' => $line];
                 continue;
+            } else {
+                continue;   // a balance-sheet line whose accounts' openings don't add up to it: the accountant's to split
             }
             $breakdowns[$note]['rows'] = $rows;
         }
@@ -172,7 +199,7 @@ final class PriorNoteItems
         $wording = array_map(fn ($i) => StatementSynonyms::wording($i['label']), $items);
         foreach ($accounts as $a) {
             $ref = $a['ref'];
-            if (isset($choices[$ref]) && ($choices[$ref] === 'new' || isset($items[$choices[$ref]]))) {
+            if (isset($choices[$ref]) && ($choices[$ref] === 'new' || str_starts_with($choices[$ref], 'class:') || isset($items[$choices[$ref]]))) {
                 [$placed[$ref], $by[$ref]] = [$choices[$ref], 'choice'];
                 continue;
             }
@@ -226,6 +253,48 @@ final class PriorNoteItems
                 [$placed[$a['ref']], $by[$a['ref']]] = [$best, 'words'];
             }
         }
+        // Merged by meaning (the accountant's rule: merge items where it can be done): an account of the same family as
+        // exactly one of last year's lines («رسوم وتراخيص» on «مصروفات حكومية», «سكن العاملين» on «أجور ورواتب وما في
+        // حكمها»), its family's parent when the family has no line of its own.
+        $families = (array) config('financial_statements.note_merge.families', []);
+        $itemFamily = array_map(fn ($i) => self::family($i['label']), $items);
+        foreach ($accounts as $a) {
+            if (isset($placed[$a['ref']])) {
+                continue;
+            }
+            // The class first (the classification's own wording), then the account's name.
+            for ($f = self::family((string) $a['class']) ?? self::family($a['label']), $seen = []; $f !== null && ! isset($seen[$f]); $f = $families[$f]['falls_to'] ?? null) {
+                $seen[$f] = true;
+                $lines = array_keys($itemFamily, $f, true);
+                if (count($lines) === 1) {
+                    [$placed[$a['ref']], $by[$a['ref']]] = [$lines[0], 'family'];
+                    break;
+                }
+                if (count($lines) > 1) {
+                    break;   // two of last year's lines of its kind: the accountant's choice
+                }
+            }
+        }
+        // Small items still on no line: on last year's «متنوعة» / «أخرى» line, when the note has one. Small by their kind
+        // together (their family, else their class), so a material kind split over many accounts (travel) stays an item.
+        $misc = array_keys($itemFamily, 'misc', true);
+        $total = array_sum(array_map(fn ($a) => abs((float) $a['current']), $accounts));
+        $share = (float) config('financial_statements.note_merge.misc_share', 0.05);
+        if (count($misc) === 1 && $total > 0) {
+            $groups = [];
+            foreach ($accounts as $a) {
+                if (! isset($placed[$a['ref']])) {
+                    $groups[self::family((string) $a['class']) ?? self::family($a['label']) ?? 'class:'.$a['class']][] = $a;
+                }
+            }
+            foreach ($groups as $group) {
+                if (array_sum(array_map(fn ($a) => abs((float) $a['current']), $group)) <= $share * $total) {
+                    foreach ($group as $a) {
+                        [$placed[$a['ref']], $by[$a['ref']]] = [$misc[0], 'misc'];
+                    }
+                }
+            }
+        }
 
         return [$placed, $by];
     }
@@ -276,10 +345,18 @@ final class PriorNoteItems
         $t = $tables[0];
         $at = array_search('current', $t['roles']['roles'], true);
         $items = [];
-        foreach ($t['rows'] as $r) {
+        $sum = 0.0;
+        foreach ($t['rows'] as $i => $r) {
             if ($r['kind'] !== 'line' || trim($r['label']) === '') {
                 continue;
             }
+            // A total read as a line («الإجمالي» last, or a row equal to the lines above it): never an item (R10).
+            $amount = (float) ($r['cells'][$at]['amount'] ?? 0.0);
+            if (self::isTotal((string) $r['label']) || (count($items) >= 2 && abs($amount) > Tables::TOLERANCE && abs($amount - $sum) <= Tables::TOLERANCE
+                && ! array_filter(array_slice($t['rows'], $i + 1), fn ($x) => $x['kind'] === 'line' && trim($x['label']) !== ''))) {
+                continue;
+            }
+            $sum += $amount;
             $label = Wording::apply(trim($r['label']), $doc['corrections'] ?? [], $file['wording_choices'] ?? []);
             $key = $label;
             for ($n = 2; isset($items[$key]); $n++) {
@@ -289,5 +366,28 @@ final class PriorNoteItems
         }
 
         return $items;
+    }
+
+    /** A total's wording: «الإجمالي», «المجموع», «إجمالي المصروفات», «الصافي» (with a year or a currency after it). */
+    public static function isTotal(string $label): bool
+    {
+        $text = trim((string) preg_replace('/[\d\x{0660}-\x{0669}\x{06F0}-\x{06F9}\/\-–:.,()]+|ريال(\s+سعودي)?|م$/u', ' ', $label));
+
+        return preg_match('/^(ال)?(إجمالي|اجمالي|الاجمالي|مجموع|المجموع|صافي|الصافي)(\s+(ال)?(كلي|عام|مصروفات|المصروفات|مصاريف|المصاريف|الإيضاح|البند))?\s*$/u', $text) === 1;
+    }
+
+    /**
+     * A name's family of meaning (config financial_statements.note_merge.families, the first that matches): salaries,
+     * government fees, rent, utilities, … ; null when none does.
+     */
+    public static function family(string $name): ?string
+    {
+        foreach ((array) config('financial_statements.note_merge.families', []) as $key => $f) {
+            if (preg_match($f['pattern'], $name) === 1) {
+                return $key;
+            }
+        }
+
+        return null;
     }
 }

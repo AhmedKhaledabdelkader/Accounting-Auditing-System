@@ -31,6 +31,49 @@ final class CashFlowBuilder
     }
 
     /**
+     * The year's disposal proceeds from the trial balance (the accountant's rule, 2026-12-06: they belong to this year and
+     * the trial balance has them): the net book value disposed (cost disposed − its accumulated depreciation) plus the
+     * gain on disposal (less the loss) the trial balance records. Only where the result can only be that schedule's: one
+     * asset schedule with disposals (or no gain or loss recorded at all). Otherwise the accountant types them.
+     *
+     * @param list<array> $schedules MovementSchedules
+     * @return array<string, Figure> schedule key → proceeds
+     */
+    public static function proceedsFromTrialBalance(array $schedules, Figure $disposalResult): array
+    {
+        $disposed = [];
+        foreach ($schedules as $s) {
+            if ($s['kind'] !== 'asset') {
+                continue;
+            }
+            $cost = MovementSchedules::cell($s, 'disposals', 'total');
+            if ($cost === null || $cost->isMissing() || $cost->amount <= 0.005) {
+                continue;
+            }
+            $acc = MovementSchedules::cell($s, 'acc_disposals', 'total');
+            $disposed[$s['key']] = $acc === null || $acc->isMissing() ? null : [$cost, $acc];
+        }
+        $result = $disposalResult->isMissing() ? null : $disposalResult->amount;
+        if ($disposed === [] || $result === null || (count($disposed) > 1 && abs($result) > 0.005)) {
+            return [];
+        }
+        $out = [];
+        foreach ($disposed as $key => $parts) {
+            if ($parts === null) {
+                continue;
+            }
+            [$cost, $acc] = $parts;
+            $amount = round($cost->amount - $acc->amount + $result, 2) + 0.0;
+            if ($amount < -0.005) {
+                continue;   // a loss larger than the book value: not read right, the accountant's to type
+            }
+            $out[$key] = new Figure(max(0.0, $amount), 'trial_balance', 'ok', [...$cost->refs, ...$acc->refs, ...$disposalResult->refs]);
+        }
+
+        return $out;
+    }
+
+    /**
      * @param array<string, Figure>  $sofp      the current balance sheet's figures
      * @param ?array<string, Figure> $base      the balance sheet at the start of the year (zeros in a first year), null when unknown
      * @param array<string, Figure>  $is        the income statement's figures
@@ -122,14 +165,16 @@ final class CashFlowBuilder
             ? $cell('ppe', 'additions', 'cwip') : $zero();
         $l['cf.ppe_purchases'] = $neg($sum($cell('ppe', 'additions'), $neg($cwipAdditions)));
         $l['cf.cwip_payments'] = $neg($cwipAdditions);
+        $fromTb = self::proceedsFromTrialBalance($schedules, $disposalResult);
         foreach (['ppe' => 'cf.ppe_disposal_proceeds', 'investment_property' => 'cf.investment_property_disposal_proceeds', 'intangible_assets' => 'cf.intangible_disposal_proceeds'] as $schedule => $key) {
             $disposals = $cell($schedule, 'disposals');
             $proceeds  = $inputs["{$schedule}.disposal_proceeds"] ?? null;
             $l[$key] = match (true) {
                 $disposals->isMissing()                  => Figure::missing(),
                 $disposals->amount <= 0.005               => $zero(),
-                $proceeds === null                       => Figure::missing(),
-                default                                  => new Figure((float) $proceeds, 'user_input', 'ok', [['type' => 'input', 'key' => "{$schedule}.disposal_proceeds"]]),
+                $proceeds !== null                       => new Figure((float) $proceeds, 'user_input', 'ok', [['type' => 'input', 'key' => "{$schedule}.disposal_proceeds"]]),
+                isset($fromTb[$schedule])                => $fromTb[$schedule],
+                default                                  => Figure::missing(),
             };
         }
         $l['cf.investment_property_purchases'] = $neg($cell('investment_property', 'additions'));

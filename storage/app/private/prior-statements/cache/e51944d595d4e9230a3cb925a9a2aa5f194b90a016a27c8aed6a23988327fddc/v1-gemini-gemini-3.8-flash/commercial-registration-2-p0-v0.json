@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": null,
+        "registration_number": "1010300003",
+        "unified_number": "7000300003",
+        "readable": true,
+        "issue_date_hijri": "01\/01\/1440هـ",
+        "owner_name": null,
+        "expiry_date": null,
+        "activity": "المقاولات العامة وخدمات التشغيل والصيانة",
+        "city": "جدة",
+        "company_name": "شركة الريادة الوهمية للمقاولات والخدمات",
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "is_commercial_registration": true
+    },
+    "usage": {
+        "input": 1190,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 3978
+    }
+}

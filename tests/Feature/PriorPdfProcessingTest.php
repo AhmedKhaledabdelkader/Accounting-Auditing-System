@@ -107,6 +107,68 @@ class PriorPdfProcessingTest extends TestCase
         $this->assertNull($links[3]['section']);
     }
 
+    public function test_parts_numbered_with_a_dash_either_way_round_sit_in_their_note_and_a_note_continued_stays_one(): void
+    {
+        $h = fn (?string $n, string $t) => ['type' => 'heading', 'number' => $n, 'text' => $t];
+        $p = fn (string $t) => ['type' => 'paragraph', 'number' => null, 'text' => $t];
+        $t = fn (int $id) => ['type' => 'table', 'table' => $id, 'number' => null, 'text' => null];
+        // Each page opens with its header, some of its lines copied as paragraphs, and ends with its number.
+        $top = fn () => [$h(null, 'شركة إعادة الشباب الطبية'), $p('(شركة شخص واحد ذات مسؤولية محدودة)'), $h(null, 'إيضاحات حول القوائم المالية (تتمة)'),
+            $p('(جميع المبالغ بالريال السعودي مالم يذكر خلاف ذلك)')];
+        $built = Sections::build([
+            12 => ['page' => 12, 'blocks' => [...$top(), $h('٥', '٥- السياسات المحاسبية الهامة'), $h('١-٥', '١-٥ تصنيف الأصول'), $p('يتم تصنيف'),
+                $h('٤-٥', '٤-٥ الأدوات المالية'), $p('الأداة المالية'), $p('١٢')]],
+            13 => ['page' => 13, 'blocks' => [...$top(), $h('5', 'السياسات المحاسبية الهامة (تتمة)'), $h('5-4', 'الأدوات المالية (تتمة)'),
+                $h('5-4-1', 'القياس الأولي'), $p('تقاس'), $h('١٠-٥', '١٠-٥ الزكاة'), $p('يجنب مخصص'), $h('٦', '٦- النقدية'), $t(0)]],
+            14 => ['page' => 14, 'blocks' => [$h(null, 'شركة إعادة الشباب الطبية'), $p('(شركة شخص واحد ذات مسؤولية محدودة)'), $h('١٥', '١٥- رأس المال'), $p('يتكون رأس المال'), $t(1),
+                $h(null, 'إيضاحات حول القوائم المالية (تتمة)'), $h('-١٥', '-١٥ رأس المال (تتمة)'), $t(2), $p('صفحة 14')]],
+        ]);
+        $s = $built['sections'];
+        $byNumber = array_column($s, null, 'number');
+
+        // One note 5 (continued on page 13), its parts 5.1, 5.4 (continued), 5.4.1 and 5.10, whichever way the dash was printed.
+        $this->assertSame(['5', '5.1', '5.4', '5.4.1', '5.10', '6', '15'], array_column($s, 'number'));
+        $this->assertSame([], $built['flags']);
+        $this->assertSame([$byNumber['5']['id'], $byNumber['5']['id'], $byNumber['5.4']['id'], $byNumber['5']['id']],
+            [$byNumber['5.1']['parent'], $byNumber['5.4']['parent'], $byNumber['5.4.1']['parent'], $byNumber['5.10']['parent']]);
+        // Titles without the number copied into them; the header's lines and the page numbers in no note.
+        $this->assertSame(['السياسات المحاسبية الهامة', 'تصنيف الأصول', 'الأدوات المالية', 'القياس الأولي', 'الزكاة', 'النقدية', 'رأس المال'], array_column($s, 'title'));
+        $this->assertSame([['يتم تصنيف'], ['الأداة المالية'], ['يتكون رأس المال']], [$byNumber['5.1']['paragraphs'], $byNumber['5.4']['paragraphs'], $byNumber['15']['paragraphs']]);
+        $this->assertSame([1, 2], $byNumber['15']['tables']);   // note 15 continued after the header printed again mid-page
+    }
+
+    public function test_parts_after_a_misprinted_number_hang_from_the_real_note(): void
+    {
+        $h = fn (?string $n, string $t) => ['type' => 'heading', 'number' => $n, 'text' => $t];
+        $p = fn (string $t) => ['type' => 'paragraph', 'number' => null, 'text' => $t];
+        // «4.4» and «4.5» printed «4» and «5»: slips; 4.6 belongs to note 4, never to the slip «4 مكافأة نهاية الخدمة».
+        $s = Sections::build([11 => ['page' => 11, 'blocks' => [$h('4', 'السياسات المحاسبية الهامة'), $h('4.3', 'المخصصات'), $p('يتم'),
+            $h('4', 'مكافأة نهاية الخدمة'), $p('تتمثل'), $h('5', 'النقد وما في حكمه'), $p('يتكون'), $h('4.6', 'الأطراف ذات العلاقة'), $p('تتمثل')]]])['sections'];
+        $byTitle = array_column($s, null, 'title');
+
+        $this->assertSame([true, true], [$byTitle['مكافأة نهاية الخدمة']['slip'], $byTitle['النقد وما في حكمه']['slip']]);
+        $this->assertSame($byTitle['السياسات المحاسبية الهامة']['id'], $byTitle['الأطراف ذات العلاقة']['parent']);
+    }
+
+    public function test_the_notes_as_read_are_shown_in_order_with_their_text_tables_and_line(): void
+    {
+        $doc = ['sections' => [
+            ['id' => 0, 'number' => '7', 'printed' => '٧', 'title' => 'النقدية', 'page' => 18, 'parent' => null, 'paragraphs' => ['تتكون النقدية'], 'tables' => [0], 'slip' => false],
+            ['id' => 1, 'number' => null, 'printed' => null, 'title' => 'حركة المخصص', 'page' => 18, 'parent' => 0, 'paragraphs' => [], 'tables' => [], 'slip' => false],
+        ], 'tables' => [0 => ['page' => 18, 'title' => null, 'columns' => [['header' => '2024م'], ['header' => '2023م']],
+            'rows' => [['label' => 'نقد لدى البنوك', 'note' => null, 'kind' => 'line', 'cells' => [['raw' => '1,000'], ['raw' => '-']]]]]],
+            'statements' => ['financial_position' => ['rows' => [3 => ['label' => 'النقدية وما في حكمها']]]],
+            'links' => [['statement' => 'financial_position', 'row' => 3, 'section' => 0, 'by' => ['number', 'amount'], 'certain' => true]]];
+
+        $read = \App\Services\Statements\PriorPdf\NotesRead::of($doc);
+        $this->assertSame([0, 1], array_column($read, 'depth'));
+        $this->assertSame(['2024م', '2023م'], $read[0]['tables'][0]['columns']);
+        $this->assertSame(['1,000', '-'], $read[0]['tables'][0]['rows'][0]['cells']);
+        $this->assertSame(['statement' => 'financial_position', 'label' => 'النقدية وما في حكمها', 'by' => ['number', 'amount']], $read[0]['line']);
+        $this->assertNull($read[1]['line']);
+        $this->assertSame([], \App\Services\Statements\PriorPdf\NotesRead::of(null));
+    }
+
     public function test_the_checks_point_at_their_pages(): void
     {
         $page = fn (int $n, string $kind, array $blocks) => ['page' => $n, 'kind' => $kind, 'rotation' => 0, 'printed_page' => null, 'attempt' => 0,

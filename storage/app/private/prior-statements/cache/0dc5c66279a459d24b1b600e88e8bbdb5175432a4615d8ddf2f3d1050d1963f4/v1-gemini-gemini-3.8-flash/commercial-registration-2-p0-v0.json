@@ -1,0 +1,22 @@
+{
+    "input": {
+        "registration_number": "1010308841",
+        "city": "الرياض",
+        "issue_date": "2025-12-31",
+        "readable": true,
+        "issue_date_hijri": null,
+        "expiry_date": null,
+        "is_commercial_registration": true,
+        "owner_name": null,
+        "unified_number": null,
+        "company_name": "شركة الإتقان للتعليم (وهمية)",
+        "activity": "تعليم أهلي",
+        "legal_form": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 559
+    }
+}

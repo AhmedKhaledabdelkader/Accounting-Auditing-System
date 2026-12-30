@@ -1,0 +1,87 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "index": 0,
+                "confident": true,
+                "request_id": null
+            },
+            {
+                "index": 1,
+                "confident": true,
+                "request_id": null
+            },
+            {
+                "index": 2,
+                "confident": true,
+                "request_id": null
+            },
+            {
+                "index": 3,
+                "request_id": null,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": null,
+                "index": 4
+            },
+            {
+                "confident": true,
+                "index": 5,
+                "request_id": 1012
+            },
+            {
+                "confident": true,
+                "index": 6,
+                "request_id": 1014
+            },
+            {
+                "confident": true,
+                "index": 7,
+                "request_id": null
+            },
+            {
+                "confident": true,
+                "request_id": 1016,
+                "index": 8
+            },
+            {
+                "confident": true,
+                "index": 9,
+                "request_id": null
+            },
+            {
+                "confident": true,
+                "index": 10,
+                "request_id": 1014
+            },
+            {
+                "request_id": 1011,
+                "confident": true,
+                "index": 11
+            },
+            {
+                "confident": true,
+                "index": 12,
+                "request_id": null
+            },
+            {
+                "index": 13,
+                "request_id": null,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": null,
+                "index": 14
+            }
+        ]
+    },
+    "usage": {
+        "input": 1017,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 16083
+    }
+}

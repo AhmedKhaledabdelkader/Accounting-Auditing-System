@@ -28,14 +28,14 @@ final class ClassificationKey
     public const KEY_FIELDS = [
         ['field' => 'account_code', 'description' => 'كود الحساب من الملف، إن وُجد.'],
         ['field' => 'account_name', 'description' => 'اسم الحساب بعد التوحيد.'],
-        ['field' => 'budget_item', 'description' => 'بند الميزانية من عمود تصنيف الملف (مثل «بنود الميزانية»)، إن وُجد.'],
-        ['field' => 'parent_name', 'description' => 'يُضاف فقط إذا لم يكن للصف كود ولا بند ميزانية: اسم أقرب حساب رئيسي أو عنوان قسم فوقه في الملف. '
+        ['field' => 'budget_item', 'description' => 'لا يدخل في المفتاح إلا في الملفات المستوردة من المحاسبين: ميزان العميل نادرًا ما يحتوي على هذا العمود، فكان الحساب نفسه لا يجد تصنيفه.'],
+        ['field' => 'parent_name', 'description' => 'يُضاف فقط إذا لم يكن للصف كود: اسم أقرب حساب رئيسي أو عنوان قسم فوقه في الملف. '
             .'إذا كان فوقه صف جديد غير موجود في الذاكرة (قد يكون حسابًا رئيسيًا جديدًا)، تُرسل الصفوف العامة التي بعده إلى الذكاء الاصطناعي، حتى لا يُؤخذ تصنيف من قسم آخر.'],
     ];
 
     public const KEY_WHY = 'يحدد المفتاح متى نعتبر صفين هما الحساب نفسه. ويمنع الكود والاسم معًا أن يأخذ حسابان مختلفان بنفس الاسم التصنيف نفسه، '
-        .'ويضمن بند الميزانية أن يُصنَّف الاسم نفسه من جديد إذا ورد تحت بند مختلف. وتتكرر الأسماء العامة مثل «أخرى» أو «متنوعة» تحت أقسام لا علاقة بينها، '
-        .'فإذا لم يكن للصف كود ولا بند ميزانية أضفنا اسم الحساب الرئيسي الذي يعلوه، حتى لا يأخذ «أخرى» تحت المصروفات تصنيف «أخرى» تحت الإيرادات.';
+        .'ولا يدخل فيه بند الميزانية (إلا في الملفات المستوردة من المحاسبين). وتتكرر الأسماء العامة مثل «أخرى» أو «متنوعة» تحت أقسام لا علاقة بينها، '
+        .'فإذا لم يكن للصف كود أضفنا اسم الحساب الرئيسي الذي يعلوه، حتى لا يأخذ «أخرى» تحت المصروفات تصنيف «أخرى» تحت الإيرادات.';
 
     public static function apply(string $rule, string $text): string
     {
@@ -63,26 +63,29 @@ final class ClassificationKey
         return preg_replace('/\s+/u', '', AmountParser::asciiDigits((string) $code));
     }
 
-    /** A row needs its parent's name in the key when it has neither code nor budget item. */
-    public static function isGeneric(?string $code, ?string $budgetItem): bool
+    /**
+     * A row needs its parent's name in the key when it has no code (B4: the budget item is no longer part of the memory's
+     * key). The accountants' imported files keep theirs ($withBudget): there a budget item stands in for a code.
+     */
+    public static function isGeneric(?string $code, ?string $budgetItem, bool $withBudget = false): bool
     {
-        return self::code($code) === '' && self::name($budgetItem) === '';
+        return self::code($code) === '' && (! $withBudget || self::name($budgetItem) === '');
     }
 
     /**
      * The readable key, or null when the row can't be cached: no name, or a generic row whose parent is unknown.
      * $parent: the parent's name ('' = no parent above the row); only used for generic rows.
      */
-    public static function make(?string $code, ?string $name, ?string $budgetItem, ?string $parent): ?string
+    public static function make(?string $code, ?string $name, ?string $budgetItem, ?string $parent, bool $withBudget = false): ?string
     {
         $name = self::name($name);
         if ($name === '') {
             return null;
         }
-        if (self::isGeneric($code, $budgetItem)) {
+        if (self::isGeneric($code, $budgetItem, $withBudget)) {
             return $parent === null ? null : 'name:'.$name.'|parent:'.self::name($parent);
         }
-        return 'code:'.self::code($code).'|name:'.$name.'|budget:'.self::name($budgetItem);
+        return 'code:'.self::code($code).'|name:'.$name.'|budget:'.($withBudget ? self::name($budgetItem) : '');
     }
 
     public static function hash(string $key): string

@@ -1,0 +1,29 @@
+{
+    "input": {
+        "partners": [
+            {
+                "name": "Ahmed Al-Ikhtiyar",
+                "share_value": null,
+                "nationality": "Saudi national",
+                "shares": null,
+                "percentage": 60
+            },
+            {
+                "share_value": null,
+                "name": "Khaled Al-Ikhtiyar",
+                "percentage": 40,
+                "nationality": "Egyptian national (non-Saudi, non-GCC)",
+                "shares": null
+            }
+        ],
+        "shares_total": 765300,
+        "capital": 7653000,
+        "share_value": 10
+    },
+    "usage": {
+        "input": 932,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1129
+    }
+}

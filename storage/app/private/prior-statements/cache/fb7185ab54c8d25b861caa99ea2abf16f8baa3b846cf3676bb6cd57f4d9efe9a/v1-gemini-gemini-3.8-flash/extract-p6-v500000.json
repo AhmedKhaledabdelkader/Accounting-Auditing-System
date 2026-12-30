@@ -1,0 +1,136 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "number": null,
+                "columns": [],
+                "text": "مؤسسة لؤلؤة الطب للتجارة",
+                "type": "heading",
+                "rows": []
+            },
+            {
+                "number": null,
+                "text": "( مؤسسة فردية - سعودية)",
+                "type": "heading",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "number": null,
+                "columns": [],
+                "type": "heading",
+                "text": "قائمة الربح او الخسارة للفترة المالية المنتهية في ٢٠٢٢\/١٢\/٣١م",
+                "rows": []
+            },
+            {
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر ٢٠٢٢م \/ ريال سعودي"
+                    }
+                ],
+                "number": null,
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "الإيرادات",
+                        "cells": [
+                            "٣,٥٨٥,٠٩٥"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "(٢,٢٩٦,٩٨٥)"
+                        ],
+                        "label": "تكلفة الإيرادات"
+                    },
+                    {
+                        "cells": [
+                            "١,٢٨٨,١١٠"
+                        ],
+                        "label": "مجمل الربح",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "(١,٠٧١,٤٢٣)"
+                        ],
+                        "note": "١٢",
+                        "label": "المصروفات الإدارية والعمومية"
+                    },
+                    {
+                        "note": "٥",
+                        "label": "إستهلاك ممتلكات وآلات ومعدات",
+                        "cells": [
+                            "(٣٢,٤٥٣)"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "مجموع المصروفات",
+                        "cells": [
+                            "(١,١٠٣,٨٧٥)"
+                        ]
+                    },
+                    {
+                        "label": "يضاف :",
+                        "cells": [
+                            null
+                        ],
+                        "note": null
+                    },
+                    {
+                        "label": "صافي الدخل قبل الزكاة",
+                        "note": null,
+                        "cells": [
+                            "١٨٤,٢٣٤"
+                        ]
+                    },
+                    {
+                        "label": "يخصم :",
+                        "cells": [
+                            null
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": "١١",
+                        "label": "مصروف الزكاة",
+                        "cells": [
+                            "(٣١,٢٦٨)"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "١٥٢,٩٦٦"
+                        ],
+                        "label": "صافي ربح ( خسارة ) السنة"
+                    }
+                ],
+                "type": "table",
+                "text": null
+            },
+            {
+                "number": null,
+                "type": "paragraph",
+                "text": "تشكل الإيضاحات المرفقة من رقم (١) إلى رقم (١٧) جزءاً لا يتجزأ من هذه القوائم المالية",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "columns": [],
+                "number": null,
+                "text": "٢",
+                "type": "paragraph",
+                "rows": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 8834,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2370
+    }
+}

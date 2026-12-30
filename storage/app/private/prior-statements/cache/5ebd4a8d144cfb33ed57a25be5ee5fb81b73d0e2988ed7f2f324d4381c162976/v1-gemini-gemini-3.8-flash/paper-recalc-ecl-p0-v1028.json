@@ -1,0 +1,150 @@
+{
+    "input": {
+        "trial_balance_total": -209637.03,
+        "notes": [
+            "يتضمن المستند فترات أعمار ديون تختلف عن التصنيف المحدد في ورقة العمل (0-30، 31-90، 91-180، أكثر من 180)، وتم إدراج فترة (91-180) فقط في عمود d180 لتطابقها المباشر، بينما تُركت باقي أعمدة الأعمار كقيم فارغة (null) التزاماً بالقاعدة بعدم إجراء أي عمليات حسابية أو دمج أو تقدير.",
+            "عمود المخصص المحدد للعميل (specific) غير وارد في المستند، وتم تركه كقيمة فارغة (null).",
+            "رصيد حسابات مخصص الديون المشكوك في تحصيلها في ميزان المراجعة يبلغ -209,637.03 ريال (حساب 1299: -136,589.52 وحساب 1310b: -73,047.51)."
+        ],
+        "rows": [
+            {
+                "d90": null,
+                "name": "عميل 1",
+                "balance": 74000,
+                "d180": 6000,
+                "specific": null,
+                "book": 5500,
+                "current": null,
+                "d365": null,
+                "over": null
+            },
+            {
+                "d365": null,
+                "d180": 1000,
+                "current": null,
+                "name": "عميل 2",
+                "book": 2550,
+                "balance": 36000,
+                "over": null,
+                "specific": null,
+                "d90": null
+            },
+            {
+                "book": 5000,
+                "name": "عميل 3",
+                "d180": 0,
+                "current": null,
+                "balance": 84000,
+                "d365": null,
+                "specific": null,
+                "d90": null,
+                "over": null
+            },
+            {
+                "name": "عميل 4",
+                "over": null,
+                "d180": 12000,
+                "current": null,
+                "specific": null,
+                "balance": 55000,
+                "d90": null,
+                "d365": null,
+                "book": 8600
+            },
+            {
+                "d365": null,
+                "name": "عميل 5",
+                "current": null,
+                "d180": 7000,
+                "over": null,
+                "specific": null,
+                "d90": null,
+                "book": 5350,
+                "balance": 26000
+            },
+            {
+                "d365": null,
+                "d90": null,
+                "d180": 3000,
+                "specific": null,
+                "over": null,
+                "balance": 93000,
+                "current": null,
+                "name": "عميل 6",
+                "book": 7600
+            },
+            {
+                "d90": null,
+                "over": null,
+                "balance": 29000,
+                "book": 6450,
+                "name": "عميل 7",
+                "d180": 18000,
+                "d365": null,
+                "specific": null,
+                "current": null
+            },
+            {
+                "d180": 1000,
+                "over": null,
+                "current": null,
+                "name": "عميل 8",
+                "d90": null,
+                "d365": null,
+                "balance": 75000,
+                "book": 2800,
+                "specific": null
+            },
+            {
+                "d90": null,
+                "current": null,
+                "book": 4450,
+                "balance": 31000,
+                "over": null,
+                "d365": null,
+                "specific": null,
+                "d180": 17000,
+                "name": "عميل 9"
+            },
+            {
+                "balance": 64000,
+                "over": null,
+                "d180": 18000,
+                "book": 8800,
+                "d90": null,
+                "specific": null,
+                "name": "عميل 10",
+                "d365": null,
+                "current": null
+            },
+            {
+                "book": 6550,
+                "d365": null,
+                "d90": null,
+                "balance": 80000,
+                "current": null,
+                "d180": 6000,
+                "specific": null,
+                "over": null,
+                "name": "عميل 11"
+            },
+            {
+                "specific": null,
+                "book": 8100,
+                "name": "عميل 12",
+                "d180": 6000,
+                "current": null,
+                "d365": null,
+                "over": null,
+                "d90": null,
+                "balance": 37000
+            }
+        ]
+    },
+    "usage": {
+        "input": 6638,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 10282
+    }
+}

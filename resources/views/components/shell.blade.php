@@ -11,7 +11,7 @@
   <div class="side-frame">
   <aside class="sidebar">
     <div class="brand">
-      <a href="/"><span class="mark"><img src="/img/logo-mark.png" alt=""></span><b class="label">{{ __('financial_reports.app') }}</b></a>
+      <a href="/home"><span class="mark"><img src="/img/logo-mark.png" alt=""></span><b class="label">{{ __('financial_reports.app') }}</b></a>
       <button class="fold" type="button" title="{{ __('financial_reports.nav.collapse') }}" onclick="const s = document.getElementById('shell'); s.classList.toggle('folded'); try { localStorage.setItem('shell.folded', s.classList.contains('folded') ? '1' : '0'); } catch (e) {}"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
     </div>
     @php $active = App\Support\Access\Navigation::activeHref($user); $current = App\Support\Access\Navigation::currentClient($user); @endphp
@@ -27,6 +27,14 @@
       </nav>
     @endforeach
     @if ($user)
+      @php $aiBudget = App\Support\Llm\AiBudget::of($user->id); @endphp
+      @if ($aiBudget)
+        @php $aiPct = min(100, round($aiBudget['spent'] / max($aiBudget['limit'], 0.0001) * 100)); @endphp
+        <a class="ai-meter {{ $aiPct >= 100 ? 'out' : ($aiPct >= 80 ? 'low' : '') }}" href="{{ route('ai-limit') }}" title="{{ __('auth_pages.ai_limit.meter') }}">
+          <span class="label">{{ __('auth_pages.ai_limit.meter') }} <b dir="ltr">${{ number_format(max(0, $aiBudget['limit'] - $aiBudget['spent']), 2) }}</b></span>
+          <span class="bar"><i style="width:{{ $aiPct }}%"></i></span>
+        </a>
+      @endif
       <div class="foot">
         <a href="/account" title="{{ __('auth_pages.nav.account') }}" @class(['me', 'on' => request()->is('account')])>
           <span class="avatar">{{ $initials }}</span>

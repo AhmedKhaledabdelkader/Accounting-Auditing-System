@@ -1,0 +1,129 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "number": null,
+                "rows": [],
+                "text": "شركة الريادة الوهمية للتجارة - عرض",
+                "type": "heading"
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "type": "heading",
+                "text": "(شركة ذات مسؤولية محدودة) • المبالغ بالريال السعودي",
+                "number": null
+            },
+            {
+                "number": null,
+                "type": "heading",
+                "columns": [],
+                "text": "قائمة الدخل الشامل",
+                "rows": []
+            },
+            {
+                "rows": [
+                    {
+                        "note": null,
+                        "cells": [
+                            "8,547,352"
+                        ],
+                        "label": "الإيرادات"
+                    },
+                    {
+                        "label": "تكلفة الإيرادات",
+                        "cells": [
+                            "(6,021,500)"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "2,525,852"
+                        ],
+                        "label": "مجمل الربح"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "(512,300)"
+                        ],
+                        "label": "مصروفات بيع وتوزيع"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "(1,827,171)"
+                        ],
+                        "label": "مصروفات عمومية وإدارية"
+                    },
+                    {
+                        "note": null,
+                        "label": "إيرادات أخرى",
+                        "cells": [
+                            "21,400"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "207,781"
+                        ],
+                        "label": "صافي الربح قبل الزكاة"
+                    },
+                    {
+                        "cells": [
+                            "(38,800)"
+                        ],
+                        "label": "الزكاة",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "168,981"
+                        ],
+                        "label": "صافي ربح السنة",
+                        "note": null
+                    },
+                    {
+                        "label": "الدخل الشامل الآخر",
+                        "cells": [
+                            "-"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "168,981"
+                        ],
+                        "label": "إجمالي الدخل الشامل للسنة"
+                    }
+                ],
+                "number": null,
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "السنة المالية"
+                    }
+                ],
+                "text": null
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "number": null,
+                "type": "paragraph",
+                "text": "مستند وهمي للعرض والتجربة فقط"
+            }
+        ]
+    },
+    "usage": {
+        "input": 2970,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1081
+    }
+}

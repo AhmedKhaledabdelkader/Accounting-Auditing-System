@@ -1,0 +1,22 @@
+{
+    "input": {
+        "is_commercial_registration": true,
+        "registration_number": "1010100001",
+        "company_name": "شركة الأفق الوهمية للتجارة",
+        "expiry_date": null,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "unified_number": "7000100001",
+        "owner_name": null,
+        "activity": "تجارة الجملة والتجزئة في المواد الغذائية",
+        "issue_date": null,
+        "readable": true,
+        "issue_date_hijri": "01\/01\/1440هـ",
+        "city": "الرياض"
+    },
+    "usage": {
+        "input": 1190,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2708
+    }
+}

@@ -1,0 +1,24 @@
+# الفرونت (React) على السيرفر تحت /app: أي رابط جوه /app مش ملف موجود بيرجع index.html،
+# والبرنامج نفسه بيفتح الصفحة الصح. الملف ده بيتنسخ لوحده في dist مع npm run build.
+DirectoryIndex index.html
+
+# 29 ديسمبر 2026: أدوات PDF بتشغّل ملف ‎.mjs‎ (عامل قراءة الـ PDF) وملفات ‎.wasm‎. لو السيرفر بعتهم بنوع غلط،
+# المتصفح بيرفض يشغّلهم وفتح الـ PDF مابيشتغلش.
+<IfModule mod_mime.c>
+    AddType text/javascript .mjs
+    AddType application/wasm .wasm
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ /app/index.html [L]
+</IfModule>
+
+# index.html مايتخزنش في المتصفح، علشان أي تحديث يوصل على طول. ملفات assets أساميها بتتغير مع كل build.
+<IfModule mod_headers.c>
+    <FilesMatch "index\.html$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+</IfModule>

@@ -101,8 +101,20 @@ final class CurrentYearStatements
         // Where the partners' current account is shown: the user's answer, else where last year's balance sheet showed it.
         $priorPartners   = self::priorPartnersCurrent($report['prior']['figures'] ?? null);
         $partnersCurrent = in_array($inputs['partners_current'] ?? null, ['liability', 'equity'], true) ? $inputs['partners_current'] : $priorPartners;
-        ['catalogue' => $catalogue, 'profile' => $profile, 'mapping' => $mapping, 'rows' => $rows] = $this->source->read($run, $templateVersion,
-            ['overrides' => $report['overrides'] ?? [], 'excluded' => $report['excluded'] ?? [], 'tags' => $report['tags'] ?? [], 'partners_current' => $partnersCurrent]);
+        $readOptions = ['overrides' => $report['overrides'] ?? [], 'excluded' => $report['excluded'] ?? [], 'tags' => $report['tags'] ?? [], 'partners_current' => $partnersCurrent,
+            // The customers' and suppliers' accounts analysed per party and accepted (PartyBalances): on their own line.
+            'analysed' => PartyBalances::accepted($report['party_analysis'] ?? null)['analysed']];
+        ['catalogue' => $catalogue, 'profile' => $profile, 'mapping' => $mapping, 'rows' => $rows] = $this->source->read($run, $templateVersion, $readOptions);
+        // 2026-12-21: the receivables' allowance as the accountant re-measured it (input receivables.allowance, the approved
+        // statements' figure or the expected-credit-loss recalculation): mapped at its new amount (never above the customers
+        // by itself), the difference posted as a reversal or a charge.
+        $allowanceBook = app(PartyBalances::class)->allowances($rows, $profile, $catalogue);
+        $allowance = PartyBalances::remeasure($allowanceBook, $inputs['receivables.allowance'] ?? null);
+        if ($allowance !== null) {
+            ['mapping' => $mapping] = $this->source->read($run, $templateVersion, $readOptions + ['contra_amounts' => $allowance['amounts']]);
+        }
+        // Lines last year's statements show under the non-current liabilities (other provisions): there this year too.
+        $catalogue = $catalogue->withNonCurrent(PriorYearResolver::nonCurrentLines($report['prior']['file'] ?? null, $report['prior']['file_rows'] ?? []));
         // The approved openings' rows (Step B) count everywhere but where the trial balance itself is read: its checks,
         // the accounts step's totals (D1), whether it has opening balances, and its openings against last year's.
         $plan = $report['approved_opening'] ?? null;
@@ -137,7 +149,40 @@ final class CurrentYearStatements
                 $taxCharge = (float) $applied['income_tax'];
             }
         }
-        $adjusted    = $this->adjustments->apply($aggregated, $mapping, $catalogue, $entries, $zakatCharge, $portion, $taxCharge);
+        // The amount the accountant adopted for each (the zakat step): the calculated one, their own, or what the books carry. The
+        // statements carry it: the difference from what the trial balance and the entries book is posted (Dr expense, Cr provision).
+        $tolerance = (float) config('classification.balance_tolerance', 0.01);
+        $entriesZakat = $this->adjustments->apply($aggregated, $mapping, $catalogue, $entries, null, null)['zakat'];
+        $tbTax = $aggregated['is.income_tax']['closing']?->amount ?? 0.0;
+        $booked = ['zakat' => round($tbZakat + $entriesZakat, 2), 'income_tax' => round($tbTax, 2)];
+        $adopt = $profile->postClosing ? [] : (array) ($report['zakat_tax']['adopt'] ?? []);
+        $manual = (array) ($report['zakat_tax']['manual'] ?? []);
+        foreach (['zakat', 'income_tax'] as $charge) {
+            $choice = $adopt[$charge] ?? null;
+            $target = match ($choice) {
+                'calculated' => isset($applied[$charge]) ? (float) $applied[$charge] : null,
+                'manual' => isset($manual[$charge]) ? (float) $manual[$charge] : null,
+                'booked' => $booked[$charge],
+                default => false,
+            };
+            if ($target === false) {
+                continue;   // not chosen: as before (charged where nothing else charges it)
+            }
+            $delta = $target === null ? null : round($target - $booked[$charge], 2);
+            $delta = $delta !== null && abs($delta) > $tolerance ? $delta : null;
+            if ($charge === 'zakat') {
+                $zakatCharge = $delta;
+                if ($delta === null) {
+                    unset($inputs['zakat.charge']);
+                } else {
+                    $inputs['zakat.charge'] = $delta;
+                }
+            } else {
+                $taxCharge = $delta;
+            }
+        }
+        $adjusted    = $this->adjustments->apply($aggregated, $mapping, $catalogue, $entries, $zakatCharge, $portion, $taxCharge,
+            [...PartyBalances::accepted($report['party_analysis'] ?? null)['entries'], ...($allowance['entries'] ?? [])]);
 
         $prior    = $report['prior'] ?? ['source' => 'none'];
         // Last year's statements are asked for only when the trial balance has opening balances (R8): `present`, `absent`
@@ -173,8 +218,8 @@ final class CurrentYearStatements
         $sofp    = $this->balance->build($catalogue, $adjusted['aggregated'], $is['figures']['is.net_profit'], $profile, $cmpSofp);
         $figures = $sofp['figures'] + $is['figures'];
         $byRow   = array_column($rows, null, 'row');
-        $makeContext = fn (array $categories) => new ScheduleContext($byRow, $profile, $mapping, $catalogue, new LineAggregator($catalogue, $this->taxonomy), $adjusted['postings'],
-            $categories, $report['tags'] ?? [], $cmpSofp, $adjusted['aggregated'], $is['figures']['is.oci_revaluation']);
+        $makeContext = fn (array $categories, array $priorPpe = []) => new ScheduleContext($byRow, $profile, $mapping, $catalogue, new LineAggregator($catalogue, $this->taxonomy), $adjusted['postings'],
+            $categories, $report['tags'] ?? [], $cmpSofp, $adjusted['aggregated'], $is['figures']['is.oci_revaluation'], $priorPpe);
         $context = $makeContext($report['categories'] ?? []);
         // With last year's PPE note from a PDF: an account of no category of its own (accumulated depreciation, mostly) takes
         // the note's category of last year's category it is on (Q8 without asking); the user's choice still wins.
@@ -188,8 +233,16 @@ final class CurrentYearStatements
                     $found[$a['row']] = $own;
                 }
             }
-            if ($found !== []) {
-                $context = $makeContext(($report['categories'] ?? []) + $found);
+            // Last year's closing per category of the note: this year's opening accumulated depreciation is read from it (the
+            // accountant's rule: the opening from last year's statements, the year's charge from the trial balance).
+            $priorPpe = [];
+            foreach ($guess['comparative'] as $cell => $amount) {
+                if (preg_match('/^ppe\.(acc_closing|cost_closing)\.(.+)$/', $cell, $m)) {
+                    $priorPpe[$m[2]][$m[1]] = $amount;
+                }
+            }
+            if ($found !== [] || $priorPpe !== []) {
+                $context = $makeContext(($report['categories'] ?? []) + $found, $priorPpe);
             }
         }
         $suggester = new MovementSuggester($report['decisions'] ?? []);
@@ -210,7 +263,10 @@ final class CurrentYearStatements
         $base    = $start ?? $cmpSofp;
         // A line that kept its own amount under the approved openings (a sub-riyal difference left on retained earnings,
         // ApprovedOpening): the cash flow moves it from its actual opening, so the cash flow closes on the bank's cash.
-        foreach ($base !== null && $opening !== null ? array_keys($plan['kept'] ?? []) : [] as $line) {
+        // An account on another line than last year (ApprovedOpening::moves) is a reclassification, not cash: the cash flow
+        // moves both lines from their openings as the accounts sit now (the moved account's opening on its current line), so
+        // the move shows on neither (otherwise one line falls by the account and the other rises by it, millions apart).
+        foreach ($base !== null && $opening !== null ? array_unique([...array_keys($plan['kept'] ?? []), ...array_keys($plan['shift'] ?? [])]) : [] as $line) {
             $base[$line] = $opening[$line] ?? $base[$line];
         }
         $equity  = $this->equity->build($context, $suggester, $sofp['figures'], $is['figures'], $start ?? $opening ?? $cmpSofp, $partnersInEquity,
@@ -234,7 +290,10 @@ final class CurrentYearStatements
         $overdraft = abs($sofp['figures']['sofp.bank_overdraft']->amount ?? 0.0) > 0.005 || abs(($base['sofp.bank_overdraft'] ?? null)?->amount ?? 0.0) > 0.005;
         $fields  = $this->intake->fields($profile, $mapping, $tbZakat, $adjusted['zakat'], $is['figures']['is.profit_before_zakat']->amount, $inputs, $catalogue,
             $notes['schedules'], ($aggregated['sofp.murabaha_loans_non_current']['closing'] ?? null)?->amount ?? 0.0, $overdraft,
-            $retained['amount']->isMissing() ? 0.0 : $retained['amount']->amount, $priorPartners);
+            $retained['amount']->isMissing() ? 0.0 : $retained['amount']->amount, $priorPartners,
+            CashFlowBuilder::proceedsFromTrialBalance($notes['schedules'], $disposalResult), $allowanceBook === [] ? null : array_sum($allowanceBook),
+            // The recalculation is of the principal: with a deferred finance cost netted against the loans, the two aren't of one kind.
+            in_array('deferred_finance_cost', array_merge(...array_values(array_map(fn ($t) => (array) $t, $report['tags'] ?? []))), true) ? null : ($report['loans_non_current'] ?? null));
 
         // Whole riyals (Q27): each total's rounding difference on one line under it, the user's choice or the largest.
         $limit   = (float) config('financial_statements.rounding_limit', 5);
@@ -266,7 +325,13 @@ final class CurrentYearStatements
 
         $checks = [
             ...($ociDerived ? [ReportChecks::make('oci_derived', 'info', null, null, null, ReportChecks::msg('oci_derived'), ['line_key' => 'is.oci_total'])] : []),
-            ...$this->checks->run($tbRows, $profile, $tbMapping, $tbAggregated, $figures, $entries, $zakatCharge),
+            ...$this->checks->run($tbRows, $profile, $tbMapping, $tbAggregated, $figures, [...$entries, ...($allowance['entries'] ?? [])], $zakatCharge, $taxCharge),
+            ...($allowance === null || abs($allowance['difference']) < 0.005 ? [] : [ReportChecks::make('allowance_remeasured', 'info', $allowance['book'], $allowance['target'], $allowance['difference'],
+                ReportChecks::msg($allowance['difference'] > 0 ? 'allowance_remeasured_down' : 'allowance_remeasured_up', ['book' => ReportChecks::money($allowance['book']),
+                    'target' => ReportChecks::money($allowance['target']), 'difference' => ReportChecks::money(abs($allowance['difference']))]),
+                ['line_key' => 'sofp.trade_receivables', 'rows' => array_keys($allowanceBook), 'input_key' => 'receivables.allowance'])]),
+            // The customers' and suppliers' accounts party by party (2026-12-21): analysis asked, tied, reclassified.
+            ...PartyBalances::checks($report['party_analysis'] ?? null, app(PartyBalances::class)->controls($tbRows, $profile, $catalogue), $catalogue),
             ...$this->checks->inputs($fields, $figures, $adjusted['unmapped']),
             ...$this->checks->rounding($settled['financial_position']['current'], $sofp['rows'], 'current', $limit),
             ...$this->checks->rounding($settled['comprehensive_income']['current'], $is['rows'], 'current', $limit),
@@ -275,10 +340,66 @@ final class CurrentYearStatements
                 in_array($source, ['report', 'run', 'manual', 'statements'], true) ? $cmpSofp : null, $restated),
             ...($cmpSofp !== null ? $this->checks->comparativeEquityAndCash($equity, $cf, $cmpSofp, ($inputs['cash_flow.overdraft_in_cash'] ?? false) === true) : []),
         ];
+        // 2026-12-11 (فحص لولوه): the balance sheet as SHOWN in whole riyals must balance too, not only the exact amounts
+        // (8,476,373 against 8,476,372 passed as «جاهزة»). 2026-12-19: a shown difference of up to the rounding limit (5
+        // riyals) is a note only (ReportChecks::make makes it info); above it, this year's is an error that stops the release.
+        foreach ($source === 'first_year' ? ['current'] : ['current', 'comparative'] as $scope) {
+            $a = $settled['financial_position'][$scope]['shown']['sofp.total_assets'] ?? null;
+            $b = $settled['financial_position'][$scope]['shown']['sofp.total_equity_and_liabilities'] ?? null;
+            $same = fn ($c) => $c['code'] === 'sofp_unbalanced' && ($c['scope'] ?? 'current') === $scope;
+            if ($scope === 'current' && $a !== null && $b !== null && $a !== $b) {
+                // This year's rounding warning (BK-22) becomes the error below: a shown balance sheet that doesn't balance is never issued.
+                $checks = array_values(array_filter($checks, fn ($c) => ! $same($c)));
+            }
+            $already = array_filter($checks, $same) !== [];
+            if ($a !== null && $b !== null && $a !== $b && ! $already) {
+                // This year's is an error; last year's figures as published (rounded in their own statements) warn.
+                $checks[] = ReportChecks::make('sofp_unbalanced', $scope === 'current' ? 'error' : 'warning', (float) $b, (float) $a, (float) ($a - $b),
+                    ReportChecks::msg($scope === 'current' ? 'sofp_unbalanced' : 'sofp_unbalanced_comparative', ['diff' => ReportChecks::money(abs($a - $b))]),
+                    ['line_key' => 'sofp.total_assets', 'scope' => $scope]);
+            }
+        }
+        // 2026-12-20 (the accountant: «لا يمكن اصدار قائمة المركز المالي ويوجد ارقام في الاصول و المطلوبات بين قوسين حيث
+        // يجب ان يكون المدين مع المدين و الدائن مع الدائن»): an asset or a liability shown in brackets, in either year, is an
+        // error that stops the release. The mapping already sends each account to the line of its side (opposite_lines) and
+        // caps a contra account at its line (capContras); what is left comes from an entry, last year's approved openings or
+        // last year's figures, and is named with the accounts that take the line below nil.
+        $sections = ['sofp.total_non_current_assets', 'sofp.total_current_assets', 'sofp.total_non_current_liabilities', 'sofp.total_current_liabilities'];
+        $bracketable = [];
+        foreach ($sofp['rows'] as $item) {
+            if (in_array($item['key'] ?? null, $sections, true)) {
+                $bracketable = [...$bracketable, ...($item['sum'] ?? [])];
+            }
+        }
+        foreach ($source === 'first_year' ? ['current'] : ['current', 'comparative'] as $scope) {
+            foreach (array_unique($bracketable) as $line) {
+                $value = $settled['financial_position'][$scope]['shown'][$line] ?? null;
+                if (! is_numeric($value) || $value >= 0) {
+                    continue;
+                }
+                $side = $catalogue->side($line);
+                $against = [];
+                if ($scope === 'current') {
+                    foreach ($mapping['rows'] as $n => $m) {
+                        $share = $m['lines']['closing'][$line] ?? 0;
+                        $net = isset($byRow[$n]) ? $profile->closing($byRow[$n]) : null;
+                        if ($share > 0 && $net !== null && ($signed = $net * $share * ($side === 'debit' ? 1 : -1)) < -0.5) {
+                            $against[] = ($byRow[$n]['account_name'] ?? $n).' ('.ReportChecks::money(-$signed).')';
+                        }
+                    }
+                }
+                $checks[] = ReportChecks::make('sofp_line_in_brackets', 'error', 0, (float) $value, (float) $value,
+                    ReportChecks::msg('sofp_line_in_brackets', ['line' => $catalogue->label($line), 'amount' => ReportChecks::money(abs($value)),
+                        'year' => ReportChecks::msg('sofp_line_in_brackets_'.$scope),
+                        'accounts' => $against === [] ? ReportChecks::msg('sofp_line_in_brackets_none') : implode('، ', array_slice($against, 0, 4))]),
+                    ['line_key' => $line, 'scope' => $scope]);
+            }
+        }
         // The retained earnings' movement nobody named yet (P3: not a dividend by guess), with its accounts.
         if ($unexplained) {
             $checks[] = ReportChecks::make('retained_unexplained', 'warning', null, $retained['amount']->amount, null,
-                ReportChecks::msg('retained_unexplained', ['amount' => ReportChecks::money(abs($retained['amount']->amount))]),
+                ReportChecks::msg('retained_unexplained', ['amount' => ReportChecks::money(abs($retained['amount']->amount)),
+                    'direction' => ReportChecks::msg('retained_direction.'.($retained['amount']->amount > 0 ? 'down' : 'up'))]),
                 ['line_key' => 'sofp.retained_earnings', 'rows' => $retained['rows'], 'amount' => $retained['amount']->amount, 'input_key' => 'soce.retained_movement']);
         }
         // Named a prior-year adjustment: kept as a current-year line, but Section 10 would restate the comparatives, which
@@ -292,9 +413,15 @@ final class CurrentYearStatements
             $checks[] = ReportChecks::make('comparative_by_opening', 'info', null, null, null, ReportChecks::msg("comparative_by_opening_{$byOpening}"));
         }
         if ($source !== 'first_year') {
+            $comparative = $this->checks->comparative($sofp['comparative'], $opening, $source, $restated);
+            // Last year's balance sheet off by more than the rounding: its exact check (an error) stands for the shown
+            // figures' warning above, never both for the one difference.
+            if (array_filter($comparative, fn ($c) => $c['code'] === 'sofp_unbalanced') !== []) {
+                $checks = array_values(array_filter($checks, fn ($c) => ! ($c['code'] === 'sofp_unbalanced' && ($c['scope'] ?? 'current') === 'comparative')));
+            }
             $checks = [
                 ...$checks,
-                ...$this->checks->comparative($sofp['comparative'], $opening, $source, $restated),
+                ...$comparative,
                 ...$this->checks->rounding($settled['financial_position']['comparative'], $sofp['rows'], 'comparative', $limit),
                 ...$this->checks->rounding($settled['comprehensive_income']['comparative'], $is['rows'], 'comparative', $limit),
             ];
@@ -359,7 +486,14 @@ final class CurrentYearStatements
         $noteItems = [];
         if ($source === 'statements' && isset($prior['file']['document'])) {
             $accounts = array_map(fn ($b) => $this->breakdowns->accounts($context, $b['lines']), $breakdowns);
-            [$breakdowns, $noteItems] = PriorNoteItems::apply($breakdowns, $accounts, $prior['file'], $prior['file_rows'] ?? [], $report['notes']['items'] ?? []);
+            // The classifications offered for each note's accounts: every sub-class the trial balance has under their main classes.
+            // (Not the approved openings' difference rows: no classification of the client's.)
+            $classRows = array_filter($byRow, fn ($n) => ! ApprovedOpening::isRow($n), ARRAY_FILTER_USE_KEY);
+            $classes = array_map(function (array $on) use ($classRows) {
+                $mains = array_filter(array_column(array_filter($on, fn ($a) => ! (ctype_digit((string) $a['ref']) && ApprovedOpening::isRow((int) $a['ref']))), 'main'));
+                return array_values(array_unique(array_filter(array_map(fn ($r) => in_array(trim((string) ($r['main_class'] ?? '')), $mains, true) ? trim((string) ($r['sub_class'] ?? '')) : '', $classRows))));
+            }, $accounts);
+            [$breakdowns, $noteItems] = PriorNoteItems::apply($breakdowns, $accounts, $prior['file'], $prior['file_rows'] ?? [], $report['notes']['items'] ?? [], $classes);
             $breakdowns = PriorNoteItems::fromLines($breakdowns, ($cmpSofp ?? []) + ($cmpIs ?? []), $catalogue);
         }
         // With last year's statements from a PDF: the PPE note by last year's categories (R13); its movement is the note's
@@ -369,12 +503,21 @@ final class CurrentYearStatements
         if ($ppePrior !== null && $ppePrior['comparative'] !== []) {
             $prior['schedules_entered'] = ($prior['schedules_entered'] ?? []) + $ppePrior['comparative'];
         }
+        // The provisions' movement last year (end of service, zakat, …) as last year's notes print it, where nothing is typed.
+        if ($source === 'statements' && isset($prior['file']['document'])) {
+            $provisions = PriorPdf\Provisions::comparative($prior['file'], $prior['file_rows'] ?? [], $catalogue->schedules());
+            if ($provisions !== []) {
+                $prior['schedules_entered'] = ($prior['schedules_entered'] ?? []) + $provisions;
+            }
+        }
         $cmpSchedules = $this->noteComparatives->schedules($notes['schedules'], $source, $prior, $cmpSofp ?? []);
 
         return [
             'profile'         => $profile,
             'mapping'         => $tbMapping,
             'line_totals'     => $lineTotals,
+            // What the books charge for the year's zakat and income tax (the trial balance and the entries), before what the accountant adopts.
+            'zakat_booked'    => $booked,
             'statements'      => ['financial_position' => $tag($shown($sofp['rows'], 'financial_position')), 'comprehensive_income' => $tag($shown($is['rows'], 'comprehensive_income')),
                 'changes_in_equity' => ['columns' => $equity['columns'], 'current' => $equity['rows'], 'comparative' => $equity['comparative']],
                 'cash_flows' => $tag($cf['rows'])],

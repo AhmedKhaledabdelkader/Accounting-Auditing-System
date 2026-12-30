@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "issue_date": "2025-12-31",
+        "registration_number": "1010150461",
+        "company_name": "شركة نماء للتعليم (وهمية)",
+        "city": "الرياض",
+        "owner_name": null,
+        "unified_number": null,
+        "is_commercial_registration": true,
+        "activity": "تعليم أهلي",
+        "readable": true,
+        "legal_form": null,
+        "expiry_date": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 895
+    }
+}

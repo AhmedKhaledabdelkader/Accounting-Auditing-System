@@ -1,0 +1,352 @@
+{
+    "input": {
+        "pages": [
+            {
+                "notes": [],
+                "page": 1,
+                "rotation": 0,
+                "printed_page": null,
+                "kind": "cover"
+            },
+            {
+                "kind": "contents",
+                "rotation": 0,
+                "notes": [],
+                "page": 2,
+                "printed_page": null
+            },
+            {
+                "rotation": 0,
+                "page": 3,
+                "notes": [],
+                "printed_page": null,
+                "kind": "auditor_report"
+            },
+            {
+                "notes": [],
+                "page": 4,
+                "printed_page": null,
+                "kind": "auditor_report",
+                "rotation": 0
+            },
+            {
+                "notes": [],
+                "printed_page": "١",
+                "rotation": 0,
+                "kind": "financial_position",
+                "page": 5
+            },
+            {
+                "rotation": 0,
+                "notes": [],
+                "kind": "comprehensive_income",
+                "printed_page": "٢",
+                "page": 6
+            },
+            {
+                "printed_page": "٣",
+                "rotation": 0,
+                "page": 7,
+                "notes": [],
+                "kind": "changes_in_equity"
+            },
+            {
+                "rotation": 0,
+                "page": 8,
+                "kind": "cash_flows",
+                "printed_page": "٤",
+                "notes": []
+            },
+            {
+                "printed_page": "٥",
+                "rotation": 0,
+                "notes": [
+                    {
+                        "title": "نبذه عن الشركة وأنشطتها",
+                        "number": "۱"
+                    },
+                    {
+                        "title": "أسس اعداد القوائم المالية",
+                        "number": "۲"
+                    },
+                    {
+                        "title": "المعايير المحاسبية المطبقة :",
+                        "number": "۲.۱"
+                    },
+                    {
+                        "number": "۲.۲",
+                        "title": "أسس القياس :"
+                    },
+                    {
+                        "number": "۲.۳",
+                        "title": "العملة الوظيفية وعملة العرض :"
+                    },
+                    {
+                        "number": "۲.٤",
+                        "title": "مبدأ الاستمرارية :"
+                    },
+                    {
+                        "number": "۳",
+                        "title": "إستخدام التقديرات والإفتراضات والأحكام :"
+                    }
+                ],
+                "page": 9,
+                "kind": "notes"
+            },
+            {
+                "printed_page": "٦",
+                "notes": [
+                    {
+                        "number": "۳.۱",
+                        "title": "الأعمار الإنتاجية والقيمة المتبقية للمتلكات والآلات والمعدات :"
+                    },
+                    {
+                        "title": "الزكاة :",
+                        "number": "۳.۲"
+                    },
+                    {
+                        "title": "السياسات المحاسبية الهامة",
+                        "number": "٤"
+                    },
+                    {
+                        "number": "٤.١",
+                        "title": "الممتلكات والآلات والمعدات :"
+                    },
+                    {
+                        "number": "٤,١,١",
+                        "title": "الإعتراف والقياس الأولى"
+                    },
+                    {
+                        "title": "النفقات اللاحقة",
+                        "number": "٤,١,٢"
+                    },
+                    {
+                        "title": "الإستهلاك",
+                        "number": "٤,١,٣"
+                    },
+                    {
+                        "title": "إلغاء الإثبات",
+                        "number": "٤,١,٤"
+                    },
+                    {
+                        "number": "٤.٢",
+                        "title": "الذمم المدينة والأرصدة المدينة الأخرى :"
+                    }
+                ],
+                "kind": "notes",
+                "page": 10,
+                "rotation": 0
+            },
+            {
+                "notes": [
+                    {
+                        "number": "٤.٣",
+                        "title": "المخصصات:"
+                    },
+                    {
+                        "title": "مكافأة نهاية الخدمة :",
+                        "number": "٤,٤"
+                    },
+                    {
+                        "number": "٤,٥",
+                        "title": "النقد وما في حكمه :"
+                    },
+                    {
+                        "number": "٤.٦",
+                        "title": "المعاملات مع الأطراف ذات العلاقة:"
+                    },
+                    {
+                        "number": "٤.٧",
+                        "title": "الذمم الدائنة والأرصدة الدائنة الأخرى :"
+                    },
+                    {
+                        "number": "٤.٨",
+                        "title": "مخصص الزكاة الشرعية :"
+                    },
+                    {
+                        "title": "قائمة التدفقات النقدية :",
+                        "number": "٤.٩"
+                    }
+                ],
+                "page": 11,
+                "kind": "notes",
+                "printed_page": "٧",
+                "rotation": 0
+            },
+            {
+                "page": 12,
+                "kind": "notes",
+                "notes": [
+                    {
+                        "title": "ممتلكات وآلات ومعدات (بالصافي) :",
+                        "number": "٥"
+                    }
+                ],
+                "rotation": 0,
+                "printed_page": "٨"
+            },
+            {
+                "printed_page": "٩",
+                "kind": "notes",
+                "page": 13,
+                "rotation": 0,
+                "notes": [
+                    {
+                        "title": "المخزون :",
+                        "number": "٦"
+                    },
+                    {
+                        "title": "الذمم المدينة التجارية، بالصافي:",
+                        "number": "٧"
+                    },
+                    {
+                        "number": "٨",
+                        "title": "مصاريف مقدمة وأرصدة مدينة أخرى :"
+                    },
+                    {
+                        "title": "الأطراف ذات العلاقة :",
+                        "number": "٩"
+                    },
+                    {
+                        "number": "٩-أ",
+                        "title": "مستحق من اطراف ذات علاقة"
+                    },
+                    {
+                        "title": "مستحق إلى اطراف ذات علاقة",
+                        "number": "٩-ب"
+                    }
+                ]
+            },
+            {
+                "rotation": 0,
+                "printed_page": "١٠",
+                "page": 14,
+                "notes": [
+                    {
+                        "title": "نقدية وأرصدة لدى البنوك :",
+                        "number": "١٠"
+                    },
+                    {
+                        "number": "١١",
+                        "title": "رأس المال:"
+                    },
+                    {
+                        "title": "مخصص مكافأة نهاية الخدمة:",
+                        "number": "١٢"
+                    },
+                    {
+                        "number": "١٣",
+                        "title": "الذمم الدائنة التجارية :"
+                    },
+                    {
+                        "number": "١٤",
+                        "title": "مصاريف مستحقة وأرصدة دائنة أخرى :"
+                    }
+                ],
+                "kind": "notes"
+            },
+            {
+                "rotation": 0,
+                "page": 15,
+                "kind": "notes",
+                "notes": [
+                    {
+                        "title": "مخصص الزكاة الشرعية :",
+                        "number": "١٥"
+                    },
+                    {
+                        "number": "أ",
+                        "title": "احتساب المخصص-:"
+                    },
+                    {
+                        "number": "ب",
+                        "title": "وقد كانت حركة مخصص الزكاة كما يلي-:"
+                    },
+                    {
+                        "number": "١٦",
+                        "title": "تكلفة الإيرادات :"
+                    }
+                ],
+                "printed_page": "١١"
+            },
+            {
+                "kind": "notes",
+                "page": 16,
+                "notes": [
+                    {
+                        "title": "المصروفات البيعية والتوزيعية :",
+                        "number": "١٧"
+                    },
+                    {
+                        "number": "١٨",
+                        "title": "المصروفات الإدارية والعمومية :"
+                    },
+                    {
+                        "number": "١٩",
+                        "title": "الإلتزامات والإرتباطات المحتملة :"
+                    },
+                    {
+                        "number": "٢٠",
+                        "title": "الأدوات المالية وإدارة المخاطر:"
+                    },
+                    {
+                        "title": "مخاطر الائتمان:",
+                        "number": "١\/٢٠"
+                    },
+                    {
+                        "number": "٢\/٢٠",
+                        "title": "مخاطر السيولة:"
+                    }
+                ],
+                "printed_page": "١٢",
+                "rotation": 0
+            },
+            {
+                "rotation": 0,
+                "page": 17,
+                "printed_page": "١٣",
+                "kind": "notes",
+                "notes": [
+                    {
+                        "title": "خطر السوق :",
+                        "number": "٣\/٢٠"
+                    },
+                    {
+                        "number": "٤\/٢٠",
+                        "title": "مخاطر سعر الفائدة:"
+                    },
+                    {
+                        "number": "٥\/٢٠",
+                        "title": "مخاطر العملات:"
+                    },
+                    {
+                        "number": "٦\/٢٠",
+                        "title": "مخاطر الاسعار:"
+                    },
+                    {
+                        "number": "٧\/٢٠",
+                        "title": "إدارة رأس المال:"
+                    },
+                    {
+                        "title": "القيمة العادلة للأدوات المالية:",
+                        "number": "٢١"
+                    },
+                    {
+                        "number": "٢٢",
+                        "title": "أرقام المقارنة :"
+                    },
+                    {
+                        "title": "الموافقة واعتماد القوائم المالية :",
+                        "number": "٢٣"
+                    }
+                ]
+            }
+        ]
+    },
+    "usage": {
+        "input": 9673,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 4646
+    }
+}

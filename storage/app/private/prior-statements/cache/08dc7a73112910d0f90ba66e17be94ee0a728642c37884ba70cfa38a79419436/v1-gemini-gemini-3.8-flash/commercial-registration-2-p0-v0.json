@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "تجزئة",
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "owner_name": null,
+        "issue_date": "2025-12-31",
+        "company_name": "شركة المدى للتجزئة (وهمية)",
+        "registration_number": "1010118785",
+        "legal_form": null,
+        "issue_date_hijri": null,
+        "city": "الرياض",
+        "unified_number": null,
+        "readable": true
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 801
+    }
+}

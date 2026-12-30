@@ -69,6 +69,80 @@ class RecalculationsTest extends TestCase
         $this->assertSame([5000.0, 4900.0], array_slice($r->figures('payroll', ['name' => 'م', 'payroll' => 5000.0, 'paid' => 4900.0, 'bank' => 4900.0], $this->at('2023-12-31')), 0, 2));
     }
 
+    /** @return array a loan's row as analyse() reads it: what isn't given is blank */
+    private function loanRow(array $given): array
+    {
+        $all = ['name' => 'قرض', 'start' => null, 'end' => null, 'repayment' => '', 'rate' => 0.0, 'opening' => 0.0, 'drawn' => 0.0, 'repaid' => 0.0, 'last_paid' => null, 'confirmed' => 0.0, 'after12' => 0.0, 'book' => 0.0];
+
+        return $given + $all + ['blank' => array_keys(array_diff_key($all, $given))];
+    }
+
+    public function test_a_loans_balance_cost_and_current_portion(): void
+    {
+        $at = $this->at('2025-12-31');
+        // 1,200,000 at the start of the year, 240,000 repaid; the average 1,080,000 at 5% for the year; paid up to 30 September (92 days).
+        $row = ['start' => $this->at('2024-01-01'), 'end' => $this->at('2029-12-31'), 'rate' => 0.05, 'opening' => 1200000.0, 'repaid' => 240000.0, 'last_paid' => $this->at('2025-09-30')];
+        $l = Recalculations::loan($this->loanRow($row), $at);
+        $this->assertSame([960000.0, 54000.0, 12098.63], [$l['closing'], $l['finance'], $l['accrued']]);
+        // Four years left (1,461 days): a quarter within the year; the schedule's own balance 12 months on is taken before that; a single payment is all after.
+        $this->assertSame([239835.73, 720164.27], [$l['current'], $l['non_current']]);
+        $this->assertSame([], $l['gaps']);
+        $this->assertSame(250000.0, Recalculations::loan($this->loanRow($row + ['after12' => 710000.0]), $at)['current']);
+        $this->assertSame(0.0, Recalculations::loan($this->loanRow($row + ['repayment' => 'دفعة واحدة']), $at)['current']);
+        $this->assertSame(960000.0, Recalculations::loan($this->loanRow(['end' => $this->at('2026-12-31')] + $row), $at)['current']);
+
+        // Drawn within the year (1 July, 183 days), its rate written 6 for 6%.
+        $l = Recalculations::loan($this->loanRow(['start' => $this->at('2025-07-01'), 'end' => $this->at('2026-06-30'), 'rate' => 6.0, 'drawn' => 100000.0, 'repaid' => 0.0, 'last_paid' => $at]), $at);
+        $this->assertSame([100000.0, 3008.22, 0.0, 100000.0], [$l['closing'], $l['finance'], $l['accrued'], $l['current']]);
+
+        // Only the bank's confirmation: its balance stands, and what can't be known is said, never taken as nothing.
+        $l = Recalculations::loan($this->loanRow(['confirmed' => 500000.0]), $at);
+        $this->assertSame([500000.0, null, null, null], [$l['closing'], $l['finance'], $l['accrued'], $l['current']]);
+        $this->assertCount(2, $l['gaps']);
+        $this->assertNotNull((new Recalculations())->figures('loans', $this->loanRow([]), $at)[2]);
+    }
+
+    /** The paper's formulas in Excel and the recalculation in PHP give the same figures. */
+    public function test_the_loans_paper_calculates_what_php_does(): void
+    {
+        $r = new Recalculations();
+        $path = tempnam(sys_get_temp_dir(), 'rc').'.xlsx';
+        file_put_contents($path, $r->template('loans'));
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+        $book = IOFactory::load($path);
+        $sheet = $book->getSheet(0);
+        $sheet->setCellValue('D3', 'شركة المثال');
+        $sheet->setCellValue('D4', Date::PHPToExcel(new DateTimeImmutable('2025-12-31')));
+        $sheet->setCellValue('D5', 1560000);
+        $letters = [];
+        foreach (range(1, 18) as $i) {
+            $letters[] = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i);
+        }
+        $rows = [
+            ['أ', '2024-01-01', '2029-12-31', 'أقساط', 0.05, 1200000, null, 240000, '2025-09-30', 950000, null, 960000],
+            ['ب', '2025-07-01', '2026-06-30', 'دفعة واحدة', 6, null, 100000, 0, '2025-12-31', null, null, null],
+            ['ج', '2023-01-01', '2028-01-01', 'أقساط', 0.04, 600000, null, null, '2025-12-31', 500000, 350000, 500000],
+        ];
+        foreach ($rows as $n => $row) {
+            foreach ($row as $i => $v) {
+                if ($v !== null) {
+                    $col = $letters[$i < 11 ? $i : 16];
+                    $sheet->setCellValue($col.(8 + $n), is_string($v) && preg_match('/^\d{4}-/', $v) ? Date::PHPToExcel(new DateTimeImmutable($v)) : $v);
+                }
+            }
+        }
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($path);
+
+        $a = $r->analyse('loans', $path);
+        $calc = IOFactory::load($path)->getSheet(0);
+        $total = fn (string $col) => round((float) $calc->getCell($col.'68')->getCalculatedValue(), 2);
+        $this->assertSame([$a['computed'], $a['loans']['finance_cost'], $a['loans']['accrued'], $a['loans']['current'], $a['loans']['non_current']],
+            [$total('L'), $total('M'), $total('N'), $total('O'), $total('P')]);
+        $this->assertSame([3, 1560000.0, 0.0, []], [$a['rows_used'], $a['computed'], $a['computed_vs_tb'], $a['missing']]);
+        // The first loan is 10,000 above the bank's own balance; the second has no balance of its own in the books, and isn't called a difference.
+        $this->assertSame([10000.0], array_column($a['differing'], 'difference'));
+    }
+
     public function test_a_filled_paper_is_read_and_compared_with_the_books(): void
     {
         $r = new Recalculations();

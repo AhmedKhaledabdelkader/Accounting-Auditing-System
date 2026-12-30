@@ -1,0 +1,77 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "confident": false,
+                "index": 0,
+                "request_id": 735
+            },
+            {
+                "index": 1,
+                "request_id": 735,
+                "confident": true
+            },
+            {
+                "request_id": 815,
+                "index": 2,
+                "confident": false
+            },
+            {
+                "confident": true,
+                "request_id": 802,
+                "index": 3
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 4
+            },
+            {
+                "index": 5,
+                "confident": true,
+                "request_id": 801
+            },
+            {
+                "index": 6,
+                "request_id": 759,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": 740,
+                "index": 7
+            },
+            {
+                "request_id": 795,
+                "confident": true,
+                "index": 8
+            },
+            {
+                "index": 9,
+                "confident": false,
+                "request_id": 751
+            },
+            {
+                "request_id": 745,
+                "index": 10,
+                "confident": false
+            },
+            {
+                "confident": true,
+                "index": 11,
+                "request_id": 779
+            },
+            {
+                "request_id": 800,
+                "index": 12,
+                "confident": true
+            }
+        ]
+    },
+    "usage": {
+        "input": 4097,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 11741
+    }
+}

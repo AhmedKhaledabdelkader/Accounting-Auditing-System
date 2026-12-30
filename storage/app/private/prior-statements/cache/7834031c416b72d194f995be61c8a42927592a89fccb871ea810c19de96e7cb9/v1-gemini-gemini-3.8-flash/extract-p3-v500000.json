@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "number": null,
+                "type": "heading",
+                "rows": [],
+                "text": "قائمة الدخل الشامل",
+                "columns": []
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": null,
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "rows": [
+                    {
+                        "cells": [
+                            "51,782,278.05"
+                        ],
+                        "label": "الإيرادات",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "تكلفة الإيرادات",
+                        "cells": [
+                            "-36,610,070.58"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "15,172,207.47"
+                        ],
+                        "note": null,
+                        "label": "مجمل الربح (الخسارة)"
+                    },
+                    {
+                        "label": "مصروفات عمومية وإدارية",
+                        "cells": [
+                            "-16,288,390.69"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "353,060.99"
+                        ],
+                        "label": "إيرادات أخرى"
+                    },
+                    {
+                        "cells": [
+                            "-651,007.86"
+                        ],
+                        "label": "مخصص الزكاة",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "-1,414,130.09"
+                        ],
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "note": null
+                    }
+                ]
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1094
+    }
+}

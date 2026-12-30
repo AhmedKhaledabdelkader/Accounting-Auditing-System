@@ -1181,13 +1181,13 @@
     "approved_opening": {
         "run": "approved-opening-client.json",
         "totals": {
-            "assets": 48806.49,
+            "assets": 63752.53,
             "equity": 471998.04,
-            "liabilities": -423191.56
+            "liabilities": -408245.52
         },
         "lines": {
             "sofp.retained_earnings": 471998.04,
-            "sofp.prepayments_other_receivables": 48805.42,
+            "sofp.prepayments_other_receivables": 63751.46,
             "sofp.trade_payables": 3399789.18,
             "sofp.accruals_other_payables": -2775181.66,
             "sofp.due_to_related_parties": -1077767.53,
@@ -1210,13 +1210,7 @@
             "إيرادات مقدمة",
             "ضريبة القيمة المضافة"
         ],
-        "proposed": [
-            [
-                "مخصص الزكاة",
-                "الزكاة",
-                false
-            ]
-        ],
+        "proposed": [],
         "disposal_pending": 8000000,
         "cash_flow": {
             "net_change": 3083553.64,

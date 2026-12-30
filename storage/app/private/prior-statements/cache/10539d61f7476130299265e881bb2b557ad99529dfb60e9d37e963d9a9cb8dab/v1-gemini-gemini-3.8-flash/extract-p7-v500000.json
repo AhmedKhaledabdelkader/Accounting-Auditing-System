@@ -1,0 +1,129 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "rows": [],
+                "number": null,
+                "type": "heading",
+                "text": "شركة عبدالله المطيري للخدمات المسانده المحدوده"
+            },
+            {
+                "text": "(شركة ذات مسئولية محدودة)",
+                "type": "heading",
+                "number": null,
+                "columns": [],
+                "rows": []
+            },
+            {
+                "number": null,
+                "type": "heading",
+                "text": "قائمة الربح أو الخسارة",
+                "rows": [],
+                "columns": []
+            },
+            {
+                "number": null,
+                "type": "heading",
+                "text": "عن الفترة المالية من ١٣ مارس ٢٠١٩ إلى ٣١ ديسمبر ٢٠١٩ م",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٣١ ديسمبر \/ ٢٠١٩ \/ ريال سعودي"
+                    }
+                ],
+                "text": null,
+                "type": "table",
+                "rows": [
+                    {
+                        "cells": [
+                            "٢٠,٥٦٦,٩٩٠"
+                        ],
+                        "label": "الإيرادات",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "(١٨,٠٨٨,٨٢٤)"
+                        ],
+                        "note": "١٧",
+                        "label": "تكلفة الإيرادات"
+                    },
+                    {
+                        "note": null,
+                        "label": "مجمل الربح",
+                        "cells": [
+                            "٢,٤٧٨,١٦٦"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "(٢,١٩٩,٥٦٧)"
+                        ],
+                        "label": "مصروفات عمومية وإدارية",
+                        "note": "١٨"
+                    },
+                    {
+                        "note": null,
+                        "label": "إستهلاك الموجودات الثابتة",
+                        "cells": [
+                            "(۸۹,۷۸۷)"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "-"
+                        ],
+                        "note": null,
+                        "label": "إيرادات أخرى"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "۱۸۸,۸۱۲"
+                        ],
+                        "label": "صافي الربح قبل إحتساب الزكاة"
+                    },
+                    {
+                        "label": "مخصص الزكاة الشرعية",
+                        "cells": [
+                            "(٦٥,٤٢٢)"
+                        ],
+                        "note": "١٦"
+                    },
+                    {
+                        "cells": [
+                            "۱۲۳,۳۹۰"
+                        ],
+                        "note": null,
+                        "label": "صافي الربح بعد إحتساب الزكاة"
+                    }
+                ]
+            },
+            {
+                "type": "paragraph",
+                "text": "تعتبر الإيضاحات المرفقة من جزء لا يتجزء من هذه القوائم المالية",
+                "number": null,
+                "rows": [],
+                "columns": []
+            },
+            {
+                "rows": [],
+                "number": null,
+                "text": "۲",
+                "type": "paragraph",
+                "columns": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 6166,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1462
+    }
+}

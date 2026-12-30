@@ -1,0 +1,22 @@
+{
+    "input": {
+        "readable": true,
+        "issue_date": "2025-12-31",
+        "unified_number": null,
+        "owner_name": null,
+        "expiry_date": null,
+        "activity": "مطاعم",
+        "issue_date_hijri": null,
+        "city": "الرياض",
+        "company_name": "شركة طعم للمطاعم (وهمية)",
+        "is_commercial_registration": true,
+        "registration_number": "1010285084",
+        "legal_form": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1251
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "is_commercial_registration": true,
+        "activity": "التصنيع والتجارة والاستثمار",
+        "company_name": "شركة الأفق الوهمية الصناعية القابضة",
+        "issue_date_hijri": "01\/01\/1440هـ",
+        "city": "الرياض",
+        "issue_date": null,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "owner_name": null,
+        "readable": true,
+        "expiry_date": null,
+        "registration_number": "1010000001",
+        "unified_number": "7000000001"
+    },
+    "usage": {
+        "input": 1190,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2561
+    }
+}

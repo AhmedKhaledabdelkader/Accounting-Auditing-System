@@ -1,0 +1,281 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "rows": [],
+                "number": null,
+                "columns": [],
+                "type": "heading",
+                "text": "مؤسسة لؤلؤة الطب للتجارة"
+            },
+            {
+                "text": "(مؤسسة فردية - سعودية )",
+                "type": "heading",
+                "columns": [],
+                "rows": [],
+                "number": null
+            },
+            {
+                "columns": [],
+                "type": "heading",
+                "text": "الإيضاحات المتممة للقوائم المالية للفترة المالية المنتهية في ٢٠٢٢\/١٢\/٣١م",
+                "number": null,
+                "rows": []
+            },
+            {
+                "rows": [],
+                "number": "٦",
+                "columns": [],
+                "type": "heading",
+                "text": "٦- الذمم المدينة التجارية، بالصافي :"
+            },
+            {
+                "text": null,
+                "type": "table",
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "عملاء",
+                        "cells": [
+                            "١,١٠٧,٨٦٥"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "٧٢٤,٦٢٢"
+                        ],
+                        "note": null,
+                        "label": "موردين دفعات مقدمة"
+                    },
+                    {
+                        "cells": [
+                            "١,٨٣٢,٤٨٧"
+                        ],
+                        "note": null,
+                        "label": "المجموع"
+                    }
+                ],
+                "columns": [
+                    {
+                        "header": "٢٠٢٢م \/ ريال سعودي"
+                    }
+                ],
+                "number": null
+            },
+            {
+                "text": "٧- مصاريف مقدمة وأرصدة مدينة أخرى :",
+                "type": "heading",
+                "number": "٧",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "rows": [
+                    {
+                        "note": null,
+                        "label": "عهد وسلف",
+                        "cells": [
+                            "٢٦,٢١٠"
+                        ]
+                    },
+                    {
+                        "label": "ضريبة القيمة المضافة",
+                        "note": null,
+                        "cells": [
+                            "٢٥,١٩٨"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "٥١,٤٠٨"
+                        ],
+                        "note": null,
+                        "label": "المجموع"
+                    }
+                ],
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٢٠٢٢م \/ ريال سعودي"
+                    }
+                ],
+                "type": "table",
+                "text": null
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "number": "٨",
+                "type": "heading",
+                "text": "٨- نقدية وأرصدة لدى البنوك :"
+            },
+            {
+                "rows": [
+                    {
+                        "note": null,
+                        "cells": [
+                            "٨٢,٧٤٤"
+                        ],
+                        "label": "بنك الرياض"
+                    },
+                    {
+                        "label": "البنك الأهلي التجاري",
+                        "note": null,
+                        "cells": [
+                            "١,٤١٢,٠٢١"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "٢,٢٠٠"
+                        ],
+                        "label": "الصندوق"
+                    },
+                    {
+                        "cells": [
+                            "١,٤٩٦,٩٦٥"
+                        ],
+                        "note": null,
+                        "label": "المجموع"
+                    }
+                ],
+                "text": null,
+                "type": "table",
+                "number": null,
+                "columns": [
+                    {
+                        "header": "٢٠٢٢م \/ ريال سعودي"
+                    }
+                ]
+            },
+            {
+                "rows": [],
+                "columns": [],
+                "text": "٩- مخصص مكافأة نهاية الخدمة:",
+                "type": "heading",
+                "number": "٩"
+            },
+            {
+                "columns": [
+                    {
+                        "header": "٢٠٢٢م \/ ريال سعودي"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "الرصيد بداية السنة",
+                        "note": null,
+                        "cells": [
+                            "."
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "٢٦,٢٥١"
+                        ],
+                        "label": "المكون خلال السنة",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            "."
+                        ],
+                        "note": null,
+                        "label": "المسدد خلال السنة"
+                    },
+                    {
+                        "label": "الرصيد في نهاية السنة",
+                        "note": null,
+                        "cells": [
+                            "٢٦,٢٥١"
+                        ]
+                    }
+                ],
+                "type": "table",
+                "text": null,
+                "number": null
+            },
+            {
+                "rows": [],
+                "number": "١٠",
+                "type": "heading",
+                "text": "١٠- الأطراف ذات العلاقة :",
+                "columns": []
+            },
+            {
+                "number": null,
+                "rows": [],
+                "columns": [],
+                "text": "تعرف الأطراف ذات العلاقة وفقاً للمعيار الدولي للتقرير المالي القسم رقم ٣٣ \"الافصاحات عن الأطراف ذات العلاقة\" على أنها شخص له علاقة أو منشأة لها علاقة بالمنشأة التي تعد قوائمها المالية.",
+                "type": "paragraph"
+            },
+            {
+                "number": null,
+                "columns": [],
+                "type": "paragraph",
+                "text": "عند الإفصاح عن الأطراف ذات العلاقة للمنشأة يتم التقييم وفقاً لجوهر العلاقة وليس لمجرد الشكل القانوني.",
+                "rows": []
+            },
+            {
+                "rows": [],
+                "type": "heading",
+                "text": "مستحق الى اطراف ذات علاقة",
+                "number": null,
+                "columns": []
+            },
+            {
+                "number": null,
+                "rows": [
+                    {
+                        "label": "السيدة \/ فاطمة سامح رمضان الشوا",
+                        "note": null,
+                        "cells": [
+                            "شريك تشغيلي",
+                            "١٥٠,٤٦٣",
+                            "٩,٣٠٥,٩٢٤",
+                            "١٢,٩٧٤,٥١٢",
+                            "-٣,٥١٨,١٢٥"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "الإجمالي",
+                        "cells": [
+                            null,
+                            "١٥٠,٤٦٣",
+                            "٩,٣٠٥,٩٢٤",
+                            "١٢,٩٧٤,٥١٢",
+                            "-٣,٥١٨,١٢٥"
+                        ]
+                    }
+                ],
+                "columns": [
+                    {
+                        "header": "نوع التعامل"
+                    },
+                    {
+                        "header": "الرصيد \/ الافتتاحي"
+                    },
+                    {
+                        "header": "مدين"
+                    },
+                    {
+                        "header": "دائن"
+                    },
+                    {
+                        "header": "الرصيد في ٣١ ديسمبر \/ ٢٠٢٢م"
+                    }
+                ],
+                "text": null,
+                "type": "table"
+            }
+        ]
+    },
+    "usage": {
+        "input": 8838,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 8605
+    }
+}

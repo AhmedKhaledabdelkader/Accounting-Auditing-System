@@ -7,8 +7,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * API messages in Arabic for a client that asks for them (`Accept-Language: ar`, as the pages do): Laravel's validation
- * messages with Arabic field names (lang/ar/validation.php). Other clients keep the default locale. Messages are not part
+ * API messages in the language the client asks for (`Accept-Language: ar` or `en`); without the header, the default
+ * (APP_LOCALE: Arabic, BK-30). Laravel's validation messages with Arabic field names (lang/ar/validation.php). Messages are not part
  * of the API contract; the response shapes don't change.
  */
 class SetLocaleFromHeader
@@ -24,10 +24,21 @@ class SetLocaleFromHeader
     public function handle(Request $request, Closure $next): Response
     {
         // Set on every request, so one request's choice never carries over to the next in the same process.
-        self::$default ??= config('app.locale');
-        $arabic = $request->headers->has('Accept-Language') && $request->getPreferredLanguage(['en', 'ar']) === 'ar';
-        app()->setLocale($arabic ? 'ar' : self::$default);
+        app()->setLocale(self::localeOf($request));
 
         return $next($request);
+    }
+
+    /** The language the request asks for (for answers given before this middleware runs: the rate limits' 429). */
+    public static function localeOf(Request $request): string
+    {
+        self::$default ??= config('app.locale');
+        if (! $request->headers->has('Accept-Language')) {
+            return self::$default;
+        }
+        // The first one the client prefers of the two; a header naming neither keeps the default.
+        $other = self::$default === 'ar' ? 'en' : 'ar';
+
+        return $request->getPreferredLanguage([self::$default, $other]) ?? self::$default;
     }
 }

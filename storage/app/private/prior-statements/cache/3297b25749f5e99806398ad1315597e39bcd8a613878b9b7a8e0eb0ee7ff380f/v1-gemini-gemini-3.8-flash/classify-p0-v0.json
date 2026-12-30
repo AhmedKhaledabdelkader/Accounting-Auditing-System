@@ -1,0 +1,280 @@
+{
+    "input": {
+        "pages": [
+            {
+                "rotation": 0,
+                "printed_page": null,
+                "kind": "cover",
+                "notes": [],
+                "page": 1
+            },
+            {
+                "printed_page": null,
+                "notes": [],
+                "page": 2,
+                "kind": "contents",
+                "rotation": 0
+            },
+            {
+                "rotation": 0,
+                "page": 3,
+                "notes": [],
+                "printed_page": null,
+                "kind": "auditor_report"
+            },
+            {
+                "kind": "auditor_report",
+                "page": 4,
+                "notes": [],
+                "rotation": 0,
+                "printed_page": null
+            },
+            {
+                "rotation": 0,
+                "notes": [],
+                "printed_page": "-1-",
+                "page": 5,
+                "kind": "financial_position"
+            },
+            {
+                "notes": [],
+                "page": 6,
+                "kind": "comprehensive_income",
+                "printed_page": "-2-",
+                "rotation": 0
+            },
+            {
+                "page": 7,
+                "kind": "changes_in_equity",
+                "printed_page": "-3-",
+                "rotation": 0,
+                "notes": []
+            },
+            {
+                "notes": [],
+                "printed_page": "-4-",
+                "rotation": 0,
+                "page": 8,
+                "kind": "cash_flows"
+            },
+            {
+                "notes": [
+                    {
+                        "title": "نبذه عن الشركة و أنشطتها",
+                        "number": "1"
+                    },
+                    {
+                        "number": "2",
+                        "title": "أسس اعداد القوائم المالية"
+                    },
+                    {
+                        "title": "الإطار العام لإعداد القوائم المالية :",
+                        "number": "2.1"
+                    },
+                    {
+                        "number": "2.2",
+                        "title": "الأسس القياس المستخدمة في إعداد القوائم المالية :"
+                    },
+                    {
+                        "title": "العملة الوظيفية وعملة العرض :",
+                        "number": "2.3"
+                    },
+                    {
+                        "number": "3",
+                        "title": "إستخدام التقديرات والإفتراضات والأحكام:"
+                    },
+                    {
+                        "number": "3.1",
+                        "title": "الزكاة :"
+                    },
+                    {
+                        "number": "3.2",
+                        "title": "الالتزامات المحتملة"
+                    },
+                    {
+                        "number": "3.3",
+                        "title": "الاستمرارية"
+                    }
+                ],
+                "page": 9,
+                "kind": "notes",
+                "printed_page": "-5-",
+                "rotation": 0
+            },
+            {
+                "page": 10,
+                "kind": "notes",
+                "printed_page": "-6-",
+                "notes": [
+                    {
+                        "number": "4",
+                        "title": "السياسات المحاسبية الهامة"
+                    },
+                    {
+                        "title": "تصنيف ما هو متداول مقابل ما هو غير متداول",
+                        "number": "4.1"
+                    },
+                    {
+                        "title": "الموجودات",
+                        "number": "4.1.1"
+                    },
+                    {
+                        "title": "المطلوبات",
+                        "number": "4.1.2"
+                    },
+                    {
+                        "number": "4.2",
+                        "title": "قائمة الدخل الشامل وقائمة التدفقات النقدية"
+                    },
+                    {
+                        "number": "4.3",
+                        "title": "النقد ومعادلات النقد"
+                    },
+                    {
+                        "number": "4.4",
+                        "title": "المعاملات بالعملات الأجنبية"
+                    },
+                    {
+                        "number": "4.5",
+                        "title": "الذمم المدينة والأرصدة المدينة الأخرى :"
+                    }
+                ],
+                "rotation": 0
+            },
+            {
+                "printed_page": "-7-",
+                "notes": [
+                    {
+                        "title": "المخصصات:",
+                        "number": "4.6"
+                    },
+                    {
+                        "number": "4.7",
+                        "title": "المعاملات مع الأطراف ذات العلاقة:"
+                    },
+                    {
+                        "number": "4.8",
+                        "title": "مخصص الزكاة الشرعية :"
+                    },
+                    {
+                        "title": "الأدوات المالية",
+                        "number": "4.9"
+                    },
+                    {
+                        "number": "4.9.1",
+                        "title": "الذمم المدينة"
+                    }
+                ],
+                "kind": "notes",
+                "rotation": 0,
+                "page": 11
+            },
+            {
+                "notes": [
+                    {
+                        "number": "5",
+                        "title": "مصاريف مقدمة وأرصدة مدينة أخرى:"
+                    },
+                    {
+                        "title": "الأطراف ذات العلاقة :",
+                        "number": "6"
+                    },
+                    {
+                        "title": "نقدية وأرصدة لدى البنوك :",
+                        "number": "7"
+                    },
+                    {
+                        "number": "8",
+                        "title": "رأس المال:"
+                    },
+                    {
+                        "title": "مخصص الزكاة الشرعية :",
+                        "number": "9"
+                    },
+                    {
+                        "number": "أ",
+                        "title": "احتساب المخصص :"
+                    }
+                ],
+                "kind": "notes",
+                "printed_page": "-8-",
+                "rotation": 0,
+                "page": 12
+            },
+            {
+                "notes": [
+                    {
+                        "title": "وقد كانت حركة مخصص الزكاة كما يلي:-",
+                        "number": "ب"
+                    },
+                    {
+                        "number": "10",
+                        "title": "المصروفات الإدارية والعمومية :"
+                    },
+                    {
+                        "title": "الالتزامات والارتباطات المحتملة :",
+                        "number": "11"
+                    },
+                    {
+                        "title": "الأدوات المالية وإدارة المخاطر:",
+                        "number": "12"
+                    },
+                    {
+                        "number": "12\/1",
+                        "title": "مخاطر الائتمان:"
+                    },
+                    {
+                        "number": "12\/2",
+                        "title": "مخاطر السيولة:"
+                    },
+                    {
+                        "title": "خطر السوق :",
+                        "number": "12\/3"
+                    },
+                    {
+                        "title": "مخاطر سعر الفائدة:",
+                        "number": "12\/4"
+                    },
+                    {
+                        "number": "12\/5",
+                        "title": "مخاطر العملات:"
+                    },
+                    {
+                        "number": "12\/6",
+                        "title": "مخاطر الأسعار:"
+                    }
+                ],
+                "rotation": 0,
+                "kind": "notes",
+                "page": 13,
+                "printed_page": "-9-"
+            },
+            {
+                "rotation": 0,
+                "page": 14,
+                "notes": [
+                    {
+                        "number": "13",
+                        "title": "إدارة رأس المال:"
+                    },
+                    {
+                        "title": "القيمة العادلة للأدوات المالية:",
+                        "number": "14"
+                    },
+                    {
+                        "title": "الموافقة واعتماد القوائم المالية :",
+                        "number": "15"
+                    }
+                ],
+                "kind": "notes",
+                "printed_page": "-10-"
+            }
+        ]
+    },
+    "usage": {
+        "input": 8157,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2586
+    }
+}

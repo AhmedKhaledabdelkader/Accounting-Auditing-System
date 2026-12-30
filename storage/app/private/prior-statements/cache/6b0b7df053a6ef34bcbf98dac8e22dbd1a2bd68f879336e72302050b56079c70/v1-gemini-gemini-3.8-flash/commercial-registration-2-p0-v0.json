@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": "2009-04-15",
+        "legal_form": "Company Limited liability company (One person)",
+        "city": null,
+        "issue_date_hijri": null,
+        "expiry_date": null,
+        "activity": null,
+        "registration_number": null,
+        "is_commercial_registration": true,
+        "unified_number": "7002965197",
+        "readable": true,
+        "company_name": "Loulwa Medicine Company",
+        "owner_name": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 724
+    }
+}

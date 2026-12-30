@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": null,
+        "activity": "للاطلاع على بيانات الأنشطة الرجاء مسح الرمز التجاري",
+        "registration_number": "1010050005",
+        "legal_form": "ذات مسئولية محدودة",
+        "is_commercial_registration": true,
+        "city": "الرياض",
+        "owner_name": null,
+        "readable": true,
+        "company_name": "شركةمصنع ابداع الجوده للاعمال الخشبيه والمعدنيه",
+        "unified_number": "7001490171",
+        "expiry_date": null,
+        "issue_date_hijri": "1403\/08\/17 هـ"
+    },
+    "usage": {
+        "input": 2266,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 915
+    }
+}

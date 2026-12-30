@@ -1,0 +1,22 @@
+{
+    "input": {
+        "partners": [
+            {
+                "percentage": null,
+                "share_value": 10,
+                "name": "تركي ابراهيم عايض القحطاني",
+                "nationality": "السعودية",
+                "shares": 2500
+            }
+        ],
+        "capital": 25000,
+        "share_value": 10,
+        "shares_total": 2500
+    },
+    "usage": {
+        "input": 9456,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 863
+    }
+}

@@ -1,0 +1,66 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "rows": [],
+                "number": null,
+                "text": "قائمة التدفقات النقدية",
+                "type": "heading"
+            },
+            {
+                "text": null,
+                "rows": [
+                    {
+                        "label": "صافي الربح",
+                        "note": null,
+                        "cells": [
+                            "2,719,418.77"
+                        ]
+                    },
+                    {
+                        "label": "صافي النقد من الأنشطة التشغيلية",
+                        "note": null,
+                        "cells": [
+                            "2,719,418.77"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "0"
+                        ],
+                        "label": "صافي النقد من الأنشطة الاستثمارية"
+                    },
+                    {
+                        "label": "صافي النقد من الأنشطة التمويلية",
+                        "note": null,
+                        "cells": [
+                            "0"
+                        ]
+                    },
+                    {
+                        "label": "النقد وما في حكمه في نهاية السنة",
+                        "cells": [
+                            "7,467,109.15"
+                        ],
+                        "note": null
+                    }
+                ],
+                "type": "table",
+                "number": null,
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ]
+            }
+        ]
+    },
+    "usage": {
+        "input": 1923,
+        "cache_write": 0,
+        "cached": 1249,
+        "output": 900
+    }
+}

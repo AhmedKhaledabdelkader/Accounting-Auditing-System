@@ -1,0 +1,32 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "request_id": 800,
+                "index": 222,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": 800,
+                "index": 223
+            },
+            {
+                "request_id": 800,
+                "confident": true,
+                "index": 224
+            },
+            {
+                "confident": true,
+                "index": 225,
+                "request_id": 800
+            }
+        ]
+    },
+    "usage": {
+        "input": 4121,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 891
+    }
+}

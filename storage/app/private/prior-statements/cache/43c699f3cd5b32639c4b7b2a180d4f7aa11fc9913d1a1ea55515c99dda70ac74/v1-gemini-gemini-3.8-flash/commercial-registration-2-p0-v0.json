@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": null,
+        "owner_name": null,
+        "readable": true,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "city": null,
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "unified_number": "7010953227",
+        "issue_date": "2017-11-24",
+        "registration_number": null,
+        "company_name": "شركة التوجه الحديث التجارية",
+        "issue_date_hijri": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 330
+    }
+}

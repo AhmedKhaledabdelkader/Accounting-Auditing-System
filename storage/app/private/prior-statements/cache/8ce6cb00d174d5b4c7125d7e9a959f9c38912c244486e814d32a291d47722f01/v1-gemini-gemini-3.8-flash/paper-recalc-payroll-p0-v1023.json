@@ -1,0 +1,15 @@
+{
+    "input": {
+        "rows": [],
+        "notes": [
+            "المستند المرفق عبارة عن مصادقة بنكية (Bank Confirmation) ولا يحتوي على أي بيانات تخص مطابقة الرواتب مع السداد وكشف حساب البنك أو بيانات الموظفين."
+        ],
+        "trial_balance_total": null
+    },
+    "usage": {
+        "input": 8038,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 733
+    }
+}

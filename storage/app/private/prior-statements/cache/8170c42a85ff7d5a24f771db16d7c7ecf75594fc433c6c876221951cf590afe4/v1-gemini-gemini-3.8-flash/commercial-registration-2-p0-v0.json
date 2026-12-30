@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "خدمات لوجستية",
+        "unified_number": null,
+        "legal_form": null,
+        "city": "الرياض",
+        "owner_name": null,
+        "issue_date": "2025-12-31",
+        "issue_date_hijri": null,
+        "expiry_date": null,
+        "is_commercial_registration": true,
+        "readable": true,
+        "registration_number": "1010182137",
+        "company_name": "شركة مسار للشحن (وهمية)"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 826
+    }
+}

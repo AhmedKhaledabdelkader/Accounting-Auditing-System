@@ -1,0 +1,22 @@
+{
+    "input": {
+        "company_name": null,
+        "legal_form": null,
+        "city": null,
+        "unified_number": null,
+        "is_commercial_registration": false,
+        "owner_name": null,
+        "issue_date": null,
+        "readable": true,
+        "expiry_date": null,
+        "issue_date_hijri": null,
+        "activity": null,
+        "registration_number": null
+    },
+    "usage": {
+        "input": 1772,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 228
+    }
+}

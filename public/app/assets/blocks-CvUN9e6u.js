@@ -1,0 +1,1 @@
+var e=/[؀-ۿ]/,t=e=>(e.match(/[؀-ۿ]/g)??[]).length>=(e.match(/[A-Za-z]/g)??[]).length,n=e=>e.map(e=>e.map(e=>e.text).join(` `)).join(` `),r=e=>e.map(e=>e.type===`text`?e.text:e.type===`table`?n(e.rows):``).join(` `),i=e=>e.replace(/\.[^.]+$/,``);export{n as a,t as i,i as n,r,e as t};

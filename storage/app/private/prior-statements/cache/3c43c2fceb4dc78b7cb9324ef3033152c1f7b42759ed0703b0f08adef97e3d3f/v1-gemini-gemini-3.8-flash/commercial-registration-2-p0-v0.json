@@ -1,0 +1,22 @@
+{
+    "input": {
+        "registration_number": "1010316760",
+        "unified_number": null,
+        "owner_name": null,
+        "activity": "قابضة متنوعة",
+        "is_commercial_registration": true,
+        "city": "الرياض",
+        "legal_form": null,
+        "expiry_date": null,
+        "company_name": "شركة القمم القابضة (وهمية)",
+        "readable": true,
+        "issue_date": "2025-12-31",
+        "issue_date_hijri": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1692
+    }
+}

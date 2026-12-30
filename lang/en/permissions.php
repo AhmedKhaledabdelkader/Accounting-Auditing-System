@@ -10,7 +10,7 @@ return [
     'keys' => [
         'reports' => ['view' => 'View reports', 'create' => 'Create a report', 'edit' => 'Edit a report and save drafts', 'finalize' => 'Issue a final version', 'export' => 'Download statements (Excel, Word, PDF)'],
         'companies' => ['view' => 'View companies', 'manage' => 'Add and edit companies'],
-        'clients' => ['view' => 'View clients, follow their requests and chat with them', 'manage' => 'Add clients and their accounts, request documents and review them', 'delete' => 'Delete a client for good, with their files, company and financial statements'],
+        'clients' => ['view' => 'View clients, follow their requests and chat with them', 'manage' => 'Add clients and their accounts, request documents and review them', 'delete' => 'Delete a client for good, with their files, company and financial statements', 'team' => 'Assign the team of each file (auditor, audit manager, partner)'],
         'portal' => ['use' => 'Sign in to the client portal and upload the requested documents'],
         'classify' => ['view' => 'View classification results', 'run' => 'Upload a trial balance and classify it', 'correct' => 'Correct account classifications'],
         'cache' => ['view' => 'View the classification memory', 'import' => 'Import classified files', 'review' => 'Review and apply mappings', 'delete' => 'Delete from the memory', 'transfer' => 'Export and transfer the memory'],

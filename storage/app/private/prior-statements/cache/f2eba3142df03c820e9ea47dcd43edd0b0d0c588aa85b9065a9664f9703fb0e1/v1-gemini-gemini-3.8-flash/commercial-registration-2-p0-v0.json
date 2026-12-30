@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "تعليم أهلي",
+        "owner_name": null,
+        "unified_number": null,
+        "legal_form": null,
+        "registration_number": "1010229651",
+        "issue_date": "2025-12-31",
+        "issue_date_hijri": null,
+        "is_commercial_registration": true,
+        "readable": true,
+        "company_name": "شركة الفكر للتعليم (وهمية)",
+        "city": "الرياض",
+        "expiry_date": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 780
+    }
+}

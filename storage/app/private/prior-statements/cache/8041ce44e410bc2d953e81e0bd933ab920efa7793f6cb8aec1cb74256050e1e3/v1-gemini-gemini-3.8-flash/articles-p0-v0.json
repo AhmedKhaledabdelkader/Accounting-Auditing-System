@@ -1,0 +1,29 @@
+{
+    "input": {
+        "shares_total": 100,
+        "capital": 500000,
+        "share_value": 5000,
+        "partners": [
+            {
+                "nationality": "السعودية",
+                "share_value": 5000,
+                "shares": 50,
+                "percentage": null,
+                "name": "عبدالرحمن حمد عبدالرحمن المقبل"
+            },
+            {
+                "nationality": "السعودية",
+                "percentage": null,
+                "name": "محمد ابراهيم محمد العبود",
+                "share_value": 5000,
+                "shares": 50
+            }
+        ]
+    },
+    "usage": {
+        "input": 11052,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1140
+    }
+}

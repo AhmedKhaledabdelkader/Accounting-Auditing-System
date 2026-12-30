@@ -1,0 +1,107 @@
+{
+    "input": {
+        "pages": [
+            {
+                "rotation": 0,
+                "printed_page": null,
+                "notes": [],
+                "page": 1,
+                "kind": "cover"
+            },
+            {
+                "rotation": 0,
+                "kind": "contents",
+                "page": 2,
+                "notes": [],
+                "printed_page": null
+            },
+            {
+                "kind": "auditor_report",
+                "rotation": 0,
+                "page": 3,
+                "printed_page": null,
+                "notes": []
+            },
+            {
+                "notes": [],
+                "page": 4,
+                "rotation": 0,
+                "printed_page": null,
+                "kind": "auditor_report"
+            },
+            {
+                "page": 5,
+                "notes": [],
+                "printed_page": null,
+                "kind": "auditor_report",
+                "rotation": 0
+            },
+            {
+                "notes": [],
+                "rotation": 0,
+                "kind": "financial_position",
+                "page": 6,
+                "printed_page": "١"
+            },
+            {
+                "rotation": 0,
+                "page": 7,
+                "printed_page": "٢",
+                "notes": [],
+                "kind": "comprehensive_income"
+            },
+            {
+                "rotation": 90,
+                "notes": [],
+                "printed_page": "۳",
+                "kind": "changes_in_equity",
+                "page": 8
+            },
+            {
+                "rotation": 0,
+                "kind": "cash_flows",
+                "notes": [],
+                "page": 9,
+                "printed_page": "٤"
+            },
+            {
+                "printed_page": "- ٥ -",
+                "rotation": 0,
+                "page": 10,
+                "notes": [
+                    {
+                        "title": "نبذه عن الشركة وأنشطتها",
+                        "number": "١"
+                    },
+                    {
+                        "number": "٢",
+                        "title": "أسس اعداد القوائم المالية"
+                    },
+                    {
+                        "title": "المعايير المحاسبية المطبقة :",
+                        "number": "١\/٢"
+                    },
+                    {
+                        "number": "٢\/٢",
+                        "title": "أسس القياس:-"
+                    },
+                    {
+                        "title": "العملة الوظيفية وعملة العرض :",
+                        "number": "٣\/٢"
+                    },
+                    {
+                        "title": "إستخدام تقديرات وإفتراضات محاسبية مؤثرة",
+                        "number": "٤\/٢"
+                    }
+                ],
+                "kind": "notes"
+            }
+        ]
+    },
+    "usage": {
+        "input": 5933,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 4308
+    }
+}

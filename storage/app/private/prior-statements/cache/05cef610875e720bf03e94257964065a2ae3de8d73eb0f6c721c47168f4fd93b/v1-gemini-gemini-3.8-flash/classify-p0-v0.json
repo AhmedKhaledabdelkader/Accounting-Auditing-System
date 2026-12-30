@@ -1,0 +1,33 @@
+{
+    "input": {
+        "pages": [
+            {
+                "kind": "financial_position",
+                "rotation": 0,
+                "notes": [],
+                "printed_page": null,
+                "page": 1
+            },
+            {
+                "kind": "comprehensive_income",
+                "printed_page": null,
+                "page": 2,
+                "rotation": 0,
+                "notes": []
+            },
+            {
+                "printed_page": null,
+                "kind": "cash_flows",
+                "notes": [],
+                "rotation": 0,
+                "page": 3
+            }
+        ]
+    },
+    "usage": {
+        "input": 2183,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 314
+    }
+}

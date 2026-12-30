@@ -1,0 +1,22 @@
+{
+    "input": {
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "issue_date": "2023-01-23",
+        "unified_number": "7032585262",
+        "activity": null,
+        "expiry_date": null,
+        "registration_number": null,
+        "readable": true,
+        "city": null,
+        "issue_date_hijri": null,
+        "company_name": "شركة بوابة التنمية الطبية شخص واحد",
+        "is_commercial_registration": true,
+        "owner_name": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 491
+    }
+}

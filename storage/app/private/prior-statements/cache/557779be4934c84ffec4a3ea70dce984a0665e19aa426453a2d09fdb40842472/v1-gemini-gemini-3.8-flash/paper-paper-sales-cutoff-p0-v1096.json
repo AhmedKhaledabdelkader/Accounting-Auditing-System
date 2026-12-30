@@ -1,0 +1,15 @@
+{
+    "input": {
+        "notes": [
+            "المستند المقدم (customer_confirmations.xlsx) خاص بمصادقات العملاء ولا يحتوي على أي بيانات تتعلق باختبار قطع المبيعات (Sales Cut-off)."
+        ],
+        "rows": [],
+        "trial_balance_total": null
+    },
+    "usage": {
+        "input": 6392,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1088
+    }
+}

@@ -332,6 +332,24 @@ class MovementSchedulesTest extends TestCase
         $this->assertSame('لا توجد زكاة على السنة (سببها مكتوب في إيضاح الزكاة). حركة مخصص الزكاة: أول السنة 50.00، المكوّن 20.00، المستخدم أو المسدد 40.00، آخر السنة 30.00.', $info[0]['message_ar']);
     }
 
+    /** The loans' recalculation offers the current portion; the accountant still answers it. */
+    public function test_the_current_portion_is_offered_from_the_loans_recalculation(): void
+    {
+        $id = $this->report([
+            $this->account(2, 'قروض طويلة الأجل', ['opening' => -400, 'period' => [100, 50]]),
+            $this->account(4, 'نقدية لدى البنوك', ['opening' => 500, 'period' => [50, 100]]),
+            $this->account(5, 'رأس المال', ['opening' => -100]),
+        ]);
+        $field = fn (array $s) => collect($s['intake'])->firstWhere('key', 'loans.current_portion');
+        $build = fn (array $o) => app(\App\Services\Statements\ReportStatements::class)->build(\App\Models\FinancialReport::find($id), $o);
+
+        $this->assertArrayNotHasKey('default', array_filter($field($build([])), fn ($v) => $v !== null));
+        $with = $build(['loans_non_current' => 230.0]);
+        $this->assertSame([120.0, null, true], [$field($with)['default'], $field($with)['value'], $field($with)['required']]);
+        $this->assertContains('loans.current_portion', $with['required_inputs']);
+        $this->assertArrayNotHasKey('default', array_filter($field($build(['loans_non_current' => 900.0])), fn ($v) => $v !== null));
+    }
+
     public function test_the_loans_note_and_the_current_portion(): void
     {
         $id = $this->report([

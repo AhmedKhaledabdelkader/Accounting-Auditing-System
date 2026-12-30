@@ -1,0 +1,73 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "type": "heading",
+                "text": "قائمة الدخل الشامل",
+                "rows": [],
+                "number": null
+            },
+            {
+                "number": null,
+                "rows": [
+                    {
+                        "label": "الإيرادات",
+                        "note": null,
+                        "cells": [
+                            "18,570,112.86"
+                        ]
+                    },
+                    {
+                        "label": "تكلفة الإيرادات",
+                        "cells": [
+                            "-8,440,116.30"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "label": "مصروفات عمومية وادارية",
+                        "cells": [
+                            "-7,294,201.65"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "126,614.41"
+                        ],
+                        "label": "إيرادات أخرى"
+                    },
+                    {
+                        "label": "مخصص الزكاة",
+                        "note": null,
+                        "cells": [
+                            "-242,990.55"
+                        ]
+                    },
+                    {
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "note": null,
+                        "cells": [
+                            "2,719,418.77"
+                        ]
+                    }
+                ],
+                "text": null,
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ]
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2148
+    }
+}

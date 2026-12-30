@@ -1,0 +1,22 @@
+{
+    "input": {
+        "readable": true,
+        "legal_form": null,
+        "unified_number": null,
+        "issue_date_hijri": null,
+        "issue_date": "2025-12-31",
+        "registration_number": "1010190056",
+        "activity": "تقنية معلومات",
+        "owner_name": null,
+        "company_name": "شركة ابتكار للبرمجيات (وهمية)",
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "city": "الرياض"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1039
+    }
+}

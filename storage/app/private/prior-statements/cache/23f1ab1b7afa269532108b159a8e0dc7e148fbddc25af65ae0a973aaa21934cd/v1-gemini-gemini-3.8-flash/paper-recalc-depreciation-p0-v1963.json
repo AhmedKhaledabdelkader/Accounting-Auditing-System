@@ -1,0 +1,140 @@
+{
+    "input": {
+        "rows": [
+            {
+                "rate": null,
+                "book": 71600,
+                "cost": 179000,
+                "opening": 71600,
+                "bought": "2023-06-01",
+                "additions": null,
+                "name": "أصل 1",
+                "disposals": null,
+                "category": null,
+                "disposal_dep": null
+            },
+            {
+                "bought": "2023-06-01",
+                "opening": 22200,
+                "name": "أصل 2",
+                "rate": null,
+                "category": null,
+                "cost": 111000,
+                "disposal_dep": null,
+                "disposals": null,
+                "additions": null,
+                "book": 77700
+            },
+            {
+                "opening": 0,
+                "name": "أصل 3",
+                "rate": null,
+                "category": null,
+                "disposals": null,
+                "cost": 186000,
+                "disposal_dep": null,
+                "bought": "2023-06-01",
+                "book": 167400,
+                "additions": null
+            },
+            {
+                "book": 34750,
+                "opening": 69500,
+                "name": "أصل 4",
+                "disposal_dep": null,
+                "bought": "2023-06-01",
+                "category": null,
+                "cost": 139000,
+                "rate": null,
+                "disposals": null,
+                "additions": null
+            },
+            {
+                "opening": 0,
+                "category": null,
+                "name": "أصل 5",
+                "disposal_dep": null,
+                "rate": null,
+                "disposals": null,
+                "bought": "2023-06-01",
+                "cost": 33000,
+                "additions": null,
+                "book": 24750
+            },
+            {
+                "disposal_dep": null,
+                "additions": null,
+                "opening": 0,
+                "book": 92000,
+                "category": null,
+                "rate": null,
+                "name": "أصل 6",
+                "cost": 115000,
+                "bought": "2023-06-01",
+                "disposals": null
+            },
+            {
+                "disposals": null,
+                "additions": null,
+                "bought": "2023-06-01",
+                "book": 105300,
+                "rate": null,
+                "disposal_dep": null,
+                "cost": 117000,
+                "name": "أصل 7",
+                "category": null,
+                "opening": 0
+            },
+            {
+                "cost": 166000,
+                "book": 124500,
+                "disposals": null,
+                "disposal_dep": null,
+                "category": null,
+                "rate": null,
+                "name": "أصل 8",
+                "opening": 0,
+                "bought": "2023-06-01",
+                "additions": null
+            },
+            {
+                "disposals": null,
+                "cost": 75000,
+                "additions": null,
+                "bought": "2023-06-01",
+                "disposal_dep": null,
+                "rate": null,
+                "opening": 15000,
+                "category": null,
+                "name": "أصل 9",
+                "book": 45000
+            },
+            {
+                "disposal_dep": null,
+                "book": 52800,
+                "category": null,
+                "opening": 0,
+                "additions": null,
+                "disposals": null,
+                "rate": null,
+                "name": "أصل 10",
+                "cost": 66000,
+                "bought": "2023-06-01"
+            }
+        ],
+        "trial_balance_total": 1387693.44,
+        "notes": [
+            "المستند لا يتضمن عمود البند \/ الفئة (category) وتم تركه فارغاً (null).",
+            "المستند يوضح العمر الإنتاجي بالسنوات بدلاً من نسبة الإهلاك، وبناءً على التعليمات بعدم احتساب أو تقدير أي نسب لم تُذكر صراحة تم ترك نسبة الإهلاك فارغة (null).",
+            "المستند لا يتضمن إضافات أو استبعادات خلال الفترة.",
+            "أرقام الأصول في السجل تتراوح بين FA001 إلى FA010، وتم إدراج اسم الأصل من عمود الوصف كما ورد في المستند.",
+            "إجمالي صافي القيمة الدفترية للأصول الثابتة بميزان المراجعة (حسابات التكلفة ومجمع الاستهلاك 1501 إلى 1510) يبلغ 1,387,693.44 ريال، بينما إجمالي صافي القيمة الدفترية بسجل الأصول يبلغ 795,800.00 ريال، وإجمالي التكلفة بسجل الأصول يبلغ 1,187,000.00 ريال مقابل 2,182,535.36 ريال بميزان المراجعة، مما يشير إلى وجود فروقات تستوجب المطابقة."
+        ]
+    },
+    "usage": {
+        "input": 6734,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 7563
+    }
+}

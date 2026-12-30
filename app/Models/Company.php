@@ -15,6 +15,18 @@ class Company extends Model
 {
     use BelongsToOffice, HasUuids;
 
+    protected static function booted(): void
+    {
+        // An employee who sees only their companies is put on the one they add, as its preparer; else it would vanish as saved.
+        static::created(function (self $company) {
+            $user = auth()->user();
+            if ($user instanceof User && $user->office_id === $company->office_id && $user->seesOnlyAssigned()) {
+                EngagementMember::create(['office_id' => $company->office_id, 'company_id' => $company->id, 'user_id' => $user->id,
+                    'team_role' => 'preparer', 'added_by' => $user->id]);
+            }
+        });
+    }
+
     /** The legal forms a company can have, with their Arabic name (the notes' wording). */
     public const LEGAL_FORMS = ['llc' => 'شركة ذات مسؤولية محدودة', 'sole_proprietorship' => 'مؤسسة فردية'];
 
@@ -71,10 +83,22 @@ class Company extends Model
         return $this->client_name ?: $this->name_ar;
     }
 
-    /** The company of the signed-in office with this registration number (another office's is never found), other than $exceptId. */
-    public static function withRegistration(string $number, ?string $exceptId = null): ?self
+    /**
+     * The company of the signed-in office with any of these numbers as its registration or unified number (BK-23: the old
+     * registration number and the unified 700… one are the same company), other than $exceptId. Another office's is never found.
+     *
+     * @param  string|list<string|null>  $numbers
+     */
+    public static function withRegistration(string|array $numbers, ?string $exceptId = null): ?self
     {
-        return static::where('cr_number', $number)->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->first();
+        $numbers = array_values(array_unique(array_filter(array_map(fn ($n) => trim((string) $n), (array) $numbers), fn ($n) => $n !== '')));
+        if ($numbers === []) {
+            return null;
+        }
+
+        // Also among the office's companies this employee isn't assigned to: the number is still taken.
+        return static::withoutGlobalScope('assigned')->where(fn ($q) => $q->whereIn('cr_number', $numbers)->orWhereIn('unified_number', $numbers))
+            ->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->first();
     }
 
     /** Whether the legal form is known: read from the commercial registration or chosen by the accountant (else it is the default, `llc`, unconfirmed). */

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "activity": "مقاولات",
+        "registration_number": "1010174218",
+        "issue_date_hijri": null,
+        "is_commercial_registration": true,
+        "city": "الرياض",
+        "company_name": "شركة بنيان للمقاولات (وهمية)",
+        "legal_form": null,
+        "issue_date": "2025-12-31",
+        "unified_number": null,
+        "owner_name": null,
+        "expiry_date": null,
+        "readable": true
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1357
+    }
+}

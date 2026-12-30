@@ -59,6 +59,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'preferences' => 'array',
+            'last_login_at' => 'datetime',
         ];
     }
 
@@ -108,8 +109,41 @@ class User extends Authenticatable
         return $this->company_id !== null;
     }
 
-    /** Permissions about the whole site: only the platform office's users hold them (a user with no office is a legacy account). */
-    public const PLATFORM_ONLY = ['roles.manage', 'offices.manage'];
+    /**
+     * Permissions about the whole site: only the platform office's users hold them (a user with no office is a legacy account).
+     * The taxonomy and the classification memory are shared by every office, so an office's owner doesn't change the one or
+     * empty or copy out the other (2026-12-24).
+     */
+    public const PLATFORM_ONLY = ['roles.manage', 'offices.manage', 'taxonomy.manage', 'cache.delete', 'cache.transfer'];
+
+    /** super_admin (the system's owner) | office_owner | employee | client: which dashboard is theirs. */
+    public function accountType(): string
+    {
+        return match (true) {
+            $this->isClient() => 'client',
+            $this->hasPermission('offices.manage') => 'super_admin',
+            $this->isAdmin() => 'office_owner',
+            default => 'employee',
+        };
+    }
+
+    /**
+     * An employee who sees only the companies whose team they are on: the office asks for it (offices.assigned_only) and they
+     * are neither its administrator nor one who assigns teams (clients.team: the manager and the partner see every file).
+     */
+    public function seesOnlyAssigned(): bool
+    {
+        return $this->office_id !== null && ! $this->isClient() && $this->office?->assigned_only && ! $this->isAdmin() && ! $this->hasPermission('clients.team');
+    }
+
+    /** Signed out everywhere: their API keys and (kept in the database) their sessions. After a new password, or when disabled. */
+    public function signOutEverywhere(): void
+    {
+        $this->tokens()->delete();
+        if (config('session.driver') === 'database') {
+            \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))->where('user_id', $this->id)->delete();
+        }
+    }
 
     /** Whether the user may do this (an active user whose role has the permission). */
     public function hasPermission(string $permission): bool

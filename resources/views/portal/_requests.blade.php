@@ -40,9 +40,18 @@
             <span class="pill {{ $statusClass[$r->status] }}">{{ __("portal.status.{$r->status}") }}</span>
             @if ($r->format)<span class="pill">{{ __("portal.format.{$r->format}") }}</span>@endif
             @if ($r->optional)<span class="pill">{{ __('portal.optional') }}</span>@endif
+            {{-- The audit program's areas the document is evidence for (step 14): for the office only. --}}
+            @if ($office)
+              @foreach (App\Services\Audit\AuditProcedures::areasOf($r) as $pa)
+                <a class="pill info" data-procedure-area="{{ $pa['key'] }}" href="{{ route('clients.file.procedures', [$company, 'year' => $r->year, 'area' => $pa['key']]) }}#area-{{ $pa['key'] }}" title="{{ __('audit_plan.procedures.title') }}">{{ $pa['code'] }} {{ $pa['title'] }}</a>
+              @endforeach
+            @endif
           </div>
           @if ($r->status === App\Models\DocumentRequest::RETURNED && $r->note)
             <div class="note-return"><b>{{ __('portal.returned_note') }}</b>{{ $r->note }}</div>
+          @endif
+          @if ($r->letter && config("letters.letters.{$r->letter}"))
+            <p class="letter-dl" data-request-letter="{{ $r->letter }}" style="margin:6px 0"><a class="btn ghost small" href="{{ $office ? route('clients.requests.letter', [$company, $r]) : route('portal.requests.letter', $r) }}">⬇ {{ __('letters.download_request') }}</a></p>
           @endif
           @if ($r->instructions)
             <details class="paper-help"><summary>{{ __('portal.paper.instructions_title') }}</summary><p style="white-space:pre-line;margin:6px 0">{{ $r->instructions }}</p></details>

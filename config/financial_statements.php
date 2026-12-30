@@ -22,6 +22,77 @@ return [
     // Whole riyals (Q27): the most a total's rounding difference may be to go on a line under it (WholeRiyals); above it
     // the check is an error.
     'rounding_limit' => (float) env('FS_ROUNDING_LIMIT', 5),
+    // This year's opening balance against last year's closing figure (OpeningCheck): a difference BELOW this, in whole riyals, is
+    // accepted (rounding, halalas): shown as accepted, never a warning, never a page read again. The accountant's rule: under 3 riyals.
+    // The statements' checks (balance sheet balance, cash vs the cash flows, note tables vs their lines, movements vs balances,
+    // the prior file's totals): a difference BELOW this many riyals is rounding and accepted, never an error. The accountant's
+    // rule: under 2 riyals.
+    'difference_tolerance' => (float) env('FS_DIFFERENCE_TOLERANCE', 2),
+
+    // Merging this year's accounts into last year's note lines by meaning (PriorNoteItems::place, after the name, amount
+    // and words): an account goes on the one line of last year's note of its family (the first family whose pattern its
+    // name, else its class, matches), or of its family's `falls_to` when its own has no line; never when two lines share
+    // the family. A small account still on no line (at most `misc_share` of the note) goes on last year's «متنوعة»
+    // / «أخرى» line when the note has one. Order matters: the first match wins.
+    'note_merge' => [
+        'misc_share' => 0.05,
+        'families' => [
+            'social_insurance' => ['pattern' => '/(تأمينات|تامينات|التأمينات|التامينات)\s*(ال)?اجتماعي|المؤسسة العامة للتأمينات/u', 'falls_to' => 'salaries'],
+            'medical'          => ['pattern' => '/(تأمين|تامين|التأمين|التامين)\s*(ال)?طبي|علاج|رعاية\s*طبي/u', 'falls_to' => 'insurance'],
+            'eosb'             => ['pattern' => '/نهاي[ةه]\s*(ال)?خدم[ةه]/u', 'falls_to' => 'salaries'],
+            'travel'           => ['pattern' => '/سفر|تذاكر|طيران|انتقالات/u'],
+            'government'       => ['pattern' => '/حكومي|رسوم|تراخيص|ترخيص|جوازات|إقام[ةه]|اقام[ةه]|إقامات|اقامات|تأشير|تاشير|مكتب\s*العمل|بلدي[ةه]|غرف[ةه]\s*تجاري|قوى\s*عامل/u'],
+            'housing'          => ['pattern' => '/سكن/u', 'falls_to' => 'salaries'],
+            'salaries'         => ['pattern' => '/رواتب|أجور|اجور|مرتبات|بدلات|مكافآت|مكافات|حوافز|عمال[ةه]/u'],
+            'insurance'        => ['pattern' => '/تأمين|تامين/u'],
+            'rent'             => ['pattern' => '/إيجار|ايجار/u'],
+            'utilities'        => ['pattern' => '/كهرباء|مياه|غاز|وقود|محروقات|بنزين|ديزل/u'],
+            'communications'   => ['pattern' => '/هاتف|اتصالات|انترنت|إنترنت|بريد|شحن|جوال|تلفون|تليفون/u'],
+            'professional'     => ['pattern' => '/أتعاب|اتعاب|استشار|قانوني|محاما[ةه]|تدقيق/u'],
+            'office'           => ['pattern' => '/قرطاسي|مطبوعات|(أدوات|ادوات|مهمات)\s*مكتبي|ضياف|استقبال|بوفي|نظاف/u'],
+            'maintenance'      => ['pattern' => '/صيان[ةه]|إصلاح|اصلاح/u'],
+            'bank_charges'     => ['pattern' => '/بنكي|عمولات\s*(ال)?بنك|(مصاريف|مصروفات)\s*(ال)?بنك/u'],
+            'marketing'        => ['pattern' => '/دعاي[ةه]|إعلان|اعلان|تسويق/u'],
+            'depreciation'     => ['pattern' => '/إهلاك|اهلاك|استهلاك/u'],
+            'vat'              => ['pattern' => '/(ال)?قيم[ةه]\s*(ال)?مضاف/u'],
+            'supplier_advances' => ['pattern' => '/دفعات\s*مقدم[ةه]?\s*(لل|ل)?موردين|موردين\s*دفعات|مقدم[ةه]\s*(لل|ل)?موردين/u'],
+            'prepaid'          => ['pattern' => '/مدفوع[ةه]?\s*مقدم|مقدما|مقدماً/u'],
+            'advances'         => ['pattern' => '/ع[ُ]?هد|عهد[ةه]|س[ُ]?لف/u'],
+            'misc'             => ['pattern' => '/متنوع|متفرق|أخرى|اخرى/u'],
+        ],
+    ],
+
+    // A PPE category's useful life when last year's statements don't give it and the year's depreciation doesn't imply
+    // one (fully depreciated, or nothing charged): the usual life of its kind, in years, flagged for the accountant
+    // (check useful_life_estimated). By the note's category, else by the printed name's words, else `other`.
+    'useful_life_defaults' => [
+        'categories' => ['buildings' => 20, 'machinery' => 10, 'furniture' => 10, 'computers' => 4, 'vehicles' => 4],
+        'words' => [
+            '/مبان|مباني|إنشاءات|انشاءات/u' => 20,
+            '/سيار|مركب|نقل|شاحن/u' => 4,
+            '/حاسب|كمبيوتر|كومبيوتر|برامج/u' => 4,
+            '/أثاث|اثاث|مفروشات|ديكور|تركيبات/u' => 10,
+            '/مكيف|تكييف|كهربائ/u' => 5,
+            '/آلات|الات|معدات/u' => 10,
+        ],
+        'other' => 5,
+    ],
+    // What is usual for each kind of asset, [min, max] years (2026-12-08): a life outside is said to the auditor (check
+    // useful_life_unreasonable), with the life it would be had a depreciation rate been written as years.
+    'useful_life_bounds' => [
+        'categories' => ['buildings' => [10, 50], 'machinery' => [3, 25], 'furniture' => [3, 15], 'computers' => [2, 10], 'vehicles' => [3, 10]],
+        'words' => [
+            '/مبان|مباني|إنشاءات|انشاءات/u' => [10, 50],
+            '/حاسب|كمبيوتر|كومبيوتر|برامج|أجهزة\s*إلكترون|اجهزة\s*الكترون/u' => [2, 10],
+            '/سيار|مركب|نقل|شاحن/u' => [3, 10],
+            '/أثاث|اثاث|مفروشات|ديكور|تركيبات/u' => [3, 15],
+            '/مكيف|تكييف|كهربائ/u' => [3, 15],
+            '/آلات|الات|معدات|عدد|أدوات|ادوات/u' => [2, 25],
+            '/تحسين|تحسينات|مأجور/u' => [2, 30],
+        ],
+        'other' => [1, 50],
+    ],
+    'opening_tolerance' => (float) env('FS_OPENING_TOLERANCE', 3),
     // The calculated zakat and income tax are charged into the statements by themselves (the zakat step can take one out). Tests of the
     // older flows switch it off (phpunit.xml); the auto-charge tests switch it on.
     'auto_charge' => (bool) env('FS_AUTO_CHARGE', true),
@@ -39,6 +110,11 @@ return [
         'max_pages' => (int) env('PRIOR_PDF_MAX_PAGES', 150),
         // The AI's answers, kept by the file's content (PriorPdf\Llm): reading the same file again pays only for what is new.
         'cache'     => env('PRIOR_PDF_CACHE', storage_path('app/private/prior-statements/cache')),
+        // The AI that reads the PDF, when not the classifier's (CLASSIFIER_PROVIDER and its model): a dense notes page (a
+        // wide PPE table) needs a strong model; a «lite» one drops rows. Empty = the classifier's. The provider's own key
+        // (classification.providers) is used. E.g. PRIOR_PDF_PROVIDER=anthropic, PRIOR_PDF_MODEL=claude-sonnet-5.
+        'provider'  => env('PRIOR_PDF_PROVIDER'),
+        'model'     => env('PRIOR_PDF_MODEL'),
     ],
 
     'templates' => [
@@ -56,7 +132,7 @@ return [
                 'sofp.inventory'                          => ['label_ar' => 'المخزون', 'side' => 'debit'],
                 'sofp.contract_assets'                    => ['label_ar' => 'أصول العقود (إيرادات غير مفوترة)', 'side' => 'debit'],
                 'sofp.trade_receivables'                  => ['label_ar' => 'الذمم التجارية المدينة', 'side' => 'debit'],
-                'sofp.prepayments_other_receivables'      => ['label_ar' => 'مصاريف مقدمة وأرصدة مدينة أخرى', 'side' => 'debit'],
+                'sofp.prepayments_other_receivables'      => ['label_ar' => 'مصروفات مدفوعة مقدماً وأرصدة مدينة أخرى', 'side' => 'debit'],
                 'sofp.amortised_cost_current'             => ['label_ar' => 'استثمارات بالتكلفة المطفأة (متداولة)', 'side' => 'debit'],
                 'sofp.due_from_related_parties'           => ['label_ar' => 'مستحق من أطراف ذات علاقة', 'side' => 'debit'],
                 'sofp.murabaha_deposits'                  => ['label_ar' => 'ودائع مرابحة لأجل لدى البنوك', 'side' => 'debit'],
@@ -66,26 +142,26 @@ return [
                 'sofp.other_reserves'                     => ['label_ar' => 'احتياطيات أخرى', 'side' => 'credit'],
                 'sofp.retained_earnings'                  => ['label_ar' => 'أرباح (خسائر) مبقاة', 'side' => 'credit'],
                 'sofp.partners_current_equity'            => ['label_ar' => 'الحسابات الجارية للشركاء', 'side' => 'credit'],
-                'sofp.murabaha_loans_non_current'         => ['label_ar' => 'قروض عقود مرابحة', 'side' => 'credit'],
+                'sofp.murabaha_loans_non_current'         => ['label_ar' => 'تمويل مرابحة', 'side' => 'credit'],
                 'sofp.lease_liabilities_non_current'      => ['label_ar' => 'التزامات عقود الإيجار (غير متداولة)', 'side' => 'credit'],
-                'sofp.employee_benefits'                  => ['label_ar' => 'مخصص التزامات منافع الموظفين', 'side' => 'credit'],
+                'sofp.employee_benefits'                  => ['label_ar' => 'التزامات منافع الموظفين', 'side' => 'credit'],
                 'sofp.due_to_related_parties_non_current' => ['label_ar' => 'مستحق لأطراف ذات علاقة طويلة الأجل', 'side' => 'credit'],
                 'sofp.trade_payables'                     => ['label_ar' => 'ذمم تجارية دائنة', 'side' => 'credit'],
-                'sofp.murabaha_loans_current'             => ['label_ar' => 'قروض عقود مرابحة وأقساط قروض قصيرة الأجل', 'side' => 'credit'],
+                'sofp.murabaha_loans_current'             => ['label_ar' => 'تمويل مرابحة وأقساط قروض قصيرة الأجل', 'side' => 'credit'],
                 'sofp.lease_liabilities_current'          => ['label_ar' => 'التزامات عقود الإيجار (الجزء المتداول)', 'side' => 'credit'],
                 'sofp.bank_overdraft'                     => ['label_ar' => 'سحب على المكشوف', 'side' => 'credit'],
                 'sofp.contract_liabilities'               => ['label_ar' => 'التزامات العقود (إيرادات مؤجلة) - الجزء المتداول', 'side' => 'credit'],
                 'sofp.dividends_payable'                  => ['label_ar' => 'دائنو توزيعات أرباح (توزيعات أرباح مستحقة)', 'side' => 'credit'],
-                'sofp.accruals_other_payables'            => ['label_ar' => 'مصاريف مستحقة وأرصدة دائنة أخرى', 'side' => 'credit'],
+                'sofp.accruals_other_payables'            => ['label_ar' => 'مصروفات مستحقة وأرصدة دائنة أخرى', 'side' => 'credit'],
                 'sofp.due_to_related_parties'             => ['label_ar' => 'مستحق لأطراف ذات علاقة', 'side' => 'credit'],
                 'sofp.partners_current_liability'         => ['label_ar' => 'الحسابات الجارية للشركاء', 'side' => 'credit'],
                 'sofp.zakat_provision'                    => ['label_ar' => 'مخصص الزكاة', 'side' => 'credit'],
                 'sofp.income_tax_provision'               => ['label_ar' => 'مخصص ضريبة الدخل', 'side' => 'credit'],
                 'sofp.other_provisions'                   => ['label_ar' => 'مخصصات أخرى', 'side' => 'credit'],
 
-                'is.revenue'                   => ['label_ar' => 'إيرادات النشاط', 'side' => 'credit'],
-                'is.cost_of_revenue'           => ['label_ar' => 'تكلفة النشاط', 'side' => 'debit'],
-                'is.selling_marketing'         => ['label_ar' => 'مصاريف البيع والتسويق', 'side' => 'debit'],
+                'is.revenue'                   => ['label_ar' => 'الإيرادات', 'side' => 'credit'],
+                'is.cost_of_revenue'           => ['label_ar' => 'تكلفة الإيرادات', 'side' => 'debit'],
+                'is.selling_marketing'         => ['label_ar' => 'مصروفات البيع والتسويق', 'side' => 'debit'],
                 'is.general_admin'             => ['label_ar' => 'المصروفات العمومية والإدارية', 'side' => 'debit'],
                 'is.depreciation'              => ['label_ar' => 'مصروف الإهلاك', 'side' => 'debit'],
                 'is.amortisation'              => ['label_ar' => 'مصروف الإطفاء', 'side' => 'debit'],   // separate lines (R5)
@@ -96,7 +172,7 @@ return [
                 'is.finance_cost'              => ['label_ar' => 'تكاليف التمويل', 'side' => 'debit'],
                 'is.dividend_income'           => ['label_ar' => 'توزيعات أرباح من أدوات حقوق الملكية', 'side' => 'credit'],
                 'is.share_of_associates'       => ['label_ar' => 'الحصة في نتائج شركات زميلة ومشروعات مشتركة', 'side' => 'credit'],
-                'is.zakat'                     => ['label_ar' => 'الزكاة الشرعية', 'side' => 'debit'],
+                'is.zakat'                     => ['label_ar' => 'مصروف الزكاة', 'side' => 'debit'],
                 'is.income_tax'                => ['label_ar' => 'ضريبة الدخل', 'side' => 'debit'],
             ],
 
@@ -127,49 +203,13 @@ return [
                 'إيرادات النشاط'          => 'is.revenue',
                 'إيرادات أخرى'            => 'is.other_income',
                 'ارباح و خسائر رأسمالية'  => 'is.other_income',
-                'تكلفة البضاعة المباعة'   => 'is.cost_of_revenue',   // periodic opening / closing stock too (Q32)
+                'تكلفة الإيرادات'   => 'is.cost_of_revenue',   // periodic opening / closing stock too (Q32)
 
-                'اجور و رواتب و مافي حكمها'      => ['function' => 'general_admin'],
-                'سكن العاملين'                   => ['function' => 'general_admin'],
-                'مصروفات تعبئة وتغليف'           => ['function' => 'general_admin'],
-                'مصروفات السلامة'                => ['function' => 'general_admin'],
-                'غرامات ومخالفات'                => ['function' => 'other'],
-                'تأمينات اجتماعية'               => ['function' => 'general_admin'],
-                'مكافآت وحوافز العاملين'         => ['function' => 'general_admin'],
-                'إيجارات'                        => ['function' => 'general_admin'],
-                'كهرباء ومياه وغاز'              => ['function' => 'general_admin'],
-                'اتصالات وإنترنت'                => ['function' => 'general_admin'],
-                'صيانة وإصلاحات'                 => ['function' => 'general_admin'],
-                'وقود ومحروقات'                  => ['function' => 'general_admin'],
-                'نقل وانتقالات'                  => ['function' => 'general_admin'],
-                'مهمات وأدوات مكتبية'            => ['function' => 'general_admin'],
-                'دعاية وإعلان'                   => ['function' => 'selling'],
-                'تسويق ومبيعات'                  => ['function' => 'selling'],
-                'عمولات بيع'                     => ['function' => 'selling'],
-                'سفر وإقامة'                     => ['function' => 'general_admin'],
-                'تدريب وتأهيل'                   => ['function' => 'general_admin'],
-                'مصروفات بريد وشحن'              => ['function' => 'general_admin'],
-                'مصروفات تأمين'                  => ['function' => 'general_admin'],
-                'كهرباء ومياه المقر الإداري'     => ['function' => 'general_admin'],
-                'أتعاب مهنية واستشارات'          => ['function' => 'general_admin'],
-                'أتعاب مراجعة ومحاسبة'           => ['function' => 'general_admin'],
-                'مصروفات قانونية'                => ['function' => 'general_admin'],
-                'قرطاسية ومطبوعات'               => ['function' => 'general_admin'],
-                'ضيافة واستقبال'                 => ['function' => 'general_admin'],
-                'اشتراكات وبرامج'                => ['function' => 'general_admin'],
-                'مصروفات بنكية'                  => ['function' => 'general_admin'],
-                'رسوم وتراخيص'                   => ['function' => 'general_admin'],
-                'مصروفات متنوعة'                 => ['function' => 'other'],
-                'فوائد قروض'                     => ['function' => 'finance'],
-                'فوائد تسهيلات ائتمانية'         => ['function' => 'finance'],
-                'عمولات تمويلية'                 => ['function' => 'finance'],
-                'مصروفات تمويلية'                => ['function' => 'finance'],
-                'إهلاك الأصول الثابتة'           => ['function' => 'depreciation'],
-                'إهلاك المباني'                  => ['function' => 'depreciation'],
-                'إهلاك الآلات والمعدات'          => ['function' => 'depreciation'],
-                'إهلاك السيارات'                 => ['function' => 'depreciation'],
-                'إهلاك الأثاث والتجهيزات'        => ['function' => 'depreciation'],
-                'إهلاك أجهزة الكمبيوتر'          => ['function' => 'depreciation'],
+                'المصروفات الإدارية والعمومية'        => ['function' => 'general_admin'],
+                'المصروفات البيعية والتوزيعية'        => ['function' => 'selling'],
+                'مصروفات أخرى'                  => ['function' => 'other'],
+                'تكاليف التمويل'                    => ['function' => 'finance'],
+                'استهلاك ممتلكات وآلات ومعدات'       => ['function' => 'depreciation'],
                 'إطفاء الأصول غير الملموسة'      => ['function' => 'amortisation'],
                 'خسائر وانخفاض قيمة'             => ['function' => 'other'],
                 'مصروف الزكاة الشرعية'           => 'is.zakat',
@@ -200,7 +240,43 @@ return [
                 ['main_class' => 'النقد ومافي حكمه', 'side' => 'credit', 'line' => 'sofp.bank_overdraft'],              // Q25
                 ['main_class' => 'اطراف ذات علاقة مدينة', 'side' => 'credit', 'line' => 'sofp.due_to_related_parties'],
                 ['main_class' => 'اطراف ذات علاقة دائنة', 'side' => 'debit', 'line' => 'sofp.due_from_related_parties'],
+                // 2026-12-13 (تقرير الفحص #10): a balance on the wrong side is reclassified by itself, not left as a «why?»:
+                // a supplier with a debit balance is an advance to suppliers; a customer with a credit balance is an advance
+                // from customers (a contract liability); a partner's current account with a debit balance is due from him.
+                ['main_class' => 'الذمم الدائنة التجارية', 'side' => 'debit', 'line' => 'sofp.prepayments_other_receivables'],
+                ['main_class' => 'الذمم المدينة التجارية', 'side' => 'credit', 'line' => 'sofp.contract_liabilities'],
+                ['main_class' => null, 'sub_class' => 'جاري الشريك', 'side' => 'debit', 'line' => 'sofp.due_from_related_parties'],
             ],
+
+            // 2026-12-20 (the accountant: «مدخليش المدين مع الدائن و العكس صحيح كل واحد يبقي لوحده»; the office's approved
+            // statements of التوجه الحديث 2025): no balance-sheet line nets a debit against a credit. An account whose balance is
+            // the other side of its line's goes, by itself, to the line of that side (after the side rules above): a supplier in
+            // debit is an advance to suppliers, a customer in credit an advance from customers, a related party by its side, an
+            // accrual in debit another receivable. Never a contra account (an allowance for doubtful debts, accumulated
+            // depreciation): it is deducted on its own line, as the statements print «يخصم: مخصص ديون مشكوك في تحصيلها».
+            'opposite_lines' => [
+                'sofp.trade_receivables'                  => 'sofp.contract_liabilities',
+                'sofp.contract_assets'                    => 'sofp.contract_liabilities',
+                'sofp.prepayments_other_receivables'      => 'sofp.accruals_other_payables',
+                'sofp.due_from_related_parties'           => 'sofp.due_to_related_parties',
+                'sofp.cash'                               => 'sofp.bank_overdraft',
+                'sofp.murabaha_deposits'                  => 'sofp.bank_overdraft',
+                'sofp.trade_payables'                     => 'sofp.prepayments_other_receivables',
+                'sofp.accruals_other_payables'            => 'sofp.prepayments_other_receivables',
+                'sofp.contract_liabilities'               => 'sofp.trade_receivables',
+                'sofp.due_to_related_parties'             => 'sofp.due_from_related_parties',
+                'sofp.due_to_related_parties_non_current' => 'sofp.due_from_related_parties',
+                'sofp.partners_current_liability'         => 'sofp.due_from_related_parties',
+                'sofp.bank_overdraft'                     => 'sofp.cash',
+                'sofp.zakat_provision'                    => 'sofp.prepayments_other_receivables',
+                'sofp.income_tax_provision'               => 'sofp.prepayments_other_receivables',
+                'sofp.dividends_payable'                  => 'sofp.prepayments_other_receivables',
+            ],
+
+            // 2026-12-20: a contra account larger than its line (an allowance for doubtful debts above the customers' balances)
+            // leaves the line at nil; its excess is a credit and is presented on the credit side, here, never as an asset in
+            // brackets. A warning asks for the adjusting entry (LineMapper::capContras, ReportChecks contra_excess).
+            'contra_excess_line' => 'sofp.other_provisions',
 
             // Function → line (expenses by function, Q4).
             'functions' => [
@@ -254,7 +330,8 @@ return [
                     ],
                     'transfers_from' => 'cwip',
                     'revaluation' => true,   // the revaluation model: the year's surplus (OCI) is a row of the note
-                    'charge' => ['main_classes' => ['إهلاك الأصول الثابتة', 'إهلاك المباني', 'إهلاك الآلات والمعدات', 'إهلاك السيارات', 'إهلاك الأثاث والتجهيزات', 'إهلاك أجهزة الكمبيوتر']]],
+                    'charge' => ['main_classes' => ['استهلاك ممتلكات وآلات ومعدات'], 'categories' => ['إهلاك المباني' => 'buildings', 'إهلاك الآلات والمعدات' => 'machinery',
+                        'إهلاك السيارات' => 'vehicles', 'إهلاك الأثاث والتجهيزات' => 'furniture', 'إهلاك أجهزة الكمبيوتر' => 'computers']]],
                 'intangible_assets' => ['kind' => 'asset', 'line' => 'sofp.intangible_assets',
                     'categories' => ['software' => ['برمجيات وتراخيص'], 'licences' => [], 'other' => ['علامات تجارية', 'شهرة']],
                     'charge' => ['main_classes' => ['إطفاء الأصول غير الملموسة']]],
@@ -267,7 +344,8 @@ return [
                     'charge' => ['main_classes' => ['مصروف الزكاة الشرعية']]],
                 'other_provisions' => ['kind' => 'provision', 'line' => 'sofp.other_provisions', 'increase' => 'charge', 'decrease' => 'used',
                     'charge' => ['tag' => 'provision_charge']],
-                'receivables_impairment' => ['kind' => 'provision', 'sub_classes' => ['مخصص ديون مشكوك في تحصيلها'], 'increase' => 'charge', 'decrease' => 'written_off',
+                // `note_line`: the line whose note in last year's statements prints its movement (2026-12-21: it was never read).
+                'receivables_impairment' => ['kind' => 'provision', 'sub_classes' => ['مخصص ديون مشكوك في تحصيلها'], 'note_line' => 'sofp.trade_receivables', 'increase' => 'charge', 'decrease' => 'written_off',
                     'charge' => ['sub_classes' => ['مصروف ديون مشكوك في تحصيلها']], 'reversal' => ['sub_classes' => ['رد خسائر الانخفاض']]],
                 'dividends_payable' => ['kind' => 'provision', 'line' => 'sofp.dividends_payable', 'increase' => 'declared', 'decrease' => 'paid', 'counterpart' => false],
 
@@ -297,37 +375,37 @@ return [
             // An `input` row is a user-entered figure (OCI). The comparatives come with a later step.
             'statements' => [
                 'financial_position' => [
-                    ['heading' => 'الأصول'],
-                    ['heading' => 'الأصول غير المتداولة'],
+                    ['heading' => 'الموجودات'],
+                    ['heading' => 'الموجودات غير المتداولة'],
                     'sofp.ppe', 'sofp.other_assets', 'sofp.investment_property', 'sofp.intangible_assets', 'sofp.associates', 'sofp.fvoci_investments', 'sofp.amortised_cost_non_current',
-                    ['total' => 'sofp.total_non_current_assets', 'label_ar' => 'إجمالي الأصول غير المتداولة',
+                    ['total' => 'sofp.total_non_current_assets', 'label_ar' => 'إجمالي الموجودات غير المتداولة',
                         'sum' => ['sofp.ppe', 'sofp.other_assets', 'sofp.investment_property', 'sofp.intangible_assets', 'sofp.associates', 'sofp.fvoci_investments', 'sofp.amortised_cost_non_current']],
-                    ['heading' => 'الأصول المتداولة'],
+                    ['heading' => 'الموجودات المتداولة'],
                     'sofp.inventory', 'sofp.contract_assets', 'sofp.trade_receivables', 'sofp.prepayments_other_receivables', 'sofp.amortised_cost_current',
                     'sofp.due_from_related_parties', 'sofp.murabaha_deposits', 'sofp.cash',
-                    ['total' => 'sofp.total_current_assets', 'label_ar' => 'إجمالي الأصول المتداولة',
+                    ['total' => 'sofp.total_current_assets', 'label_ar' => 'إجمالي الموجودات المتداولة',
                         'sum' => ['sofp.inventory', 'sofp.contract_assets', 'sofp.trade_receivables', 'sofp.prepayments_other_receivables', 'sofp.amortised_cost_current',
                             'sofp.due_from_related_parties', 'sofp.murabaha_deposits', 'sofp.cash']],
-                    ['total' => 'sofp.total_assets', 'label_ar' => 'إجمالي الأصول', 'sum' => ['sofp.total_non_current_assets', 'sofp.total_current_assets']],
-                    ['heading' => 'حقوق الملكية والالتزامات'],
+                    ['total' => 'sofp.total_assets', 'label_ar' => 'إجمالي الموجودات', 'sum' => ['sofp.total_non_current_assets', 'sofp.total_current_assets']],
+                    ['heading' => 'حقوق الملكية والمطلوبات'],
                     ['heading' => 'حقوق الملكية'],
                     'sofp.share_capital', 'sofp.statutory_reserve', 'sofp.other_reserves', 'sofp.retained_earnings', 'sofp.partners_current_equity',
                     ['total' => 'sofp.total_equity', 'label_ar' => 'إجمالي حقوق الملكية',
                         'sum' => ['sofp.share_capital', 'sofp.statutory_reserve', 'sofp.other_reserves', 'sofp.retained_earnings', 'sofp.partners_current_equity']],
-                    ['heading' => 'الالتزامات غير المتداولة'],
+                    ['heading' => 'المطلوبات غير المتداولة'],
                     'sofp.murabaha_loans_non_current', 'sofp.lease_liabilities_non_current', 'sofp.employee_benefits', 'sofp.due_to_related_parties_non_current',
-                    ['total' => 'sofp.total_non_current_liabilities', 'label_ar' => 'إجمالي الالتزامات غير المتداولة',
+                    ['total' => 'sofp.total_non_current_liabilities', 'label_ar' => 'إجمالي المطلوبات غير المتداولة',
                         'sum' => ['sofp.murabaha_loans_non_current', 'sofp.lease_liabilities_non_current', 'sofp.employee_benefits', 'sofp.due_to_related_parties_non_current']],
-                    ['heading' => 'الالتزامات المتداولة'],
+                    ['heading' => 'المطلوبات المتداولة'],
                     'sofp.trade_payables', 'sofp.murabaha_loans_current', 'sofp.lease_liabilities_current', 'sofp.bank_overdraft', 'sofp.contract_liabilities',
                     'sofp.dividends_payable', 'sofp.accruals_other_payables', 'sofp.due_to_related_parties', 'sofp.partners_current_liability',
                     'sofp.zakat_provision', 'sofp.income_tax_provision', 'sofp.other_provisions',
-                    ['total' => 'sofp.total_current_liabilities', 'label_ar' => 'إجمالي الالتزامات المتداولة',
+                    ['total' => 'sofp.total_current_liabilities', 'label_ar' => 'إجمالي المطلوبات المتداولة',
                         'sum' => ['sofp.trade_payables', 'sofp.murabaha_loans_current', 'sofp.lease_liabilities_current', 'sofp.bank_overdraft', 'sofp.contract_liabilities',
                             'sofp.dividends_payable', 'sofp.accruals_other_payables', 'sofp.due_to_related_parties', 'sofp.partners_current_liability',
                             'sofp.zakat_provision', 'sofp.income_tax_provision', 'sofp.other_provisions']],
-                    ['total' => 'sofp.total_liabilities', 'label_ar' => 'إجمالي الالتزامات', 'sum' => ['sofp.total_non_current_liabilities', 'sofp.total_current_liabilities']],
-                    ['total' => 'sofp.total_equity_and_liabilities', 'label_ar' => 'إجمالي حقوق الملكية والالتزامات', 'sum' => ['sofp.total_equity', 'sofp.total_liabilities']],
+                    ['total' => 'sofp.total_liabilities', 'label_ar' => 'إجمالي المطلوبات', 'sum' => ['sofp.total_non_current_liabilities', 'sofp.total_current_liabilities']],
+                    ['total' => 'sofp.total_equity_and_liabilities', 'label_ar' => 'إجمالي حقوق الملكية والمطلوبات', 'sum' => ['sofp.total_equity', 'sofp.total_liabilities']],
                 ],
                 'comprehensive_income' => [
                     'is.revenue', 'is.cost_of_revenue',
@@ -494,11 +572,11 @@ return [
                 'zakat'               => ['block' => 'note_zakat', 'lines' => ['sofp.zakat_provision', 'is.zakat']],
                 'other_provisions'    => ['block' => 'note_other_provisions', 'lines' => ['sofp.other_provisions']],
                 'revenue'             => ['block' => 'note_revenue', 'lines' => ['is.revenue', 'sofp.contract_assets', 'sofp.contract_liabilities'], 'breakdown' => 'revenue', 'breakdown_lines' => ['is.revenue']],
-                'cost_of_revenue'     => ['block' => 'note_cost_of_revenue', 'lines' => ['is.cost_of_revenue'], 'breakdown' => 'cost_of_revenue', 'group' => 'main_class'],
-                'selling'             => ['block' => 'note_selling', 'lines' => ['is.selling_marketing'], 'breakdown' => 'selling', 'group' => 'main_class'],
-                'general_admin'       => ['block' => 'note_general_admin', 'lines' => ['is.general_admin'], 'breakdown' => 'general_admin', 'group' => 'main_class'],
+                'cost_of_revenue'     => ['block' => 'note_cost_of_revenue', 'lines' => ['is.cost_of_revenue'], 'breakdown' => 'cost_of_revenue', 'group' => 'sub_class'],
+                'selling'             => ['block' => 'note_selling', 'lines' => ['is.selling_marketing'], 'breakdown' => 'selling', 'group' => 'sub_class'],
+                'general_admin'       => ['block' => 'note_general_admin', 'lines' => ['is.general_admin'], 'breakdown' => 'general_admin', 'group' => 'sub_class'],
                 'other_income'        => ['block' => 'note_other_income', 'lines' => ['is.other_income'], 'breakdown' => 'other_income'],
-                'finance_cost'        => ['block' => 'note_finance_cost', 'lines' => ['is.finance_cost'], 'breakdown' => 'finance_cost', 'group' => 'main_class'],
+                'finance_cost'        => ['block' => 'note_finance_cost', 'lines' => ['is.finance_cost'], 'breakdown' => 'finance_cost', 'group' => 'sub_class'],
                 'financial_risk'      => [],
                 'subsequent_events'   => [],
                 'significant_events'  => ['block' => 'note_significant_events', 'show' => 'significant_events'],
@@ -516,6 +594,16 @@ return [
                 'policy_associates'          => ['sofp.associates'],
                 'policy_cwip'                => ['ppe:cwip'],
                 'policy_leases_lessee'       => ['sofp.lease_liabilities_non_current', 'sofp.lease_liabilities_current'],
+                // 2026-12-19 (the accountant: «اي حاجة لا تنطبق علي الشركة ميحطهاش»): the policies the template printed for every
+                // company now show only with their lines, like the ones above.
+                'policy_receivables'         => ['sofp.trade_receivables', 'sofp.prepayments_other_receivables', 'sofp.due_from_related_parties'],
+                'policy_payables'            => ['sofp.trade_payables', 'sofp.accruals_other_payables', 'sofp.due_to_related_parties', 'sofp.due_to_related_parties_non_current'],
+                'policy_loans'               => ['sofp.murabaha_loans_non_current', 'sofp.murabaha_loans_current', 'sofp.bank_overdraft'],
+                'policy_employee_benefits'   => ['sofp.employee_benefits'],
+                'policy_revenue'             => ['is.revenue', 'sofp.contract_assets', 'sofp.contract_liabilities'],
+                'policy_cost_of_revenue'     => ['is.cost_of_revenue'],
+                'estimate_useful_lives'      => ['sofp.ppe', 'sofp.intangible_assets'],
+                'estimate_receivables'       => ['sofp.trade_receivables', 'sofp.prepayments_other_receivables'],
             ],
 
             // The cost-of-revenue build-up of a periodic inventory system (Q32, block cost_periodic_inventory): the

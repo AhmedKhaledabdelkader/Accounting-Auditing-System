@@ -1,0 +1,50 @@
+{
+    "input": {
+        "partners": [
+            {
+                "shares": 400,
+                "nationality": "السعودية",
+                "name": "ثامر فهد مصلح المطيري",
+                "share_value": 100,
+                "percentage": null
+            },
+            {
+                "nationality": "السعودية",
+                "name": "عادل فهد عبدالله المطيري",
+                "percentage": null,
+                "shares": 400,
+                "share_value": 100
+            },
+            {
+                "percentage": null,
+                "shares": 190,
+                "name": "عبدالله فهد عبدالله الشلاحي المطيري",
+                "nationality": "السعودية",
+                "share_value": 100
+            },
+            {
+                "share_value": 100,
+                "shares": 300,
+                "name": "نوار عبد الرحمن بن نوار الرحيمي المطيري",
+                "nationality": "السعودية",
+                "percentage": null
+            },
+            {
+                "shares": 400,
+                "nationality": "السعودية",
+                "percentage": null,
+                "share_value": 100,
+                "name": "يعقوب عبد الرحمن بن نوار المطيري"
+            }
+        ],
+        "shares_total": 1690,
+        "capital": 169000,
+        "share_value": 100
+    },
+    "usage": {
+        "input": 11052,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 2332
+    }
+}

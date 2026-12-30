@@ -70,8 +70,11 @@ class ErrorHandlingTest extends TestCase
     {
         Route::get('/api/_boom', fn () => throw new RuntimeException('boom'));
 
-        $this->getJson('/api/_boom')
-            ->assertStatus(500)
-            ->assertExactJson(['status' => 'error', 'message' => 'boom']);
+        // Never the exception's own text, while debugging too: a reference to the log, which holds it.
+        foreach ([true, false] as $debug) {
+            config(['app.debug' => $debug]);
+            $response = $this->getJson('/api/_boom')->assertStatus(500)->assertJsonPath('status', 'error');
+            $this->assertStringNotContainsString('boom', $response->getContent());
+        }
     }
 }

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "registration_number": "1010269246",
+        "readable": true,
+        "expiry_date": null,
+        "city": "الرياض",
+        "company_name": "شركة نظم للتقنية (وهمية)",
+        "owner_name": null,
+        "activity": "تقنية معلومات",
+        "issue_date_hijri": null,
+        "issue_date": "2025-12-31",
+        "legal_form": null,
+        "is_commercial_registration": true,
+        "unified_number": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 782
+    }
+}

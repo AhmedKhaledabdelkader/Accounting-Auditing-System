@@ -148,8 +148,12 @@ class LlmProvidersTest extends TestCase
     {
         config(['classification.provider' => 'nope']);
 
-        $this->postJson('/api/v1/classify/trial-balance', ['file' => $this->trialBalance([['110101', 'الصندوق', 0, 0, 100, 0, 100, 0]])])
-            ->assertStatus(500)
-            ->assertJsonPath('message', 'Unknown CLASSIFIER_PROVIDER [nope]. Use one of: anthropic, gemini, openai.');
+        // Clear in the log; the user gets a reference to it, not the server's settings.
+        \Illuminate\Support\Facades\Log::spy();
+        $response = $this->postJson('/api/v1/classify/trial-balance', ['file' => $this->trialBalance([['110101', 'الصندوق', 0, 0, 100, 0, 100, 0]])])->assertStatus(500);
+
+        $this->assertStringNotContainsString('CLASSIFIER_PROVIDER', $response->getContent());
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('error')->withArgs(fn ($m, $c = []) => ($c['exception'] ?? null) instanceof \Throwable
+            && $c['exception']->getMessage() === 'Unknown CLASSIFIER_PROVIDER [nope]. Use one of: anthropic, gemini, openai.');
     }
 }

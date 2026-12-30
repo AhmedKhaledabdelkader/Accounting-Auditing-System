@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "activity": "عقارات",
+        "expiry_date": null,
+        "legal_form": null,
+        "issue_date": "2025-12-31",
+        "registration_number": "1010142542",
+        "company_name": "شركة ركائز العقارية (وهمية)",
+        "is_commercial_registration": true,
+        "owner_name": null,
+        "city": "الرياض",
+        "unified_number": null,
+        "readable": true
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1122
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "company_name": "شركة رقمي للحلول التقنية (وهمية)",
+        "city": "الرياض",
+        "registration_number": "1010110866",
+        "expiry_date": null,
+        "legal_form": null,
+        "issue_date": "2025-12-31",
+        "issue_date_hijri": null,
+        "activity": "تقنية معلومات",
+        "unified_number": null,
+        "is_commercial_registration": true,
+        "readable": true,
+        "owner_name": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 754
+    }
+}

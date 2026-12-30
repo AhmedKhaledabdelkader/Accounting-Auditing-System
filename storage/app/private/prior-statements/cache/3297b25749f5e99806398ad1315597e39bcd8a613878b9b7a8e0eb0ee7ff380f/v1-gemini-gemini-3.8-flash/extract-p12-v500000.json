@@ -1,0 +1,322 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "text": "شركة بوابة التنمية الطبية شخص واحد",
+                "rows": [],
+                "type": "heading",
+                "number": null
+            },
+            {
+                "text": "شركة ذات مسئولية محدودة - سعودية",
+                "rows": [],
+                "type": "heading",
+                "number": null,
+                "columns": []
+            },
+            {
+                "rows": [],
+                "text": "ايضاحات حول القوائم المالية للسنة المالية المنتهية في 31 ديسمبر 2023 م",
+                "type": "heading",
+                "number": null,
+                "columns": []
+            },
+            {
+                "number": null,
+                "text": "(جميع المبالغ بالريال السعودي ما لم يُذكر خلاف ذلك)",
+                "rows": [],
+                "type": "heading",
+                "columns": []
+            },
+            {
+                "type": "heading",
+                "number": "5",
+                "rows": [],
+                "columns": [],
+                "text": "5- مصاريف مقدمة وأرصدة مدينة أخرى:"
+            },
+            {
+                "columns": [
+                    {
+                        "header": "2023 م \/ ريال سعودي"
+                    }
+                ],
+                "type": "table",
+                "text": null,
+                "rows": [
+                    {
+                        "label": "ضريبة القيمة المضافة",
+                        "note": null,
+                        "cells": [
+                            "1,350"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "1,350"
+                        ],
+                        "label": "المجموع",
+                        "note": null
+                    }
+                ],
+                "number": null
+            },
+            {
+                "text": "6- الأطراف ذات العلاقة:",
+                "rows": [],
+                "type": "heading",
+                "number": "6",
+                "columns": []
+            },
+            {
+                "number": null,
+                "rows": [],
+                "text": "تعرف الأطراف ذات العلاقة وفقاً للمعيار الدولي للتقرير المالي القسم رقم 33 \"الافصاحات عن الأطراف ذات العلاقة\" على أنها شخص له علاقة أو منشأة لها علاقة بالمنشأة التي تعد قوائمها المالية.",
+                "type": "paragraph",
+                "columns": []
+            },
+            {
+                "number": null,
+                "columns": [],
+                "type": "paragraph",
+                "text": "عند الإفصاح عن الأطراف ذات العلاقة للمنشأة يتم التقييم وفقاً لجوهر العلاقة وليس لمجرد الشكل القانوني.",
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "rows": [],
+                "text": "مستحق من اطراف ذات علاقة",
+                "number": null,
+                "columns": []
+            },
+            {
+                "number": null,
+                "rows": [
+                    {
+                        "cells": [
+                            "شريك",
+                            "تشغيلي",
+                            "-",
+                            "962,200",
+                            "895,945",
+                            "66,255"
+                        ],
+                        "label": "السيد \/ لؤي عبدالله احمد السالمي",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            null,
+                            null,
+                            "-",
+                            "962,200",
+                            "895,945",
+                            "66,255"
+                        ],
+                        "label": "الإجمالي"
+                    }
+                ],
+                "text": null,
+                "columns": [
+                    {
+                        "header": "نوع التعامل"
+                    },
+                    {
+                        "header": "طبيعة التعامل"
+                    },
+                    {
+                        "header": "الرصيد الافتتاحي"
+                    },
+                    {
+                        "header": "مدين"
+                    },
+                    {
+                        "header": "دائن"
+                    },
+                    {
+                        "header": "الرصيد في 31 ديسمبر 2023 م"
+                    }
+                ],
+                "type": "table"
+            },
+            {
+                "number": "7",
+                "type": "heading",
+                "columns": [],
+                "text": "7- نقدية وأرصدة لدى البنوك :",
+                "rows": []
+            },
+            {
+                "columns": [
+                    {
+                        "header": "2023 م \/ ريال سعودي"
+                    }
+                ],
+                "type": "table",
+                "text": null,
+                "rows": [
+                    {
+                        "cells": [
+                            "9,024"
+                        ],
+                        "label": "النقد بالبنوك",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "المجموع",
+                        "cells": [
+                            "9,024"
+                        ]
+                    }
+                ],
+                "number": null
+            },
+            {
+                "text": "8- رأس المال:",
+                "rows": [],
+                "type": "heading",
+                "number": "8",
+                "columns": []
+            },
+            {
+                "type": "paragraph",
+                "rows": [],
+                "number": null,
+                "columns": [],
+                "text": "يبلغ رأس مال الشركة 25,000 ريال سعودي مقسم إلى 100 حصة، قيمة كل حصة 250 ريال موزعين بين الشركاء كالآتي: -"
+            },
+            {
+                "number": null,
+                "type": "table",
+                "text": null,
+                "columns": [
+                    {
+                        "header": "عدد الحصص"
+                    },
+                    {
+                        "header": "قيمة الحصة"
+                    },
+                    {
+                        "header": "نسبة الحصة"
+                    },
+                    {
+                        "header": "الرصيد في 31 ديسمبر 2023 م"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "السيد \/ لؤي عبدالله احمد السالمي",
+                        "note": null,
+                        "cells": [
+                            "100",
+                            "250",
+                            "100",
+                            "25,000"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "100",
+                            null,
+                            "100",
+                            "25,000"
+                        ],
+                        "note": null,
+                        "label": "الإجمالي"
+                    }
+                ]
+            },
+            {
+                "columns": [],
+                "text": "9- مخصص الزكاة الشرعية :",
+                "number": "9",
+                "rows": [],
+                "type": "heading"
+            },
+            {
+                "number": "أ",
+                "type": "heading",
+                "rows": [],
+                "text": "أ- احتساب المخصص:",
+                "columns": []
+            },
+            {
+                "columns": [
+                    {
+                        "header": "2023 م \/ ريال سعودي"
+                    }
+                ],
+                "type": "table",
+                "number": null,
+                "text": null,
+                "rows": [
+                    {
+                        "cells": [
+                            "51,629"
+                        ],
+                        "note": null,
+                        "label": "صافي (الربح\/ الخسارة) قبل الزكاة"
+                    },
+                    {
+                        "label": "مخصصات مكونة",
+                        "note": null,
+                        "cells": [
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "صافي الدخل المعدل",
+                        "note": null,
+                        "cells": [
+                            "51,629"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "76,629"
+                        ],
+                        "note": null,
+                        "label": "إجمالي الإضافات إلى الوعاء"
+                    },
+                    {
+                        "note": null,
+                        "label": "إجمالي الحسومات من الوعاء",
+                        "cells": [
+                            "-"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "76,629"
+                        ],
+                        "label": "صافي الوعاء"
+                    },
+                    {
+                        "note": null,
+                        "label": "الزكاة المستحقة",
+                        "cells": [
+                            "1,975"
+                        ]
+                    }
+                ]
+            },
+            {
+                "text": "-8-",
+                "columns": [],
+                "rows": [],
+                "type": "paragraph",
+                "number": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 8395,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 4987
+    }
+}

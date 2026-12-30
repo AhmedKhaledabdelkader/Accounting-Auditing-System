@@ -1,0 +1,22 @@
+{
+    "input": {
+        "capital": 25000,
+        "share_value": 250,
+        "shares_total": 100,
+        "partners": [
+            {
+                "shares": 100,
+                "name": "لؤي عبدالله احمد السالمي",
+                "nationality": "السعودية",
+                "percentage": null,
+                "share_value": 250
+            }
+        ]
+    },
+    "usage": {
+        "input": 10520,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 592
+    }
+}

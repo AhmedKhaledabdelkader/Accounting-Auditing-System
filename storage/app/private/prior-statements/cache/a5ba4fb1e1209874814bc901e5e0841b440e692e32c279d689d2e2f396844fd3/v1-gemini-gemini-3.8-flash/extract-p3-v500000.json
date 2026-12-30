@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "columns": [],
+                "rows": [],
+                "text": "قائمة الدخل الشامل",
+                "type": "heading",
+                "number": null
+            },
+            {
+                "number": null,
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "الإيرادات",
+                        "note": null,
+                        "cells": [
+                            "9,248,923.10"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "-3,736,564.93"
+                        ],
+                        "note": null,
+                        "label": "تكلفة الإيرادات"
+                    },
+                    {
+                        "label": "مجمل الربح (الخسارة)",
+                        "note": null,
+                        "cells": [
+                            "5,512,358.17"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "مصروفات عمومية وإدارية",
+                        "cells": [
+                            "-4,142,938.47"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "63,060.84"
+                        ],
+                        "label": "إيرادات أخرى",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "مخصص الزكاة",
+                        "cells": [
+                            "-192,694.65"
+                        ]
+                    },
+                    {
+                        "note": null,
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "cells": [
+                            "1,239,785.89"
+                        ]
+                    }
+                ],
+                "type": "table",
+                "text": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 981
+    }
+}

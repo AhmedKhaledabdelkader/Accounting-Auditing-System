@@ -29,12 +29,13 @@ class Workspace
     /** What an archive upload takes: a compressed file of a kind we unpack, within the size limit. */
     public static function archiveRules(): array
     {
-        return ['required', 'file', 'extensions:'.implode(',', config('portal.archive_extensions')), 'max:'.config('portal.max_archive_kb')];
+        return ['required', 'file', 'extensions:'.implode(',', config('portal.archive_extensions')), 'max:'.config('portal.max_archive_kb'), \App\Support\FileContent::rule()];
     }
 
     public static function uploadRules(): array
     {
-        return ['required', 'file', 'max:'.config('portal.max_file_kb'), 'mimes:'.implode(',', config('portal.extensions'))];
+        // By the name (an accounting system's .xls is often XML or HTML inside), and its bytes that kind, not empty (BK-28).
+        return ['required', 'file', 'max:'.config('portal.max_file_kb'), 'extensions:'.implode(',', config('portal.extensions')), \App\Support\FileContent::rule()];
     }
 
     /** The checklist's lines for a year, numbered as in the engagement letter. Lines already requested for that year are kept as they are. */
@@ -43,27 +44,78 @@ class Workspace
         $have = DocumentRequest::where('company_id', $company->id)->where('year', $year)->whereNotNull('number')->pluck('number')->all();
         $period = self::periodOf($company, $year);
         $position = (int) DocumentRequest::where('company_id', $company->id)->where('year', $year)->max('position');
-        $number = 0;
         $added = 0;
         $noArticles = $company->articlesRequired() === false;   // a sole proprietorship has no articles of association
-        DB::transaction(function () use ($company, $year, $by, $have, $period, $noArticles, &$position, &$number, &$added) {
-            foreach (config('audit_requirements') as $section => $lines) {
-                foreach ($lines as [$title, $format, $optional]) {
-                    $number++;
-                    if (in_array($number, $have, true)) {
-                        continue;
-                    }
-                    DocumentRequest::create([
-                        'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $section, 'period_start' => $period['start'], 'period_end' => $period['end'],
-                        'number' => $number, 'title' => strtr($title, ['{end}' => self::dateText($period['end']), '{year}' => (string) $year]), 'format' => $format,
-                        'optional' => $optional, 'position' => ++$position, 'created_by' => $by?->id,
-                    ] + ($noArticles && self::isArticles($title) ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note')] : []));
-                    $added++;
+        DB::transaction(function () use ($company, $year, $by, $have, $period, $noArticles, &$position, &$added) {
+            foreach (self::checklist() as ['number' => $number, 'section' => $section, 'title' => $title, 'format' => $format, 'optional' => $optional]) {
+                if (in_array($number, $have, true)) {
+                    continue;
                 }
+                DocumentRequest::create([
+                    'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $section, 'period_start' => $period['start'], 'period_end' => $period['end'],
+                    'number' => $number, 'title' => self::checklistTitle($title, $period['end'], $year), 'format' => $format,
+                    'optional' => $optional, 'position' => ++$position, 'created_by' => $by?->id,
+                ] + ($noArticles && self::isArticles($title) ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note')] : []));
+                $added++;
+            }
+            // The statutory letters sent with the requests (config/letters.php): the client downloads each filled, signs and
+            // stamps it and uploads it back. A company's own (the appointment, the partners' capital) don't apply to a sole
+            // proprietorship.
+            $letters = DocumentRequest::where('company_id', $company->id)->where('year', $year)->whereNotNull('letter')->pluck('letter')->all();
+            foreach ((array) config('letters.letters') as $key => $l) {
+                if (empty($l['request']) || in_array($key, $letters, true)) {
+                    continue;
+                }
+                $na = ($l['when'] ?? null) === 'llc' && $noArticles;
+                DocumentRequest::create([
+                    'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => (string) config('letters.section'),
+                    'period_start' => $period['start'], 'period_end' => $period['end'], 'title' => $l['title'], 'format' => 'pdf', 'letter' => $key,
+                    'instructions' => __('letters.letter_ready', [], 'ar'), 'optional' => false, 'position' => ++$position, 'created_by' => $by?->id,
+                ] + ($na ? ['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('letters.not_applicable', [], 'ar')] : []));
+                $added++;
             }
         });
 
         return $added;
+    }
+
+    /**
+     * The checklist's lines, numbered across its sections as in the engagement letter (the numbers clients' requests carry).
+     *
+     * @return list<array{number: int, section: string, title: string, format: ?string, optional: bool}>
+     */
+    public static function checklist(): array
+    {
+        $lines = [];
+        foreach ((array) config('audit_requirements') as $section => $rows) {
+            foreach ($rows as [$title, $format, $optional]) {
+                $lines[] = ['number' => count($lines) + 1, 'section' => $section, 'title' => $title, 'format' => $format, 'optional' => (bool) $optional];
+            }
+        }
+
+        return $lines;
+    }
+
+    /** A checklist line's title for a year: {end} the date the period ends on, {year} the year. */
+    public static function checklistTitle(string $title, \DateTimeInterface $end, int $year): string
+    {
+        return strtr($title, ['{end}' => self::dateText($end), '{year}' => (string) $year]);
+    }
+
+    /** Requests one line of the checklist (a line of self::checklist()), numbered as in it, unless the year already has that number. */
+    public function addChecklistLine(Company $company, int $year, array $line, ?User $by): ?DocumentRequest
+    {
+        if (DocumentRequest::where('company_id', $company->id)->where('year', $year)->where('number', $line['number'])->exists()) {
+            return null;
+        }
+        $period = self::periodOf($company, $year);
+
+        return DocumentRequest::create([
+            'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'section' => $line['section'],
+            'period_start' => $period['start'], 'period_end' => $period['end'], 'number' => $line['number'],
+            'title' => self::checklistTitle($line['title'], $period['end'], $year), 'format' => $line['format'], 'optional' => $line['optional'],
+            'position' => (int) DocumentRequest::where('company_id', $company->id)->where('year', $year)->max('position') + 1, 'created_by' => $by?->id,
+        ]);
     }
 
     /** Whether a request's title asks for the articles of association. */
@@ -88,13 +140,13 @@ class Workspace
             ->update(['status' => DocumentRequest::NOT_APPLICABLE, 'note' => __('portal.no_articles_note'), 'updated_at' => now()]);
     }
 
-    public function addRequest(Company $company, int $year, string $section, string $title, ?string $format, bool $optional, ?User $by): DocumentRequest
+    public function addRequest(Company $company, int $year, string $section, string $title, ?string $format, bool $optional, ?User $by, array $papers = []): DocumentRequest
     {
         return DocumentRequest::create([
             'office_id' => $company->office_id, 'company_id' => $company->id, 'year' => $year, 'period_start' => self::periodOf($company, $year)['start'], 'period_end' => self::periodOf($company, $year)['end'],
             'section' => $section, 'title' => $title, 'format' => $format, 'optional' => $optional, 'created_by' => $by?->id,
             'position' => (int) DocumentRequest::where('company_id', $company->id)->where('year', $year)->max('position') + 1,
-        ]);
+        ] + ($papers === [] ? [] : ['papers' => array_values($papers)]));
     }
 
     /**
@@ -103,7 +155,10 @@ class Workspace
      */
     public function review(DocumentRequest $request, string $status, ?string $note, User $by): void
     {
+        $before = $request->status;
         $request->update(['status' => $status, 'note' => $status === DocumentRequest::RETURNED ? $note : null]);
+        \App\Models\AuditLog::record($request->company, $request->year, 'request_reviewed', 'document_request', $request->id, ['status' => $before],
+            array_filter(['status' => $status, 'note' => $note, 'files' => $request->files()->count()], fn ($v) => $v !== null));
         match ($status) {
             DocumentRequest::RETURNED => $this->say($request, $by, false, ClientMessage::TEXT, __('portal.chat.returned', ['note' => $note])),
             DocumentRequest::ACCEPTED => $this->say($request, $by, false, ClientMessage::EVENT, __('portal.chat.accepted')),
@@ -125,10 +180,20 @@ class Workspace
     }
 
     /** @param  UploadedFile[]  $files */
-    public function upload(DocumentRequest $request, array $files, User $by): int
+    public function upload(DocumentRequest $request, array $files, User $by, bool $sync = false): int
     {
         $client = $by->isClient();
         $reviews = [];
+        // 2026-12-21: what the client sends to a request sent back replaces the files it was sent back for: they stay in the
+        // file (marked), and no longer decide the request's status (DocumentReviewer::settle), or it could never be accepted.
+        if ($client && $files && $request->status === DocumentRequest::RETURNED) {
+            foreach ($request->files()->where('from_client', true)->get() as $old) {
+                $review = (array) ($old->review ?? []);
+                if (! in_array($review['status'] ?? null, [null, 'ok', 'unavailable'], true) || ($review['issues'] ?? []) !== []) {
+                    $old->update(['review' => $review + ['superseded' => now()->toIso8601String()]]);
+                }
+            }
+        }
         foreach ($files as $file) {
             $name = Str::limit(basename(str_replace(chr(92), '/', $file->getClientOriginalName())), 200, '');
             $path = $file->storeAs("client-files/{$request->office_id}/{$request->company_id}", Str::uuid().'.'.strtolower($file->getClientOriginalExtension()), 'local');
@@ -145,11 +210,34 @@ class Workspace
             $request->update(['status' => DocumentRequest::UPLOADED]);   // back in the accountant's tray, even if it had been accepted or returned
             // The AI reviews what came (queued; the accountant is the fallback), after the request is in the tray: it may accept it.
             foreach (config('portal.ai_review') === 'off' ? [] : $reviews as $id) {
-                \App\Jobs\ReviewClientFile::dispatch($id);
+                // $sync: nobody is waiting on a page (the mailbox reader), so the review runs now instead of waiting for a queue worker.
+                $sync ? \App\Jobs\ReviewClientFile::dispatchSync($id) : \App\Jobs\ReviewClientFile::dispatch($id);
             }
         }
 
         return count($files);
+    }
+
+    /**
+     * A file moved to the request it answers (the ones an archive left unsorted, or one uploaded to the wrong request): the
+     * request it came to waits for the accountant's decision as after an upload, and the archive's counts follow.
+     */
+    public function moveFile(ClientFile $file, DocumentRequest $to, User $by): void
+    {
+        $from = $file->documentRequest;
+        $file->update(['document_request_id' => $to->id]);
+        $file->from_client && $to->update(['status' => DocumentRequest::UPLOADED]);
+        if ($from !== null && $from->paper !== ArchiveSorter::UNSORTED && $from->status === DocumentRequest::UPLOADED && ! $from->files()->exists()) {
+            $from->update(['status' => DocumentRequest::PENDING]);
+        }
+        $this->say($to, $by, false, ClientMessage::EVENT, __('portal.chat.moved_here', ['file' => $file->original_name]));
+        if ($file->from_client) {
+            app(\App\Services\WorkingPapers\Papers::class)->analyse($to, $file->path);
+        }
+        if ($from?->paper === ArchiveSorter::UNSORTED) {
+            ArchiveSorter::placed($file, $to);
+        }
+        \App\Models\AuditLog::record($to->company, $to->year, 'file_moved', 'client_file', $file->id, ['request' => $from?->id], ['request' => $to->id]);
     }
 
     public function deleteFile(ClientFile $file): void
@@ -157,8 +245,16 @@ class Workspace
         Storage::disk('local')->delete($file->path);
         $request = $file->documentRequest;
         $file->delete();
-        if ($request && $request->status === DocumentRequest::UPLOADED && ! $request->files()->exists()) {
+        if (! $request || $request->status !== DocumentRequest::UPLOADED) {
+            return;
+        }
+        $left = $request->files()->get();
+        if ($left->isEmpty()) {
             $request->update(['status' => DocumentRequest::PENDING]);
+        } elseif ($request->note !== null && $left->every(fn (ClientFile $f) => isset($f->review['superseded']))) {
+            // 2026-12-25: the corrected copy was taken back, and only what was sent back is left: it waits for the client again.
+            $left->each(fn (ClientFile $f) => $f->update(['review' => \Illuminate\Support\Arr::except($f->review, 'superseded')]));
+            $request->update(['status' => DocumentRequest::RETURNED]);
         }
     }
 

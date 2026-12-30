@@ -1,0 +1,22 @@
+{
+    "input": {
+        "registration_number": "1010205894",
+        "company_name": "شركة نكهة للمطاعم (وهمية)",
+        "is_commercial_registration": true,
+        "expiry_date": null,
+        "unified_number": null,
+        "city": "الرياض",
+        "readable": true,
+        "issue_date": "2025-12-31",
+        "owner_name": null,
+        "activity": "مطاعم",
+        "legal_form": null,
+        "issue_date_hijri": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1729
+    }
+}

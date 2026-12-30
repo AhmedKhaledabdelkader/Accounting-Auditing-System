@@ -1,0 +1,112 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "request_id": 735,
+                "index": 40,
+                "confident": false
+            },
+            {
+                "request_id": 735,
+                "confident": false,
+                "index": 41
+            },
+            {
+                "index": 42,
+                "confident": false,
+                "request_id": 735
+            },
+            {
+                "index": 43,
+                "confident": false,
+                "request_id": 735
+            },
+            {
+                "request_id": 735,
+                "confident": false,
+                "index": 44
+            },
+            {
+                "request_id": 735,
+                "index": 45,
+                "confident": false
+            },
+            {
+                "index": 46,
+                "confident": false,
+                "request_id": 735
+            },
+            {
+                "confident": false,
+                "request_id": 735,
+                "index": 47
+            },
+            {
+                "request_id": 735,
+                "index": 48,
+                "confident": false
+            },
+            {
+                "index": 49,
+                "confident": false,
+                "request_id": 735
+            },
+            {
+                "request_id": 735,
+                "index": 50,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "index": 51,
+                "confident": false
+            },
+            {
+                "request_id": 736,
+                "confident": true,
+                "index": 52
+            },
+            {
+                "request_id": null,
+                "index": 53,
+                "confident": false
+            },
+            {
+                "index": 54,
+                "request_id": 735,
+                "confident": false
+            },
+            {
+                "request_id": 735,
+                "index": 55,
+                "confident": false
+            },
+            {
+                "index": 56,
+                "request_id": 735,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": 735,
+                "index": 57
+            },
+            {
+                "index": 58,
+                "confident": true,
+                "request_id": 735
+            },
+            {
+                "index": 59,
+                "confident": false,
+                "request_id": 735
+            }
+        ]
+    },
+    "usage": {
+        "input": 5144,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 6985
+    }
+}

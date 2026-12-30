@@ -1,0 +1,80 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "type": "heading",
+                "number": null,
+                "columns": [],
+                "text": "قائمة الدخل الشامل",
+                "rows": []
+            },
+            {
+                "type": "table",
+                "columns": [
+                    {
+                        "header": "2024"
+                    }
+                ],
+                "rows": [
+                    {
+                        "cells": [
+                            "108,200,445.33"
+                        ],
+                        "note": null,
+                        "label": "الإيرادات"
+                    },
+                    {
+                        "cells": [
+                            "-76,497,714.84"
+                        ],
+                        "note": null,
+                        "label": "تكلفة الإيرادات"
+                    },
+                    {
+                        "cells": [
+                            "31,702,730.49"
+                        ],
+                        "label": "مجمل الربح (الخسارة)",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "-25,433,164.76"
+                        ],
+                        "label": "مصروفات عمومية وإدارية"
+                    },
+                    {
+                        "label": "إيرادات أخرى",
+                        "note": null,
+                        "cells": [
+                            "737,730.31"
+                        ]
+                    },
+                    {
+                        "label": "مخصص الزكاة",
+                        "note": null,
+                        "cells": [
+                            "-1,391,674.14"
+                        ]
+                    },
+                    {
+                        "label": "إجمالي الدخل الشامل للسنة",
+                        "cells": [
+                            "5,615,621.90"
+                        ],
+                        "note": null
+                    }
+                ],
+                "text": null,
+                "number": null
+            }
+        ]
+    },
+    "usage": {
+        "input": 3020,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 709
+    }
+}

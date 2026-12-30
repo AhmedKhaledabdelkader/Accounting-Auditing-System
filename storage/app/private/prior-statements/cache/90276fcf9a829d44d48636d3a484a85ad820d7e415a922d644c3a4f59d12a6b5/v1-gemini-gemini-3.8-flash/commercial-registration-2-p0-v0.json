@@ -1,0 +1,22 @@
+{
+    "input": {
+        "company_name": "شركة عبدالله المطيري للخدمات المساندة المحدوده",
+        "city": "الرياض",
+        "issue_date": null,
+        "registration_number": "1010520532",
+        "readable": true,
+        "issue_date_hijri": "1440\/06\/02 هـ",
+        "unified_number": "7011043218",
+        "owner_name": null,
+        "is_commercial_registration": true,
+        "legal_form": "ذات مسئولية محدودة",
+        "activity": "للاطلاع على بيانات الأنشطة الرجاء مسح الرمز التجاري",
+        "expiry_date": null
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 939
+    }
+}

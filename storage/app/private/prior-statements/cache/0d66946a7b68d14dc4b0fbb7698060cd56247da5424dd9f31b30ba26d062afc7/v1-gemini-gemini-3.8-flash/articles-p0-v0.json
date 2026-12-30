@@ -1,0 +1,36 @@
+{
+    "input": {
+        "capital": 100000,
+        "shares_total": 1000,
+        "partners": [
+            {
+                "name": "عبد الجليل بيجافارا باكيرا بياري",
+                "nationality": "الهند",
+                "shares": 250,
+                "percentage": null,
+                "share_value": 100
+            },
+            {
+                "share_value": 100,
+                "shares": 250,
+                "name": "نايف ذيب عشق القحطاني",
+                "percentage": null,
+                "nationality": "السعودية"
+            },
+            {
+                "nationality": "الهند",
+                "shares": 500,
+                "share_value": 100,
+                "name": "حنيف محمد فخر الدين",
+                "percentage": null
+            }
+        ],
+        "share_value": 100
+    },
+    "usage": {
+        "input": 24352,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1765
+    }
+}

@@ -50,7 +50,10 @@ final class NoteBreakdowns
     {
         $out = [];
         $add = function (string $ref, string $label, string $class, string $col, float $amount, array $r, ?int $row) use (&$out, $ctx) {
-            $out[$ref] ??= ['ref' => $ref, 'label' => $label, 'class' => $class, 'current' => 0.0, 'opening' => $ctx->profile->has('opening') ? 0.0 : null, 'refs' => [], 'rows' => []];
+            $out[$ref] ??= ['ref' => $ref, 'label' => $label, 'class' => $class, 'current' => 0.0, 'opening' => $ctx->profile->has('opening') ? 0.0 : null, 'refs' => [], 'rows' => [],
+                // The account's number and main class in the trial balance (shown beside it; the classes offered with it).
+                'code' => $row !== null ? (trim((string) ($ctx->rows[$row]['account_number'] ?? '')) ?: null) : null,
+                'main' => $row !== null ? (trim((string) ($ctx->rows[$row]['main_class'] ?? '')) ?: null) : null];
             $out[$ref][$col] += $amount;
             $out[$ref]['refs'][] = $r;
             $row !== null && $out[$ref]['rows'] = array_values(array_unique([...$out[$ref]['rows'], $row]));

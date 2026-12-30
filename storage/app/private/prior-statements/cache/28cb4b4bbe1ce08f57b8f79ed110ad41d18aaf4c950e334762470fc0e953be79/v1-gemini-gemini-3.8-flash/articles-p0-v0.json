@@ -1,0 +1,22 @@
+{
+    "input": {
+        "share_value": 1,
+        "capital": 100000,
+        "partners": [
+            {
+                "shares": 100000,
+                "percentage": null,
+                "name": "شركة الثقة للتوريدات والمقاولات المتخصصة",
+                "share_value": 1,
+                "nationality": "مصر"
+            }
+        ],
+        "shares_total": 100000
+    },
+    "usage": {
+        "input": 9988,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 759
+    }
+}

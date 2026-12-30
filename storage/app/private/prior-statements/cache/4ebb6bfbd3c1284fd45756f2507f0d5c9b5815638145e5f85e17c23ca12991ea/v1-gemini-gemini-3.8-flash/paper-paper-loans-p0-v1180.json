@@ -1,0 +1,39 @@
+{
+    "input": {
+        "rows": [
+            {
+                "K": null,
+                "AB": null,
+                "E": null,
+                "N": 549531,
+                "W": null,
+                "X": null,
+                "G": null,
+                "AC": null,
+                "U": null,
+                "Z": null,
+                "R": null,
+                "P": null,
+                "I": null,
+                "D": "تمويل مرابحة",
+                "Y": null,
+                "V": null,
+                "H": null,
+                "AA": null,
+                "F": null,
+                "L": 2747656,
+                "C": null
+            }
+        ],
+        "notes": [
+            "المستند يوضح نوع التمويل (تمويل مرابحة) وإجمالي رصيد القرض والجزء المتداول منه، ولم يذكر اسم الجهة المقرضة أو رقم الاتفاقية أو تاريخ الاستحقاق."
+        ],
+        "trial_balance_total": -2747655.62
+    },
+    "usage": {
+        "input": 6791,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 4309
+    }
+}

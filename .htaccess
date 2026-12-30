@@ -1,0 +1,28 @@
+# B1 (2026-12-04): only for a host whose web root is the project folder itself (not public/). Nothing outside public/
+# is ever served: .git, .env, vendor, storage, config… answer 404 (not 403, which says they exist), and every other
+# request goes to public/. When the web root is public/ (the right way), this file is never read.
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Dotfiles and folders (.git, .env, .htaccess…) except .well-known: 404.
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
+
+    # /app is the React front end (public/app), not the project's app/ folder, which the rule at the end never reaches
+    # anyway (everything is sent to public/). Without the slash, add it here: Apache's own redirect would show /public/app/.
+    RewriteRule ^app$ /app/ [R=301,L]
+
+    # The project's own folders and files: 404.
+    RewriteRule ^(bootstrap|config|database|docs|lang|node_modules|resources|routes|storage|tests|vendor)(/|$) - [R=404,L]
+    RewriteRule ^(artisan|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js|README\.md)$ - [R=404,L]
+
+    # Everything else: the public folder.
+    RewriteRule ^(?!public/)(.*)$ public/$1 [L]
+</IfModule>
+
+# Without mod_rewrite: at least the dotfiles answer 404.
+<IfModule !mod_rewrite.c>
+    RedirectMatch 404 /\.(?!well-known)
+</IfModule>
+
+Options -Indexes

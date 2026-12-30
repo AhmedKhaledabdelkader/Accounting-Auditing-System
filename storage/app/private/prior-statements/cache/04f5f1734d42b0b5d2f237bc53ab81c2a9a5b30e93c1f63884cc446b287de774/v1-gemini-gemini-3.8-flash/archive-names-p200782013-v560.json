@@ -1,0 +1,212 @@
+{
+    "input": {
+        "assignments": [
+            {
+                "index": 120,
+                "request_id": 779,
+                "confident": true
+            },
+            {
+                "confident": true,
+                "request_id": 744,
+                "index": 121
+            },
+            {
+                "request_id": 795,
+                "index": 122,
+                "confident": true
+            },
+            {
+                "confident": false,
+                "index": 123,
+                "request_id": null
+            },
+            {
+                "confident": false,
+                "request_id": null,
+                "index": 124
+            },
+            {
+                "index": 125,
+                "request_id": 745,
+                "confident": true
+            },
+            {
+                "index": 126,
+                "request_id": 745,
+                "confident": true
+            },
+            {
+                "index": 127,
+                "request_id": 745,
+                "confident": true
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 128
+            },
+            {
+                "confident": true,
+                "request_id": 795,
+                "index": 129
+            },
+            {
+                "request_id": null,
+                "index": 130,
+                "confident": false
+            },
+            {
+                "index": 131,
+                "request_id": null,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 132
+            },
+            {
+                "request_id": null,
+                "index": 133,
+                "confident": false
+            },
+            {
+                "confident": false,
+                "index": 134,
+                "request_id": null
+            },
+            {
+                "request_id": null,
+                "index": 135,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 136
+            },
+            {
+                "confident": false,
+                "request_id": null,
+                "index": 137
+            },
+            {
+                "request_id": null,
+                "index": 138,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 139
+            },
+            {
+                "confident": false,
+                "index": 140,
+                "request_id": null
+            },
+            {
+                "index": 141,
+                "confident": false,
+                "request_id": null
+            },
+            {
+                "request_id": null,
+                "index": 142,
+                "confident": false
+            },
+            {
+                "index": 143,
+                "confident": false,
+                "request_id": null
+            },
+            {
+                "index": 144,
+                "request_id": null,
+                "confident": false
+            },
+            {
+                "index": 145,
+                "confident": false,
+                "request_id": null
+            },
+            {
+                "request_id": null,
+                "index": 146,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 147
+            },
+            {
+                "request_id": null,
+                "index": 148,
+                "confident": false
+            },
+            {
+                "confident": false,
+                "index": 149,
+                "request_id": null
+            },
+            {
+                "request_id": null,
+                "index": 150,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "index": 151,
+                "confident": false
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 152
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 153
+            },
+            {
+                "request_id": null,
+                "confident": false,
+                "index": 154
+            },
+            {
+                "index": 155,
+                "confident": false,
+                "request_id": null
+            },
+            {
+                "request_id": null,
+                "index": 156,
+                "confident": false
+            },
+            {
+                "index": 157,
+                "request_id": null,
+                "confident": false
+            },
+            {
+                "confident": false,
+                "index": 158,
+                "request_id": null
+            },
+            {
+                "index": 159,
+                "request_id": 752,
+                "confident": false
+            }
+        ]
+    },
+    "usage": {
+        "input": 6452,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 4912
+    }
+}

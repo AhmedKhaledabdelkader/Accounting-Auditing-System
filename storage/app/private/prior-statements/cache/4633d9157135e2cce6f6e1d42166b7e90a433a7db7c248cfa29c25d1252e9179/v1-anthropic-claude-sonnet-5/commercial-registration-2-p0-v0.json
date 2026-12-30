@@ -1,0 +1,22 @@
+{
+    "input": {
+        "readable": true,
+        "is_commercial_registration": true,
+        "registration_number": null,
+        "unified_number": "7001738330",
+        "company_name": "شركة مصنع الجزيرة لمستحضرات التجميل",
+        "activity": null,
+        "city": null,
+        "issue_date": "2010-07-27",
+        "issue_date_hijri": null,
+        "expiry_date": null,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "owner_name": null
+    },
+    "usage": {
+        "input": 3209,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 346
+    }
+}

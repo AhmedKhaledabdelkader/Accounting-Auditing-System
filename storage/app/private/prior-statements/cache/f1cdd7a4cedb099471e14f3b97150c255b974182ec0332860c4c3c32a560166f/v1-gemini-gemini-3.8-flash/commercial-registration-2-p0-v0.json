@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": "2016-12-05",
+        "city": null,
+        "activity": null,
+        "issue_date_hijri": null,
+        "owner_name": null,
+        "expiry_date": null,
+        "readable": true,
+        "legal_form": "شركة ذات مسؤولية محدودة",
+        "is_commercial_registration": true,
+        "registration_number": null,
+        "company_name": "شركة استاج لتقنية المعلومات شركة شخص واحد",
+        "unified_number": "7009460952"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 547
+    }
+}

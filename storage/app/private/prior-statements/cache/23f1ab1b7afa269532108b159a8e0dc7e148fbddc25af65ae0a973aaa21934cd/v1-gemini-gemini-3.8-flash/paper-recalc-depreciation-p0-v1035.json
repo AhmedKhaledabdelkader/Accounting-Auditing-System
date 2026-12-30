@@ -1,0 +1,139 @@
+{
+    "input": {
+        "notes": [
+            "المستند لا يتضمن عموداً لبند \/ فئة الأصول الثابتة، لذا تم تركه فارغاً (null).",
+            "تم توفير العمر الإنتاجي بالسنوات في المستند دون ذكر نسبة الإهلاك صراحة، والتزاماً بتعليمات عدم الاحتساب تم ترك حقل نسبة الإهلاك فارغاً (null).",
+            "المستند لا يوضح إضافات أو استبعادات خلال الفترة، لذلك تم تركها فارغة (null).",
+            "إجمالي التكلفة في السجل (1,087,000) وصافي القيمة الدفترية (795,800) لا يتطابقان مع أرصدة الأصول الثابتة في ميزان المراجعة (إجمالي التكلفة: 2,182,535.36، وصافي الأصول الثابتة: 1,337,693.44)، مما يستوجب التحقق من اكتمال السجل المقدم."
+        ],
+        "rows": [
+            {
+                "disposals": null,
+                "book": 71600,
+                "category": null,
+                "name": "أصل 1",
+                "cost": 179000,
+                "rate": null,
+                "bought": "2023-06-01",
+                "additions": null,
+                "disposal_dep": null,
+                "opening": 71600
+            },
+            {
+                "cost": 111000,
+                "book": 77700,
+                "category": null,
+                "additions": null,
+                "bought": "2023-06-01",
+                "opening": 22200,
+                "disposal_dep": null,
+                "disposals": null,
+                "rate": null,
+                "name": "أصل 2"
+            },
+            {
+                "cost": 186000,
+                "bought": "2023-06-01",
+                "category": null,
+                "disposal_dep": null,
+                "rate": null,
+                "book": 167400,
+                "name": "أصل 3",
+                "opening": 0,
+                "additions": null,
+                "disposals": null
+            },
+            {
+                "additions": null,
+                "category": null,
+                "disposal_dep": null,
+                "book": 34750,
+                "disposals": null,
+                "rate": null,
+                "cost": 139000,
+                "opening": 69500,
+                "bought": "2023-06-01",
+                "name": "أصل 4"
+            },
+            {
+                "category": null,
+                "cost": 33000,
+                "additions": null,
+                "disposals": null,
+                "disposal_dep": null,
+                "bought": "2023-06-01",
+                "rate": null,
+                "name": "أصل 5",
+                "book": 24750,
+                "opening": 0
+            },
+            {
+                "bought": "2023-06-01",
+                "rate": null,
+                "disposals": null,
+                "opening": 0,
+                "book": 92000,
+                "category": null,
+                "additions": null,
+                "name": "أصل 6",
+                "cost": 115000,
+                "disposal_dep": null
+            },
+            {
+                "rate": null,
+                "disposals": null,
+                "bought": "2023-06-01",
+                "book": 105300,
+                "opening": 0,
+                "category": null,
+                "cost": 117000,
+                "disposal_dep": null,
+                "name": "أصل 7",
+                "additions": null
+            },
+            {
+                "cost": 166000,
+                "bought": "2023-06-01",
+                "disposal_dep": null,
+                "opening": 0,
+                "additions": null,
+                "disposals": null,
+                "book": 124500,
+                "name": "أصل 8",
+                "category": null,
+                "rate": null
+            },
+            {
+                "name": "أصل 9",
+                "disposals": null,
+                "bought": "2023-06-01",
+                "additions": null,
+                "book": 45000,
+                "cost": 75000,
+                "opening": 15000,
+                "disposal_dep": null,
+                "category": null,
+                "rate": null
+            },
+            {
+                "additions": null,
+                "cost": 66000,
+                "opening": 0,
+                "category": null,
+                "disposal_dep": null,
+                "rate": null,
+                "name": "أصل 10",
+                "bought": "2023-06-01",
+                "book": 52800,
+                "disposals": null
+            }
+        ],
+        "trial_balance_total": 1337693.44
+    },
+    "usage": {
+        "input": 6958,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 6220
+    }
+}

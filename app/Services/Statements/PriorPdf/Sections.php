@@ -26,15 +26,30 @@ final class Sections
         $sections = [];
         $flags = [];
         $current = null;   // the section blocks go to
+        $furniture = self::furniture($pages);
         foreach ($pages as $page) {
             $started = false;   // a block of the page's own content seen (its header lines come first)
             foreach ($page['blocks'] as $b) {
-                if ($b['type'] === 'heading' && $b['number'] === null && ! $started) {
-                    continue;   // the page's header: company, legal form, the notes' title
+                // The page's header: company, legal form, the notes' title, the period, the currency. Its lines come
+                // first, as headings or (some of them) as paragraphs; a line printed atop several notes pages is one
+                // wherever it sits (the header printed again mid-page).
+                if ($b['type'] !== 'table' && $b['number'] === null && ((! $started && $b['type'] === 'heading') || isset($furniture[self::plain($b['text'])]))) {
+                    continue;
+                }
+                // The page's number, wherever it sits («١٨», «صفحة 7»): never a note's text.
+                if ($b['type'] !== 'table' && $b['number'] === null && self::isPageNumber($b['text'])) {
+                    continue;
                 }
                 $started = true;
                 if ($b['type'] === 'heading' && $b['number'] !== null) {
-                    $sections[] = ['id' => count($sections), 'number' => self::number($b['number']), 'printed' => $b['number'], 'title' => self::title($b['text']),
+                    $number = self::number($b['number']);
+                    // A note continued on a later page under its heading again («٥- السياسات المحاسبية الهامة (تتمة)»):
+                    // the same note goes on, never a note of its own nor a slip.
+                    if (($continued = self::continued($sections, $number, $b['number'], (string) $b['text'])) !== null) {
+                        $current = $continued;
+                        continue;
+                    }
+                    $sections[] = ['id' => count($sections), 'number' => $number, 'printed' => $b['number'], 'title' => self::title($b['text']),
                         'page' => $page['page'], 'parent' => null, 'paragraphs' => [], 'tables' => [], 'slip' => false];
                     $current = count($sections) - 1;
                     continue;
@@ -86,7 +101,55 @@ final class Sections
             $main = $i;
         }
 
-        return ['sections' => $sections, 'flags' => $flags];
+        return ['sections' => self::nestLetters($sections), 'flags' => $flags];
+    }
+
+    /**
+     * A note's lettered parts («أ- احتساب المخصص», «ب- حركة مخصص الزكاة», «a)») read as notes of their own: put inside the
+     * last numbered note before them, with the unnumbered parts nested under them. Idempotent: a reading made before this
+     * rule is fixed where it is used (App\Casts\PriorFile).
+     *
+     * @param list<array> $sections
+     * @return list<array>
+     */
+    public static function nestLetters(array $sections): array
+    {
+        // A reading made before commas counted as dots («٣,٢ الزكاة» taken for a note of its own): numbered again from
+        // what was printed, and put inside its note.
+        foreach ($sections as $i => $s) {
+            if ($s['printed'] === null || $s['number'] === null || $s['parent'] !== null) {
+                continue;
+            }
+            $number = self::number($s['printed']);
+            $parts = explode('.', (string) $number);
+            if ($number !== $s['number'] && count($parts) > 1 && ctype_digit($parts[0])) {
+                $sections[$i]['number'] = $number;
+                $sections[$i]['parent'] = self::find($sections, implode('.', array_slice($parts, 0, -1)), $i) ?? self::find($sections, $parts[0], $i);
+            }
+        }
+        $main = null;
+        foreach ($sections as $i => $s) {
+            if ($s['number'] === null) {
+                continue;
+            }
+            if (self::isLetter($s['number'])) {
+                if ($s['parent'] === null && $main !== null) {
+                    $sections[$i]['parent'] = $main;
+                }
+                continue;
+            }
+            if ($s['parent'] === null) {
+                $main = $i;
+            }
+        }
+
+        return $sections;
+    }
+
+    /** A part's letter, not a note's number: one Arabic letter («أ», «ب», «ج», «هـ»), or a Latin one. */
+    public static function isLetter(string $number): bool
+    {
+        return preg_match('/^(\p{Arabic}ـ?|[a-zA-Z])$/u', trim($number, " ()-–:.\u{0640}")) === 1 && preg_match('/^\d/u', $number) !== 1;
     }
 
     /**
@@ -190,14 +253,19 @@ final class Sections
         return $ids;
     }
 
-    /** A note number as compared: Western digits, «1/16» and «16.1» alike as 16.1, without brackets or dashes. */
+    /**
+     * A note number as compared: Western digits, «1/16» and «16.1» alike as 16.1, a part printed with a dash («٥-١»,
+     * «5-4-1») with dots, without brackets or dashes around it.
+     */
     public static function number(?string $printed): ?string
     {
         if ($printed === null) {
             return null;
         }
         $n = str_replace(' ', '', AmountParser::asciiDigits(trim($printed)));
-        $n = trim($n, "()[]-–:.");
+        $n = trim($n, "()[]-–—ـ:.");
+        // «٤,١» / «4،1» / «4٫1»: a part of note 4 printed with a comma, as «4.1»; «٥-١» / «5–4–1» with a dash, the same.
+        $n = (string) preg_replace('/(?<=\d)[,،٫\-–—ـ](?=\d)/u', '.', $n);
         if (preg_match('/^(\d+)\/(\d+)$/u', $n, $m)) {
             return "{$m[2]}.{$m[1]}";   // «1/16»: the first part of note 16
         }
@@ -208,13 +276,81 @@ final class Sections
         return $n;
     }
 
-    /** A number printed as two numbers with a slash, read the other way round («1/16» as 1.16); else null. */
+    /**
+     * A number printed as numbers with a slash or a dash between them, read the other way round («1/16» as 1.16,
+     * «1-5» as 5.1): a right-to-left page prints them either way, so the note it sits in decides; else null.
+     */
     private static function swapped(?string $printed): ?string
     {
         $n = self::number($printed);
 
-        return $n !== null && preg_match('/^\d+\/\d+$/u', str_replace(' ', '', AmountParser::asciiDigits(trim((string) $printed))))
+        return $n !== null && preg_match('/^\d+(?:[\/\-–—ـ]\d+)+$/u', trim(str_replace(' ', '', AmountParser::asciiDigits(trim((string) $printed))), "()[]-–—ـ:."))
             ? implode('.', array_reverse(explode('.', $n))) : null;
+    }
+
+    /**
+     * The note a numbered heading continues, when it prints an earlier note's number again (either way round) with
+     * «(تتمة)» or the same title: the latest such note; else null.
+     */
+    private static function continued(array $sections, string $number, string $printed, string $text): ?int
+    {
+        $marked = preg_match('/تتمة|تابع|متابعة|continued|cont\.?\)/iu', $text) === 1;
+        $title = self::plain(self::title($text));
+        $mine = array_filter([$number, self::swapped($printed)]);
+        for ($i = count($sections) - 1; $i >= 0; $i--) {
+            $s = $sections[$i];
+            if ($s['number'] === null || array_intersect($mine, array_filter([$s['number'], self::swapped($s['printed'])])) === []) {
+                continue;
+            }
+
+            return $marked || ($title !== '' && $title === self::plain($s['title'])) ? $i : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * The lines printed atop several notes pages (the company, its legal form, the period, «جميع المبالغ…»): the text
+     * of every heading or paragraph before a page's first note number or table, found so on two pages or more, as
+     * self::plain() makes it. A note's own heading repeated in two notes («حركة المخصص») follows a number: never one.
+     *
+     * @return array<string, true>
+     */
+    private static function furniture(array $pages): array
+    {
+        $seen = [];
+        foreach ($pages as $page) {
+            $top = [];
+            foreach ($page['blocks'] as $b) {
+                if ($b['type'] === 'table' || $b['number'] !== null) {
+                    break;
+                }
+                $top[] = self::plain($b['text']);
+            }
+            foreach (array_unique($top) as $text) {
+                if ($text !== '') {
+                    $seen[$text] = ($seen[$text] ?? 0) + 1;
+                }
+            }
+        }
+
+        return array_fill_keys(array_keys(array_filter($seen, fn ($n) => $n >= 2)), true);
+    }
+
+    /** Text compared as words: «(تتمة)» and the like dropped, no punctuation, Western digits, spaces squeezed. */
+    private static function plain(?string $text): string
+    {
+        $t = AmountParser::asciiDigits((string) $text);
+        $t = (string) preg_replace('/\(?\s*(?:تتمة|تابع|متابعة|continued)\s*\)?/iu', ' ', $t);
+        $t = (string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', $t);
+
+        return trim((string) preg_replace('/\s+/u', ' ', $t));
+    }
+
+    /** A line that is only the page's number («١٨», «- 7 -», «صفحة 7»). */
+    private static function isPageNumber(?string $text): bool
+    {
+        return preg_match('/^[\s\-–—(]*(?:صفحة|الصفحة|page)?\s*[0-9٠-٩۰-۹]{1,3}[\s\-–—)]*$/iu', trim((string) $text)) === 1;
     }
 
     private static function parts(string $number): array
@@ -225,7 +361,8 @@ final class Sections
     private static function find(array $sections, string $number, int $before): ?int
     {
         for ($i = $before - 1; $i >= 0; $i--) {
-            if ($sections[$i]['number'] === $number) {
+            // A number printed by mistake («4» for 4.4) is never the note others hang from: the real one before it is.
+            if ($sections[$i]['number'] === $number && ! $sections[$i]['slip']) {
                 return $i;
             }
         }
@@ -244,9 +381,13 @@ final class Sections
         return null;
     }
 
+    /** A note's title without its number copied into it («١٦ - الإيرادات», «٥-٥ المخزون», «-١٠ ممتلكات») nor a colon after it. */
     private static function title(?string $text): string
     {
-        return trim((string) preg_replace('/[\s:：\-ـ]+$/u', '', (string) $text));
+        $t = trim((string) preg_replace('/[\s:：\-ـ]+$/u', '', (string) $text));
+        $t = (string) preg_replace('/^[\s\-–—ـ(]*[0-9٠-٩۰-۹]{1,2}(?:\s*[\/.,،٫\-–—ـ]\s*[0-9٠-٩۰-۹]{1,2})*\s*[\-–—ـ:.)]*\s+(?=\p{L})/u', '', $t);
+
+        return trim($t);
     }
 
     /** The share of the line's words found in the title (normalised words; «الموجودات» = «الأصول» …). */

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "share_value": 10,
+        "capital": 300000,
+        "partners": [
+            {
+                "share_value": 10,
+                "percentage": 100,
+                "shares": 30000,
+                "nationality": "سعودي",
+                "name": "أحمد محمد الوهمي"
+            }
+        ],
+        "shares_total": 30000
+    },
+    "usage": {
+        "input": 932,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 3983
+    }
+}

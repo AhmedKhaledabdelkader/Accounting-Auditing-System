@@ -1,0 +1,178 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "number": null,
+                "rows": [],
+                "text": "شركة بوابة التنمية الطبية شخص واحد",
+                "columns": [],
+                "type": "heading"
+            },
+            {
+                "columns": [],
+                "text": "شركة ذات مسئولية محدودة - سعودية",
+                "rows": [],
+                "number": null,
+                "type": "heading"
+            },
+            {
+                "number": null,
+                "columns": [],
+                "type": "heading",
+                "text": "قائمة المركز المالي كما في 31 ديسمبر 2023 م",
+                "rows": []
+            },
+            {
+                "type": "table",
+                "rows": [
+                    {
+                        "cells": [
+                            null
+                        ],
+                        "label": "الأصول",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "الأصول المتداولة",
+                        "cells": [
+                            null
+                        ]
+                    },
+                    {
+                        "label": "مصاريف مقدمة وأرصدة مدينة أخرى",
+                        "cells": [
+                            "1,350"
+                        ],
+                        "note": "5"
+                    },
+                    {
+                        "note": "6",
+                        "cells": [
+                            "66,255"
+                        ],
+                        "label": "مستحق من اطراف ذات علاقة"
+                    },
+                    {
+                        "note": "7",
+                        "cells": [
+                            "9,024"
+                        ],
+                        "label": "النقد ومعادلات النقد"
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "76,629"
+                        ],
+                        "label": "إجمالي الأصول المتداولة"
+                    },
+                    {
+                        "cells": [
+                            "76,629"
+                        ],
+                        "label": "إجمالي الأصول",
+                        "note": null
+                    },
+                    {
+                        "cells": [
+                            null
+                        ],
+                        "label": "حقوق الملكية والالتزامات",
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "label": "حقوق الملكية",
+                        "cells": [
+                            null
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "25,000"
+                        ],
+                        "label": "رأس المال",
+                        "note": "8"
+                    },
+                    {
+                        "note": null,
+                        "label": "أرباح (خسائر) مبقاة",
+                        "cells": [
+                            "49,654"
+                        ]
+                    },
+                    {
+                        "label": "إجمالي حقوق الملكية",
+                        "cells": [
+                            "74,654"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "label": "الالتزامات المتداولة",
+                        "cells": [
+                            null
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": "9",
+                        "label": "مخصص الزكاة الشرعية",
+                        "cells": [
+                            "1,975"
+                        ]
+                    },
+                    {
+                        "cells": [
+                            "1,975"
+                        ],
+                        "label": "إجمالي الالتزامات المتداولة",
+                        "note": null
+                    },
+                    {
+                        "label": "إجمالي الالتزامات",
+                        "cells": [
+                            "1,975"
+                        ],
+                        "note": null
+                    },
+                    {
+                        "note": null,
+                        "cells": [
+                            "76,629"
+                        ],
+                        "label": "إجمالي حقوق الملكية والالتزامات"
+                    }
+                ],
+                "text": null,
+                "number": null,
+                "columns": [
+                    {
+                        "header": "31 ديسمبر 2023 م \/ (ريال)"
+                    }
+                ]
+            },
+            {
+                "columns": [],
+                "type": "paragraph",
+                "number": null,
+                "rows": [],
+                "text": "الإيضاحات المرفقة من إيضاح رقم (1) الي إيضاح (15) جزء لا يتجزأ من هذه القوائم المالية."
+            },
+            {
+                "number": null,
+                "text": "-1-",
+                "rows": [],
+                "type": "paragraph",
+                "columns": []
+            }
+        ]
+    },
+    "usage": {
+        "input": 8520,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1627
+    }
+}

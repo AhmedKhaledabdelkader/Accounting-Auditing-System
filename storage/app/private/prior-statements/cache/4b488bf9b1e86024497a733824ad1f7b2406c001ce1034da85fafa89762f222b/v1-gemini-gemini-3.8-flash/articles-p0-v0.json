@@ -1,0 +1,14 @@
+{
+    "input": {
+        "share_value": 10,
+        "capital": 300000,
+        "partners": [],
+        "shares_total": null
+    },
+    "usage": {
+        "input": 932,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 544
+    }
+}

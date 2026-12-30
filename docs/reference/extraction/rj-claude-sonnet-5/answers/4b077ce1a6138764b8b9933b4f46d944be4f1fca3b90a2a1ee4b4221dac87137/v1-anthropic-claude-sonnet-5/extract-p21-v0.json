@@ -1,0 +1,306 @@
+{
+    "input": {
+        "blocks": [
+            {
+                "type": "heading",
+                "number": null,
+                "text": "شركة إعادة الشباب الطبية",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "(شركة شخص واحد ذات مسؤولية محدودة)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "إيضاحات حول القوائم المالية (تتمة)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "للسنة المنتهية في 31 ديسمبر 2024م",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": null,
+                "text": "(جميع المبالغ بالريال السعودي مالم يذكر خالف ذلك)",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "heading",
+                "number": "11",
+                "text": "االصول الغير ملموسة",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": "2024م",
+                "columns": [
+                    {
+                        "header": "برامج"
+                    },
+                    {
+                        "header": "الاجمالي"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "التكلفة:",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 1 يناير 2024م",
+                        "note": null,
+                        "cells": [
+                            "239,284",
+                            "239,284"
+                        ]
+                    },
+                    {
+                        "label": "إضافات خالل السنة",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2024م",
+                        "note": null,
+                        "cells": [
+                            "239,284",
+                            "239,284"
+                        ]
+                    },
+                    {
+                        "label": "مجمع االطفاء",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 1 يناير 2024م",
+                        "note": null,
+                        "cells": [
+                            "10,866",
+                            "10,866"
+                        ]
+                    },
+                    {
+                        "label": "اطفاء السنة",
+                        "note": null,
+                        "cells": [
+                            "23,928",
+                            "23,928"
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2024م",
+                        "note": null,
+                        "cells": [
+                            "34,794",
+                            "34,794"
+                        ]
+                    },
+                    {
+                        "label": "صافي القيمة الدفترية:",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2024م",
+                        "note": null,
+                        "cells": [
+                            "204,490",
+                            "204,490"
+                        ]
+                    }
+                ]
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": "2023م",
+                "columns": [
+                    {
+                        "header": "برامج"
+                    },
+                    {
+                        "header": "الاجمالي"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "التكلفة:",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 1 يناير 2023م",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "المحول من مشاريع تحت التنفيذ",
+                        "note": null,
+                        "cells": [
+                            "3,300",
+                            "3,300"
+                        ]
+                    },
+                    {
+                        "label": "إضافات خالل السنة",
+                        "note": null,
+                        "cells": [
+                            "235,984",
+                            "235,984"
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2023م",
+                        "note": null,
+                        "cells": [
+                            "239,284",
+                            "239,284"
+                        ]
+                    },
+                    {
+                        "label": "مجمع االطفاء",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 1 يناير 2023م",
+                        "note": null,
+                        "cells": [
+                            "-",
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "اطفاء السنة",
+                        "note": null,
+                        "cells": [
+                            "10,866",
+                            "10,866"
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2023م",
+                        "note": null,
+                        "cells": [
+                            "10,866",
+                            "10,866"
+                        ]
+                    },
+                    {
+                        "label": "صافي القيمة الدفترية:",
+                        "note": null,
+                        "cells": [
+                            null,
+                            null
+                        ]
+                    },
+                    {
+                        "label": "كما في 31 ديسمبر 2023م",
+                        "note": null,
+                        "cells": [
+                            "228,418",
+                            "228,418"
+                        ]
+                    }
+                ]
+            },
+            {
+                "type": "heading",
+                "number": "12",
+                "text": "مصاريف مستحقة وارصدة دائنة اخرى",
+                "columns": [],
+                "rows": []
+            },
+            {
+                "type": "table",
+                "number": null,
+                "text": null,
+                "columns": [
+                    {
+                        "header": "31 ديسمبر 2024م"
+                    },
+                    {
+                        "header": "31 ديسمبر 2023م"
+                    }
+                ],
+                "rows": [
+                    {
+                        "label": "مصاريف اتعاب مهنية مستحقة",
+                        "note": null,
+                        "cells": [
+                            "144,373",
+                            "100,895"
+                        ]
+                    },
+                    {
+                        "label": "رواتب مستحقة",
+                        "note": null,
+                        "cells": [
+                            "290,350",
+                            "152,896"
+                        ]
+                    },
+                    {
+                        "label": "التأمينات االجتماعية",
+                        "note": null,
+                        "cells": [
+                            "21,535",
+                            "-"
+                        ]
+                    },
+                    {
+                        "label": "اإلجمالي",
+                        "note": null,
+                        "cells": [
+                            "456,258",
+                            "253,791"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "usage": {
+        "input": 3849,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1447
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date": "2009-04-15",
+        "expiry_date": null,
+        "registration_number": null,
+        "issue_date_hijri": null,
+        "unified_number": "7002965197",
+        "company_name": "مؤسسة لؤلؤة الطب للتجارة",
+        "activity": null,
+        "city": null,
+        "is_commercial_registration": true,
+        "owner_name": null,
+        "readable": true,
+        "legal_form": "مؤسسة"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 324
+    }
+}

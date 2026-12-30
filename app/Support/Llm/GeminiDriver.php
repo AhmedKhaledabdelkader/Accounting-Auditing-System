@@ -51,10 +51,24 @@ class GeminiDriver implements ClassifierDriver
                 'name' => $tool['name'], 'description' => $tool['description'], 'parametersJsonSchema' => self::schema($tool['schema']),
             ]]]],
             'toolConfig'        => ['functionCallingConfig' => ['mode' => 'ANY', 'allowedFunctionNames' => [$tool['name']]]],
-            // Thinking tokens count against maxOutputTokens: a capped level keeps the reasoning from crowding out the answer.
-            'generationConfig'  => ['maxOutputTokens' => $call->maxTokens]
+            // Thinking tokens count against maxOutputTokens: the caller's budget is the answer's, the level's allowance is added on
+            // top (2026-12-21: at «medium» the reasoning used up the 3,000 / 8,000 of a client document's review and a statements
+            // file's pages, MAX_TOKENS with no answer).
+            'generationConfig'  => ['maxOutputTokens' => self::outputBudget($call->maxTokens, $this->config['thinking_level'] ?: null)]
                 + ($this->config['thinking_level'] ? ['thinkingConfig' => ['thinkingLevel' => $this->config['thinking_level']]] : []),
         ];
+    }
+
+    /** What a thinking level may spend before the answer (no level: the model's own, dynamic up to high). */
+    public const THINKING_ALLOWANCE = ['minimal' => 0, 'low' => 4000, 'medium' => 16000, 'high' => 32000];
+
+    /** The largest output the models take (Gemini 3 Flash and Pro: 65,536). */
+    public const MAX_OUTPUT = 65536;
+
+    /** The answer's budget plus the thinking level's allowance, within the model's largest output. */
+    public static function outputBudget(int $answer, ?string $level): int
+    {
+        return min(self::MAX_OUTPUT, $answer + (self::THINKING_ALLOWANCE[$level ?? 'high'] ?? self::THINKING_ALLOWANCE['high']));
     }
 
     /**

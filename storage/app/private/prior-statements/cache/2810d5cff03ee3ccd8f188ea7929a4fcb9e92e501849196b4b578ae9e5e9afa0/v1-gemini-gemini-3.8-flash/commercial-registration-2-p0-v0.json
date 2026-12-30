@@ -1,0 +1,22 @@
+{
+    "input": {
+        "issue_date_hijri": null,
+        "activity": "خدمات لوجستية",
+        "is_commercial_registration": true,
+        "legal_form": null,
+        "company_name": "شركة طريق للخدمات اللوجستية (وهمية)",
+        "registration_number": "1010261327",
+        "owner_name": null,
+        "expiry_date": null,
+        "unified_number": null,
+        "issue_date": "2025-12-31",
+        "readable": true,
+        "city": "الرياض"
+    },
+    "usage": {
+        "input": 1202,
+        "cache_write": 0,
+        "cached": 0,
+        "output": 1704
+    }
+}

@@ -111,8 +111,12 @@ class ClassifyTrialBalance implements ShouldQueue
                 throw new StructureNotDetected($problems, $detection['structure'], ClassificationService::problemPhrases($detection['issues']));
             }
 
+            // The run's own memory settings (B4): with or without the memory, and the answers kept back for an approval.
+            $service->memory()->forRun($run->id, $run->original_name, $run->use_memory ?? true);
             $result = $service->classifyDetected($file, $detection, $progress, $run->company_id);
+            $pending = $service->memory()->pending();
             $finish(['status' => 'done', 'stage' => null, 'result' => $json(ClassificationResponse::make($result)), 'structure' => $json($detection['structure']),
+                'memory_candidates' => $pending ? $json($pending) : null,
                 'rows_from_cache' => $result['cache']['rows_from_cache'], 'rows_sent_to_llm' => $result['cache']['rows_sent_to_llm'],
                 'usage' => $json($usage->snapshot())]
                 + LlmCost::forRun($usage, $run->model, $run->started_at, $result['cache']['rows_sent_to_llm'], $result['cache']['rows_from_cache']));
